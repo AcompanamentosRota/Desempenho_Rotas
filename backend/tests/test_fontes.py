@@ -285,6 +285,8 @@ class TestFontes(unittest.TestCase):
         vr = [c for c in meta if CM.NF_STATUS in c[1]]
         self.assertTrue(vr and all(CM.DATA not in c[1] and "Cctm" not in c[2] for c in vr))
         self.assertFalse([c for c in meta if CM.DATA in c[1]])          # data só no $filter, nunca no groupby
+        # as consultas dos itens da planilha (CADERNO_ITENS) tem a mesma forma, com outros agrupadores
+        meta = [c for c in meta if "Sabores Tt" not in (c[2] or "")]
         neg = [c for c in meta if c[1] == (CM.ROTA, CM.AGRUPADOR, CM.META_NEG)]
         # mês, restante e (negHoje) o dia de hoje; aqui sem a rota da meta, pela rota do cliente
         self.assertEqual(sorted(CM.DATA in c[2] for c in neg), [False, True, True])

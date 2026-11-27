@@ -95,6 +95,19 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   cada chave e por quê. O truncado sai das consultas da E10 (a `ConsultaCronometrada` guarda a resposta: custo zero se a
   E10 já rodou), então a comparação de cobertura fica nos 13 itens do ICS GC e dos Novos Negócios. Só contagens, totais
   e códigos de rota. Testes: `test_caderno.py`.
+- E15 do conferir (itens da planilha de segmentação, chave `CADERNO_ITENS`; sempre, mês de hoje; com rede, depois da
+  E14; a parte do payload por `--e15 DIR/payload.json`, sem rede, que também roda junto da `--e11`): **E15a** item x
+  agrupador na fonte (candidatos pela `chave_texto`, casamento exato e se entra, conferido contra o `mapeamento.py`);
+  **E15b** meta de cada item que entrou, por gerência, e onde NÃO há meta (o item entra com meta `null`, nunca com a
+  meta de outra medida); **E15c** recorte (os `CD_PRODUTO_Produto` do item x os do macro, e o macro declarado);
+  **E15d** B2B (`ORIGEM_Pedido` por valor com faturamento/cobertura/volume, `FL_DIGITALIZADO_B2B` da base e as metas
+  `META_B2B`/`META_B2B_FAT` por rota); **E15e** o que a chave vai trazer, pelas funções do gerador: por gerência e
+  BAND Meta, Real, %, tendência e meta do dia ao lado do Real do macro (item <= macro), tamanho e tempo; **E15f**
+  aceite opcional contra `backend/conferencia/sac/itens_AAAA-MM-DD.csv` (`;`, `GC;Item;Meta;Real`, 1ª linha `#` =
+  fonte e horário; tolerância 1 cx no volume e 0 cliente na cobertura; sem o arquivo: "sem tela do SAC para os itens
+  nesta data"); **E15 (payload)** a chave gravada x a consulta direta da E15e (resíduo), rotas com `null`, tamanho e o
+  fim das duas chaves do Caderno. Grava `e15_caderno_itens.json` (`ARQ_E15`) ao lado do relatório, para a parte sem
+  rede. Só contagens, totais e códigos de rota. Testes: `test_caderno_itens.py`.
 - Front local: `cd frontend && python -m http.server 8765`.
 - **Versão do código e aviso de versão nova** (README, "Versão do código e aviso de versão nova"): versão = hash de 12
   caracteres de `frontend/` sem `frontend/data/**` e sem `frontend/tests/**` (`.github/scripts/versao-front.sh`; nunca o
@@ -293,6 +306,69 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   Medido no payload real de 19/11/2026 (246 rotas): `PRE_VENDA` +22,7 KB e `MES_ANT_CHEIO` +27,2 KB (6,64 -> 6,69 MB);
   as consultas levaram 29-46 s em paralelo com as do mês e o `gerar.py` foi de 73 s (main) para 98 s (limite de
   atenção: 120 s). O `gerar.py` grava `caderno_s` e `caderno_espera_s` no log e no `GITHUB_OUTPUT`.
+  `CADERNO_ITENS` (itens da planilha de segmentação, 27/11/2026; `gerador/caderno_itens.py`, README "Itens da
+  planilha de segmentação"): a ÚLTIMA chave do payload, opcional, DEPOIS da `MES_ANT_CHEIO` e fora de
+  `CHAVES_PAYLOAD`. **Nenhuma tela lê ainda** — o front a ignora, como já ignora `negHoje`; a tela do Caderno a lê
+  num PR seguinte. **Dados por cliente (caderno do vendedor) ficam para um PR próprio.** Forma: `{IND_VOL, IND_COB,
+  IND_FAT, AGRUPADOR: {item: "<agrupador exato>"}, ROTAS: {rota: {"v": [[meta, real, negRestante, metaDia,
+  tendencia] | null], "c": [[meta, real] | null], "f": [[meta, real] | null]}}}`; as três `IND_*` são tabelas de
+  índice como `SEGS` e `DIAS` (**só acrescentar no fim**) e `ROTAS` traz todas as rotas do payload, na ordem dele
+  (Neutraliza, virtuais e as ocultas das EV* inclusive), como a `MES_ANTERIOR`. `null` = a rota não tem o item (sem
+  meta e sem dado); com o item e sem venda, 0.
+  **Os itens** (decisões da Karen de 26 e 27/11/2026, descobertos na E15): volume SABORES TT (`Sabores Tt`), REFRI
+  ZERO (`Refri Zero`) e APERITIVO (`Aperitivo`); cobertura SPRITE INDIVIDUAL (`Sprite Individual`), FINI (`Fini`) e
+  B2B; faturamento B2B. **Regra de casamento**: o item só entra com UM candidato (agrupador cuja `chave_texto` contém
+  a do item) e casamento EXATO; com variantes ou sem exato fica FORA, com os candidatos na E15 — **nunca o "mais
+  parecido"**. Ficaram fora SPRITE, SUCOS, POWERADE, KAPO, ARTD KO, EISENBAHN, MONSTER, REFRI SABORES ZERO e SKYY
+  (variantes) e REFRI SS (`Refrigerantes Ss`), REFRI SABORES, REFRI RETORNÁVEIS (`Refrigerantes Retornavel`), SOL
+  (`Sol Premiun`), EISENBAHN ESTILOS (`Eisenbahn Est`) e ARTD 3 SKUS (`Artd 5 Skus`). CERVEJA TOTAL = `Cervejas` (o
+  CERVEJAS do ICS/Todos a Bordo e o macro VOL CERVEJAS) e EISENBAHN 600ML = o `Eisenbahn - 600ml` do Todos a Bordo:
+  não entram como item novo; Venda Zero fora.
+  **Cada item de volume é RECORTE contido em UM macro** (`M.MACRO_DO_ITEM_CADERNO`; conferido produto a produto na
+  E15c): Sabores Tt e Refri Zero em Refrigerantes, Aperitivo em Dest+Art+Cnd. **Nunca somar um item a um macro nem a
+  outro item** (R-VOL-01/02); a validação avisa se o Real do item passar o do macro.
+  **Contas, sem fórmula nova**: volume = as regras dos macros, com o Real pela rota do CLIENTE (`CD_ROTA_Clien`,
+  decisão de 27/11/2026, para o item ficar comparável ao macro rota por rota), EV* na oculta `"{GC}-EV"` só com rota
+  da meta, Meta = `META_VOLUME` da rota da meta (sem ela Σ `META_NEG`; sem nenhuma e com Real, meta 0 e tendência =
+  Real, R-VOL-13), Neg Restante/caso por `modelo.meta_e_restante` com a curva pela rota da meta, meta do dia por
+  `META_RECUPERAVEL_ROTA` pela rota da meta; no fechamento sem Neg Restante, meta do dia e tendência (R-MES-08).
+  Cobertura = as regras do ICS GC (clientes distintos com `FX_COBERTURA_REALIZADO` > 0 pela rota da venda, sem NF
+  cancelada, EV* na oculta; Meta = `META_COBERTURA` pelo maior valor por rota; sem LINHA de meta = `null`, linha com
+  meta 0 = meta 0 com o Real, R-INC-04). Faturamento = `FX_VL_FATURAMENTO_REALIZADO` com meta `META_B2B_FAT`, mesma
+  regra; **pode ser negativo** (devolução).
+  **B2B não é agrupador**: sai de `ColMeta.ORIGEM_PEDIDO` eq `'B2B'` (valores em 27/11: B2B, Coke ToGo, Infocom,
+  Cokenet, EDI, Pedido Basis) e as metas vêm por ROTA em `META_B2B` (clientes) e `META_B2B_FAT` (R$) — um valor por
+  rota nas 243 conferidas. As duas consultas do B2B **não levam agrupador no groupby** (com agrupador a venda se
+  repete nos ~750 agrupadores sobrepostos e o faturamento sairia somado muitas vezes). Sem `ORIGEM_Pedido` no
+  `$metadata`, os dois itens de B2B ficam `null` em todas as rotas, com aviso — nunca outra conta.
+  **A meta do dia é assinada de propósito**: `metaDia` <= 0 é "Meta batida!" (R-UI-11) e no payload real de 27/11 é
+  negativa em 239 blocos dos macros; só Meta, Real, Neg Restante e tendência têm de ser >= 0
+  (`caderno_itens.NEGATIVO_OK`, espelhado em `validacao.NEGATIVO_OK_ITENS`). Rejeitá-la tirava a chave inteira
+  (achado da rodada com dado real).
+  **`PRE_VENDA` e `MES_ANT_CHEIO`**: os 5 itens COM agrupador entram no FIM de `IND_VOL` (+3) e `IND_COB` (+2) das
+  duas (`caderno_itens.acrescentar`; `M.INDICADORES_CADERNO_VOL/COB` = `_PAINEL` + itens, e o `caderno.py` usa as
+  `_PAINEL`), com as regras de hoje; **as posições antigas não mudam** (provado byte a byte) e o **B2B não entra**
+  nelas (decisão de 27/11: as duas são indexadas por agrupador).
+  **Consultas PRÓPRIAS, não as de hoje ampliadas**: o índice dos itens (`M.item_caderno_volume`/
+  `item_caderno_cobertura`) fica FORA de `M.INDICE_VOLUME`/`INDICE_COBERTURA` (se entrasse,
+  `indicador_volume('Sabores Tt')` responderia dentro de `carregar_volume_real` e o item viraria nó de indicador no
+  payload, inclusive na oculta das EV* por `volume_eventuais`) e nenhum `$select`/`$filter` existente muda — então o
+  cache do `--gravar-cache` desta versão é SUPERCONJUNTO do da anterior e o `--replay` da main fecha o antes x depois
+  exato. **A consulta de metas dos itens tem 3 colunas e uma medida só** (molde da `carregar_metas_incentivo`),
+  NUNCA a forma de 5 colunas da consulta de metas de sempre (`META_COBERTURA` + `META_VOLUME` + `META_NEG`), que é
+  frágil: em 27/11/2026 ela deu **HTTP 500 depois de ~150 s** e derrubou a rodada em três tentativas, DUAS DELAS NA
+  `main` sem nenhuma mudança (17:55 e 18:01; a branch passou às 17:38 e falhou às 18:05, sempre nela) — a
+  instabilidade **não vem desta etapa** e consertar aquela consulta é PR próprio. A dos itens é estreita por
+  precaução, para não somar carga; por isso também no máximo
+  `caderno_itens.SIMULTANEAS` (3) consultas dos itens em voo. Threads DAEMON com limite próprio
+  (`M.CADERNO_ITENS_LIMITE_S`, 90 s); falha, estouro, valor não finito ou negativo onde não pode = a chave fica FORA
+  com aviso e a rodada segue, sem mexer em nenhuma chave existente. Os TRÊS blocos são independentes (mês, pré-venda,
+  mês anterior inteiro). `validacao._caderno_itens` só AVISA (chave ausente, item sem nenhuma rota com dado, Real do
+  item maior que o do macro, pré-venda maior que o mês); erro só NaN/inf.
+  Medido no payload real de 27/11/2026 (247 rotas): a chave +38,9 KB e o fim das duas do Caderno +11,3 KB
+  (6,71 -> 6,76 MB); as consultas dos itens levaram 61 s em paralelo com as do mês e o `gerar.py` foi de 126 s
+  (limite de atenção: 120 s — ver a pendência no PR). O `gerar.py` grava `caderno_itens_s` e
+  `caderno_itens_espera_s` no log e no `GITHUB_OUTPUT`.
 - **Todo nome de coluna, filtro e agrupador fica em `backend/gerador/mapeamento.py`.** Valores conferidos em 13/10/2026:
   - Base de clientes guarda histórico: filtrar `FL_CORRENTE eq 'S' and STATUS_CLIENTE eq 'Ativo'`.
   - Gerências do painel na fonte (`M.GC_ORIGEM`): `Gc. G1/G2/G3/Ap/It_Mo` conferidas; `Gc. At/An/Sl/Rv/Pa_Di/Ur_Ri/Gu_Po`

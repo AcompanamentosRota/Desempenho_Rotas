@@ -119,7 +119,8 @@ class TestChaveNoPayload(unittest.TestCase):
 
     def test_a_ultima_chave_e_opcional(self):
         # depois dela só as duas do Caderno de Vendas (PRE_VENDA, MES_ANT_CHEIO), também opcionais
-        sem_caderno = [k for k in self.p if k not in (M.CHAVE_PRE_VENDA, M.CHAVE_MES_ANT_CHEIO)]
+        sem_caderno = [k for k in self.p
+                       if k not in (M.CHAVE_PRE_VENDA, M.CHAVE_MES_ANT_CHEIO, M.CHAVE_CADERNO_ITENS)]
         self.assertEqual(sem_caderno[-1], "MES_ANTERIOR")
         self.assertEqual(sem_caderno[-2], "SEM_COMPRA_MES")
         self.assertNotIn("MES_ANTERIOR", CHAVES_PAYLOAD)
@@ -154,7 +155,8 @@ class TestChaveNoPayload(unittest.TestCase):
     def test_consultas_com_o_corte_so_no_filtro(self):
         # as consultas da MES_ANTERIOR: as do Caderno (MES_ANT_CHEIO) também são de setembro, mas trazem o
         # Del Valle Frut (volume) ou a cobertura (COB_MES) — ficam fora daqui (tests/test_caderno.py as confere)
-        so_ma = [c for c in self.cons.chamadas_set if CM.COB_MES not in c[0] and "Del Valle" not in c[1]]
+        so_ma = [c for c in self.cons.chamadas_set
+                 if CM.COB_MES not in c[0] and "Del Valle" not in c[1] and "Sabores Tt" not in c[1]]
         self.assertEqual(len(so_ma), 3)
         vol = [c for c in so_ma if CM.NF_STATUS in c[0]]
         self.assertEqual(len(vol), 1)
@@ -164,7 +166,7 @@ class TestChaveNoPayload(unittest.TestCase):
         metas = [c for c in so_ma if CM.META_NEG in c[0] or CM.META_VOLUME in c[0]]
         self.assertEqual(len(metas), 2)
         self.assertTrue(all(CM.DATA not in c[1] for c in metas))          # metas do mês inteiro
-        self.assertTrue(all("Del Valle" not in f and "Heineken" not in f for _, f in so_ma))
+        self.assertTrue(all("Del Valle" not in f and "Heineken" not in f and "Sabores Tt" not in f for _, f in so_ma))
 
     def test_tempos_e_validacao(self):
         self.assertIn("mes_anterior_s", self.f.tempos)
@@ -202,7 +204,8 @@ class TestFalhaETempo(unittest.TestCase):
     def test_passou_do_limite_omite_a_chave_sem_esperar(self):
         cons = ComSetembro(sintetico.dados(False), atraso=3.0)
         inicio = time.monotonic()
-        with mock.patch.object(M, "MES_ANTERIOR_LIMITE_S", 0.3), mock.patch.object(M, "CADERNO_LIMITE_S", 0.3):
+        with mock.patch.object(M, "MES_ANTERIOR_LIMITE_S", 0.3), mock.patch.object(M, "CADERNO_LIMITE_S", 0.3), \
+                mock.patch.object(M, "CADERNO_ITENS_LIMITE_S", 0.3):
             f, p = _carrega(cons)
         self.assertLess(time.monotonic() - inicio, 2.5)                  # não esperou a consulta lenta
         self.assertNotIn("MES_ANTERIOR", p)

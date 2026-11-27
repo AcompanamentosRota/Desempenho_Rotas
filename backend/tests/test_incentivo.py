@@ -106,6 +106,10 @@ class TestMapeamento(unittest.TestCase):
         filtro_vendas = [f for o, s, f in cons.chamadas if o == M.OBJ_META and CM.COB_MES in s][0]
         metas = [(s, f) for o, s, f in cons.chamadas if o == M.OBJ_META and CM.META_COBERTURA in s
                  and CM.META_AGRUPADOR in s]
+        # as consultas de meta dos itens da planilha (CADERNO_ITENS) têm a mesma forma destas (3 colunas, uma
+        # medida): discrimina pelos agrupadores delas
+        metas = [(s, f) for s, f in metas
+                 if not any(f"'{ag}'" in f for ag in M.AGRUPADORES_CADERNO_ITENS.values())]
         principal = [f for s, f in metas if CM.META_VOLUME in s]
         incentivo = [(s, f) for s, f in metas if CM.META_VOLUME not in s]
         self.assertEqual(len(principal), 1)

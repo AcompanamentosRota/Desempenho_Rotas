@@ -37,6 +37,11 @@ Consultas (todas analíticas, space DW_BND_COM_SAP; nomes e filtros em mapeament
                                                 $filter) e o mês anterior INTEIRO (chaves PRE_VENDA e
                                                 MES_ANT_CHEIO, gerador/caderno.py): threads daemon com limite
                                                 próprio; falhou ou demorou = chave fora, a rodada segue
+  itens       AM_FAT_BND_ANALISE_META           os itens da planilha de segmentação (chave CADERNO_ITENS,
+                                                gerador/caderno_itens.py): Vol Real, metas, curva da META_NEG,
+                                                meta do dia, cobertura e o B2B (ORIGEM_Pedido eq 'B2B', sem
+                                                agrupador no groupby), mais a pré-venda e o mês anterior inteiro
+                                                deles; threads daemon com limite próprio, chave fora se falhar
 
 Todas agregam no servidor (modo analítico: o $select de dimensões é o groupby) e rodam em paralelo;
 DATA_MOVIMENTO só aparece no $filter, nunca no groupby (por dia seriam ~25 mil linhas e ~150 s).
@@ -801,6 +806,10 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
     # Caderno de Vendas (chaves PRE_VENDA e MES_ANT_CHEIO): mesmas regras, limite próprio (M.CADERNO_LIMITE_S)
     from . import caderno
     carga_cad = caderno.iniciar(cons, cal, linhas_cal, gcs, rota)
+    # itens da planilha de segmentação (chave CADERNO_ITENS): consultas próprias, limite próprio
+    # (M.CADERNO_ITENS_LIMITE_S); falhou ou demorou = a chave fica fora e NENHUMA outra muda
+    from . import caderno_itens
+    carga_itens = caderno_itens.iniciar(cons, cal, linhas_cal, gcs, rota)
     if cal.fechamento:
         online.fechamento_mes = fechamento or cal.mes_label
         log.warning("Fechamento do mês: Venda Zero indisponível (o giro do comodato já é do mês novo).")
@@ -912,6 +921,10 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
     if carga_cad:
         tempos["caderno_s"] = round(carga_cad.segundos, 1)
         tempos["caderno_espera_s"] = round(time.monotonic() - espera, 1)
+    dados_itens, avisos_itens = carga_itens.resultado() if carga_itens else (None, [])
+    if carga_itens:
+        tempos["caderno_itens_s"] = round(carga_itens.segundos, 1)
+        tempos["caderno_itens_espera_s"] = round(time.monotonic() - espera, 1)
     if neg_hoje_s is not None:
         tempos["neg_hoje_s"] = round(neg_hoje_s, 1)
     if com_neg_hoje and neg_hoje is None:
@@ -941,7 +954,10 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
                               f"'{M.AGRUPADORES_VOLUME_EXTRA[k]}' zeradas ou ausentes): o card não aparece")
     if aviso_ant:
         avisos.append(aviso_ant)
-    avisos += avisos_cad
+    avisos += avisos_cad + avisos_itens
+    if carga_itens:
+        log.info("Itens da planilha (%s): consultas em %.1f s.", M.CHAVE_CADERNO_ITENS,
+                 tempos["caderno_itens_s"])
     if carga_cad:
         log.info("Caderno (%s e %s): consultas em %.1f s.", M.CHAVE_PRE_VENDA, M.CHAVE_MES_ANT_CHEIO,
                  tempos["caderno_s"])
@@ -968,4 +984,5 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
                   vendazero=so_painel(vendazero) if vendazero is not None else None,
                   vz_meta=vz_meta, comodato_ativos=so_painel(ativos), segmento_venda=segmento, avisos=avisos,
                   comodato_cliente=so_painel(comodato_cliente(por_cli_comodato, vm.real_gdm_cliente, virtuais)),
-                  eventuais=eventuais, mes_anterior=dados_ant, caderno=dados_cad, tempos=tempos)
+                  eventuais=eventuais, mes_anterior=dados_ant, caderno=dados_cad, caderno_itens=dados_itens,
+                  tempos=tempos)

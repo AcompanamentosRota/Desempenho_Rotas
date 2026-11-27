@@ -59,13 +59,17 @@ from .tipos import Calendario
 log = logging.getLogger(__name__)
 
 CM = M.ColMeta
-VOL = M.INDICADORES_CADERNO_VOL      # 5 macros + Del Valle Frut
-COB = M.INDICADORES_CADERNO_COB      # 13 do ICS GC / Novos Negócios + 3 chaves INC
+# As duas chaves deste módulo cobrem só os indicadores que o PAINEL tem. Os itens da planilha de segmentação
+# (CADERNO_ITENS) são acrescentados no FIM das duas tabelas de índice por gerador/caderno_itens.py, com consultas
+# próprias: assim as consultas e os valores daqui não mudam em nada (e, se as dos itens falharem, estas chaves
+# continuam inteiras, com as posições de sempre).
+VOL = M.INDICADORES_CADERNO_VOL_PAINEL   # 5 macros + Del Valle Frut
+COB = M.INDICADORES_CADERNO_COB_PAINEL   # 13 do ICS GC / Novos Negócios + 3 chaves INC
 
 
 # ------------------------------------------------------------------ consultas
 def consulta_volume(cons: Consulta, anomes: str, gcs: list[str], col_rota: str, dia: date | None = None,
-                    rota: str | None = None) -> list[dict]:
+                    rota: str | None = None, agrupadores: list[str] | None = None) -> list[dict]:
     """Vol Real por rota x agrupador x NF_STATUS, agregado no servidor (sem cliente e sem dia), com os filtros do Vol
     Real do gerador (6 agrupadores de volume, FILTRO_PEDIDOS_ONLINE) e, com `dia`, `DATA_MOVIMENTO eq dia`.
 
@@ -75,13 +79,14 @@ def consulta_volume(cons: Consulta, anomes: str, gcs: list[str], col_rota: str, 
     """
     opcionais = [CM.GC_COMERCIAL] + ([CM.META_ROTA] if col_rota != CM.META_ROTA else [])
     sel = fontes._colunas(cons, M.OBJ_META, [col_rota, CM.AGRUPADOR, CM.NF_STATUS, CM.VOL_MES], opcionais)
-    filtro = e(eq(CM.ANOMES, anomes), ou(CM.AGRUPADOR, M.AGRUPADORES_CADERNO_VOL), M.FILTRO_PEDIDOS_ONLINE,
+    filtro = e(eq(CM.ANOMES, anomes), ou(CM.AGRUPADOR, agrupadores or M.AGRUPADORES_CADERNO_VOL),
+               M.FILTRO_PEDIDOS_ONLINE,
                fontes.filtro_hoje(cons, dia) if dia else None, eq(col_rota, rota) if rota else None)
     return _linhas(cons, sel, filtro, gcs, rota)
 
 
 def consulta_cobertura(cons: Consulta, anomes: str, gcs: list[str], dia: date | None = None,
-                       rota: str | None = None) -> list[dict]:
+                       rota: str | None = None, agrupadores: list[str] | None = None) -> list[dict]:
     """Cobertura por rota x cliente x agrupador nos 16 itens, uma consulta por gerência em paralelo (como
     fontes.carregar_vendas: FILTRO_PEDIDOS_ONLINE e FILTRO_SEM_NF_CANCELADA — NF cancelada não é venda) e, com
     `dia`, `DATA_MOVIMENTO eq dia` só no $filter.
@@ -95,7 +100,8 @@ def consulta_cobertura(cons: Consulta, anomes: str, gcs: list[str], dia: date | 
     """
     sel = fontes._colunas(cons, M.OBJ_META, [CM.ROTA, CM.CLIENTE, CM.AGRUPADOR, CM.COB_MES],
                           [CM.SEGMENTO, CM.GC_COMERCIAL])
-    filtro = e(eq(CM.ANOMES, anomes), ou(CM.AGRUPADOR, M.AGRUPADORES_CADERNO_COB), M.FILTRO_PEDIDOS_ONLINE,
+    filtro = e(eq(CM.ANOMES, anomes), ou(CM.AGRUPADOR, agrupadores or M.AGRUPADORES_CADERNO_COB),
+               M.FILTRO_PEDIDOS_ONLINE,
                M.FILTRO_SEM_NF_CANCELADA, fontes.filtro_hoje(cons, dia) if dia else None,
                eq(CM.ROTA, rota) if rota else None)
     if dia:
@@ -105,7 +111,8 @@ def consulta_cobertura(cons: Consulta, anomes: str, gcs: list[str], dia: date | 
 
 
 # ------------------------------------------------------------------ agregações (puras)
-def real_por_rota(linhas: list[dict], col_rota: str) -> tuple[dict, dict]:
+def real_por_rota(linhas: list[dict], col_rota: str, ind: Callable[[object], str | None] | None = None,
+                  ks: list[str] | None = None) -> tuple[dict, dict]:
     """({rota: {VOL: Vol Real}}, {sigla da gerência comercial: {VOL: Vol Real}} das rotas EV*), só com os NF_STATUS do
     Vol Real (M.status_nf_real), como fontes.carregar_volume_real.
 
@@ -117,9 +124,11 @@ def real_por_rota(linhas: list[dict], col_rota: str) -> tuple[dict, dict]:
     por_rota: dict = defaultdict(dict)
     ev: dict = defaultdict(dict)
     por_meta = col_rota == CM.META_ROTA
+    # `ind`/`ks` trocam só o índice do agrupador (itens da planilha, gerador/caderno_itens.py): a conta é a mesma
+    ind, ks = ind or M.indicador_volume, VOL if ks is None else ks
     for l in linhas:
-        r, k = fontes._rota(l.get(col_rota)), M.indicador_volume(l.get(CM.AGRUPADOR))
-        if not r or k not in VOL or not M.status_nf_real(l.get(CM.NF_STATUS)):
+        r, k = fontes._rota(l.get(col_rota)), ind(l.get(CM.AGRUPADOR))
+        if not r or k not in ks or not M.status_nf_real(l.get(CM.NF_STATUS)):
             continue
         sem_meta = fontes.sem_rota_da_meta(l)
         if por_meta and sem_meta:
@@ -132,7 +141,8 @@ def real_por_rota(linhas: list[dict], col_rota: str) -> tuple[dict, dict]:
     return dict(por_rota), dict(ev)
 
 
-def cobertos_por_rota(linhas: list[dict]) -> tuple[dict, dict, dict]:
+def cobertos_por_rota(linhas: list[dict],
+                      ind: Callable[[object], str | None] | None = None) -> tuple[dict, dict, dict]:
     """({rota: {item: PVs}}, {sigla da gerência comercial: {item: PVs}} das rotas EV*, {pv: segmento na venda}).
 
     Mesma conta da cobertura do mês (fontes.carregar_vendas): `FX_COBERTURA_REALIZADO` > 0 na rota em que a venda foi
@@ -142,13 +152,14 @@ def cobertos_por_rota(linhas: list[dict]) -> tuple[dict, dict, dict]:
     cob: dict = defaultdict(lambda: defaultdict(set))
     ev: dict = defaultdict(lambda: defaultdict(set))
     segs: dict[int, str] = {}
+    ind = ind or M.indicador_cobertura   # `ind`: só o índice muda (itens da planilha)
     for l in linhas:
         r, pv = fontes._rota(l.get(CM.ROTA)), inteiro(l.get(CM.CLIENTE))
         if not r or pv is None:
             continue
         if not fontes._vazio(l.get(CM.SEGMENTO)):
             segs[pv] = limpar(l.get(CM.SEGMENTO))
-        k = M.indicador_cobertura(l.get(CM.AGRUPADOR))
+        k = ind(l.get(CM.AGRUPADOR))
         if k and numero(l.get(CM.COB_MES)) > 0:
             cob[r][k].add(pv)
             if M.rota_eventual(r):

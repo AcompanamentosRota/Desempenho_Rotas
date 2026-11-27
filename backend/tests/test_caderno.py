@@ -86,10 +86,22 @@ class TestAgregacoes(unittest.TestCase):
         self.assertEqual(segs[9], "Lanchonete")
 
     def test_os_itens_e_agrupadores_do_caderno(self):
-        self.assertEqual(M.INDICADORES_CADERNO_VOL, M.INDICADORES_VOLUME + ["VOL DEL VALLE FRUT"])
-        self.assertEqual(len(M.INDICADORES_CADERNO_COB), 16)
-        self.assertEqual(M.INDICADORES_CADERNO_COB[-3:], M.INDICADORES_INCENTIVO)
+        # o que estas duas chaves trazem do PAINEL (os itens da planilha vao no fim, por caderno_itens.py)
+        self.assertEqual(M.INDICADORES_CADERNO_VOL_PAINEL, M.INDICADORES_VOLUME + ["VOL DEL VALLE FRUT"])
+        self.assertEqual(len(M.INDICADORES_CADERNO_COB_PAINEL), 16)
+        self.assertEqual(M.INDICADORES_CADERNO_COB_PAINEL[-3:], M.INDICADORES_INCENTIVO)
         self.assertEqual(M.AGRUPADORES_CADERNO_COB[-3:], ["Heineken", "Eisenbahn - 600ml", "Heineken - 600ml"])
+        # as consultas de hoje NAO mudaram: os agrupadores dos itens vao em consultas proprias
+        self.assertEqual(M.AGRUPADORES_CADERNO_VOL, M.AGRUPADORES_VOLUME_CONSULTA)
+        self.assertEqual(len(M.AGRUPADORES_CADERNO_COB), 16)
+        for v in M.AGRUPADORES_CADERNO_ITENS_VOL + M.AGRUPADORES_CADERNO_ITENS_COB:
+            self.assertNotIn(v, M.AGRUPADORES_CADERNO_VOL)
+            self.assertNotIn(v, M.AGRUPADORES_CADERNO_COB)
+        # as tabelas de indice so CRESCEM no fim: as posicoes do painel ficam onde estavam
+        self.assertEqual(M.INDICADORES_CADERNO_VOL[:len(M.INDICADORES_CADERNO_VOL_PAINEL)],
+                         M.INDICADORES_CADERNO_VOL_PAINEL)
+        self.assertEqual(M.INDICADORES_CADERNO_COB[:len(M.INDICADORES_CADERNO_COB_PAINEL)],
+                         M.INDICADORES_CADERNO_COB_PAINEL)
 
 
 # ---------------------------------------------------------------- as chaves
@@ -118,8 +130,9 @@ class TestChaves(unittest.TestCase):
         self.assertEqual(list(cheio), ["MES_LABEL", "TOTAL_DIAS_UTEIS", "IND_VOL", "IND_COB", "ROTAS"])
         self.assertEqual(pre["DATA"], "2026-10-09")
         self.assertEqual((cheio["MES_LABEL"], cheio["TOTAL_DIAS_UTEIS"]), ("Setembro/26", 21))
-        self.assertEqual(pre["IND_VOL"], M.INDICADORES_CADERNO_VOL)
-        self.assertEqual(pre["IND_COB"], M.INDICADORES_CADERNO_COB)
+        # caderno.chaves() sozinho traz so o painel; o fim e de caderno_itens.acrescentar (test_caderno_itens.py)
+        self.assertEqual(pre["IND_VOL"], M.INDICADORES_CADERNO_VOL_PAINEL)
+        self.assertEqual(pre["IND_COB"], M.INDICADORES_CADERNO_COB_PAINEL)
         self.assertEqual(pre["ROTAS"][NORMAL]["v"][0], 12.3)            # 1 casa, como o Vol Real
         self.assertEqual(pre["ROTAS"][NORMAL]["c"][0], 2)               # clientes distintos
         self.assertEqual(pre["ROTAS"][NORMAL]["v"][1:], [0.0] * 5)      # sem venda no dia = 0, não null
@@ -272,8 +285,10 @@ class TestChavesNoPayload(unittest.TestCase):
         cls.f, cls.p = _carrega(cls.cons)
 
     def test_as_duas_ultimas_chaves_sao_opcionais(self):
-        self.assertEqual(list(self.p)[-2:], [M.CHAVE_PRE_VENDA, M.CHAVE_MES_ANT_CHEIO])
-        self.assertEqual(list(self.p)[-3], M.CHAVE_MES_ANTERIOR)
+        # depois delas so a CADERNO_ITENS (itens da planilha), tambem opcional e a ultima de todas
+        sem_itens = [k for k in self.p if k != M.CHAVE_CADERNO_ITENS]
+        self.assertEqual(sem_itens[-2:], [M.CHAVE_PRE_VENDA, M.CHAVE_MES_ANT_CHEIO])
+        self.assertEqual(sem_itens[-3], M.CHAVE_MES_ANTERIOR)
         for k in (M.CHAVE_PRE_VENDA, M.CHAVE_MES_ANT_CHEIO):
             self.assertNotIn(k, CHAVES_PAYLOAD)
 
@@ -287,7 +302,10 @@ class TestChavesNoPayload(unittest.TestCase):
         for k in (M.CHAVE_PRE_VENDA, M.CHAVE_MES_ANT_CHEIO):
             self.assertEqual(list(self.p[k]["ROTAS"]), rotas)
             tamanhos = {(len(v["v"]), len(v["c"])) for v in self.p[k]["ROTAS"].values()}
-            self.assertEqual(tamanhos, {(6, 16)})
+            # 6 + 3 e 16 + 2: os itens da planilha vao no FIM das duas tabelas de indice
+            self.assertEqual(tamanhos, {(6 + len(M.INDICADORES_CADERNO_ITENS_VOL), 16 + len(M.ITENS_CADERNO_COB))})
+            self.assertEqual(len(self.p[k]["IND_VOL"]), 6 + len(M.INDICADORES_CADERNO_ITENS_VOL))
+            self.assertEqual(len(self.p[k]["IND_COB"]), 16 + len(M.ITENS_CADERNO_COB))
 
     def test_valores_do_dia_e_do_mes_anterior_inteiro(self):
         pre, cheio = self.p[M.CHAVE_PRE_VENDA]["ROTAS"][NORMAL], self.p[M.CHAVE_MES_ANT_CHEIO]["ROTAS"][NORMAL]
@@ -324,6 +342,9 @@ class TestChavesNoPayload(unittest.TestCase):
         setembro = [c for c in self.cons.chamadas_cad if c[0] == "set"]
         # 1 consulta de volume (inteira) + 1 de cobertura por gerência de origem (como fontes.carregar_vendas)
         self.assertGreaterEqual(len(dia), 2)
+        # as consultas dos itens da planilha tem a forma destas, com outra lista de agrupadores: fora daqui
+        dia = [c for c in dia if "Sabores Tt" not in c[2]]
+        setembro = [c for c in setembro if "Sabores Tt" not in c[2]]
         self.assertEqual(len([c for c in dia if CM.NF_STATUS in c[1]]), 1)
         self.assertTrue(all("DATA_MOVIMENTO eq 2026-10-09" in c[2] for c in dia))
         self.assertTrue(all(CM.DATA not in c[1] for c in self.cons.chamadas_cad))
@@ -351,7 +372,8 @@ class TestFalhaETempo(unittest.TestCase):
     def test_passou_do_limite_tira_as_duas_sem_esperar(self):
         cons = ComCaderno(sintetico.dados(False), atraso=3.0)
         inicio = time.monotonic()
-        with mock.patch.object(M, "CADERNO_LIMITE_S", 0.3), mock.patch.object(M, "MES_ANTERIOR_LIMITE_S", 0.3):
+        with mock.patch.object(M, "CADERNO_LIMITE_S", 0.3), mock.patch.object(M, "MES_ANTERIOR_LIMITE_S", 0.3), \
+                mock.patch.object(M, "CADERNO_ITENS_LIMITE_S", 0.3):
             f, p = _carrega(cons)
         self.assertLess(time.monotonic() - inicio, 2.5)                 # não esperou as consultas lentas
         self.assertNotIn(M.CHAVE_PRE_VENDA, p)

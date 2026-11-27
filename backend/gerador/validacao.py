@@ -153,6 +153,9 @@ def _mes_anterior(p: dict) -> tuple[list[str], list[str]]:
 
 
 TOL_CADERNO = 0.1   # caixas: a pré-venda sai com 1 casa, como o Vol Real
+# CADERNO_ITENS: posições de cada par que podem ser negativas (a meta do dia é assinada de propósito — metaDia <= 0
+# é "Meta batida!", R-UI-11 — e o faturamento do B2B pode ter devolução); ver caderno_itens.NEGATIVO_OK
+NEGATIVO_OK_ITENS = {"vol": {3}, "cob": set(), "fat": {1}}
 
 
 def _soma_real(rotas: dict, k: str) -> float:
@@ -197,8 +200,11 @@ def _caderno_uma(p: dict, chave: str) -> tuple[list[str], list[str]]:
     # contam na rota da venda, então a do dia é subconjunto da do mês)
     por_gc = _rotas_por_gc(p)
     acima = []
+    no_painel = _indicadores_do_payload(p)
     for gc, rotas_gc in list(por_gc.items()) + [("BAND", _rotas(p))]:
         for k in ind_vol:
+            if k not in no_painel:
+                continue   # item da planilha (fim de IND_VOL): a comparação é em _caderno_itens
             dia = sum(por_rota_vol.get(r, {}).get(k, 0.0) for r in rotas_gc)
             mes = _soma_real(rotas_gc, k)
             if dia > mes + TOL_CADERNO:
@@ -233,6 +239,94 @@ def _caderno(p: dict) -> tuple[list[str], list[str]]:
         e_c, a_c = _caderno_uma(p, chave)
         erros += e_c
         avisos += a_c
+    return erros, avisos
+
+
+def _indicadores_do_payload(p: dict) -> set[str]:
+    """Chaves que existem como indicador no payload (nó DATA). Os itens da planilha de segmentação não estão lá:
+    eles vivem só na chave CADERNO_ITENS."""
+    return {k for d in _rotas(p).values() for k in (d.get("indicators") or {})}
+
+
+def _soma_item(chave: dict, rotas, campo: str, ks: list[str], pos: int = 1) -> dict[str, float]:
+    """{item: soma de `pos` nas rotas} de um campo ('v', 'c' ou 'f') da CADERNO_ITENS (pos 0 = meta, 1 = real)."""
+    out = {k: 0.0 for k in ks}
+    for r in rotas:
+        vals = ((chave.get("ROTAS") or {}).get(r) or {}).get(campo) or []
+        for k, par in zip(ks, vals):
+            if par:
+                out[k] += par[pos] or 0.0
+    return out
+
+
+def _caderno_itens(p: dict) -> tuple[list[str], list[str]]:
+    """Chave opcional CADERNO_ITENS (itens da planilha de segmentação): (erros, avisos). Só AVISA — chave ausente,
+    item sem nenhuma rota com dado, item de volume com Real da gerência maior que o macro que o contém (sinal de
+    recorte errado) e pré-venda maior que o mês. Erro só para NaN/inf; o faturamento do B2B pode ser negativo
+    (devolução), então negativo só avisa."""
+    d = p.get(M.CHAVE_CADERNO_ITENS)
+    if d is None:
+        return [], [f"{M.CHAVE_CADERNO_ITENS} ausente (consulta dos itens falhou ou passou do limite?): o Caderno "
+                    "de Vendas fica sem os itens da planilha"]
+    erros, avisos = [], []
+    ind = {c: d.get(f"IND_{c.upper()}") or [] for c in ("vol", "cob", "fat")}
+    campos = {"vol": "v", "cob": "c", "fat": "f"}
+    ruins, negativos, com_dado = [], [], {k: 0 for ks in ind.values() for k in ks}
+    for r, vals in (d.get("ROTAS") or {}).items():
+        for tipo, ks in ind.items():
+            for k, par in zip(ks, (vals or {}).get(campos[tipo]) or []):
+                if par is None:
+                    continue
+                com_dado[k] += 1
+                for i, x in enumerate(par):
+                    if x is None:
+                        continue   # fechamento: Neg Restante, meta do dia e tendência saem nulas (R-MES-08)
+                    if not isinstance(x, (int, float)) or isinstance(x, bool) or not math.isfinite(x):
+                        ruins.append(f"{r}/{M.rotulo_item_caderno(k)}")
+                    elif x < 0 and i not in NEGATIVO_OK_ITENS[tipo]:
+                        negativos.append(f"{r}/{M.rotulo_item_caderno(k)}")
+    if ruins:
+        erros.append(f"{M.CHAVE_CADERNO_ITENS} com valor não finito (NaN/inf) em: "
+                     + ", ".join(sorted(set(ruins))[:20]))
+    if negativos:
+        avisos.append(f"{M.CHAVE_CADERNO_ITENS} com valor negativo em {len(set(negativos))} rota x item: "
+                      + ", ".join(sorted(set(negativos))[:20]))
+    vazios = [M.rotulo_item_caderno(k) for k, n in com_dado.items() if not n]
+    if vazios:
+        avisos.append(f"{M.CHAVE_CADERNO_ITENS}: item sem nenhuma rota com dado: " + ", ".join(vazios))
+    # recorte: o Real do item não pode passar o Real do macro que o contém, por gerência e BAND
+    ind_vol = ind["vol"]
+    acima = []
+    for gc, rotas_gc in list(_rotas_por_gc(p).items()) + [("BAND", _rotas(p))]:
+        reais = _soma_item(d, rotas_gc, "v", ind_vol)
+        for k in ind_vol:
+            macro = M.MACRO_DO_ITEM_CADERNO.get(k)
+            if not macro:
+                continue
+            mes = _soma_real(rotas_gc, macro)
+            if reais[k] > mes + TOL_CADERNO:
+                acima.append(f"{gc}/{M.rotulo_item_caderno(k)} x {M.LABELS.get(macro, macro)} "
+                             f"({reais[k]:,.1f} x {mes:,.1f})")
+    if acima:
+        avisos.append(f"{M.CHAVE_CADERNO_ITENS}: Real do item maior que o do macro que o contém em {len(acima)} "
+                      f"gerência x item (item x macro): {', '.join(acima[:20])}")
+    # pré-venda do dia (fim de IND_VOL/IND_COB da PRE_VENDA) não pode passar o mês do próprio item
+    pre = p.get(M.CHAVE_PRE_VENDA) or {}
+    dia_acima = []
+    for campo, ks in (("v", ind_vol), ("c", [k for k in ind["cob"] if k in (pre.get("IND_COB") or [])])):
+        pos = {"v": (pre.get("IND_VOL") or []), "c": (pre.get("IND_COB") or [])}[campo]
+        for k in ks:
+            if k not in pos:
+                continue
+            i = pos.index(k)
+            dia = sum((((pre.get("ROTAS") or {}).get(r) or {}).get(campo) or [None] * (i + 1))[i] or 0.0
+                      for r in _rotas(p))
+            mes = _soma_item(d, _rotas(p), campo, ks)[k]
+            if dia > mes + TOL_CADERNO:
+                dia_acima.append(f"{M.rotulo_item_caderno(k)} ({dia:,.1f} x {mes:,.1f})")
+    if dia_acima:
+        avisos.append(f"{M.CHAVE_PRE_VENDA}: pré-venda do item maior que o mês dele na BAND em "
+                      f"{len(dia_acima)} item (dia x mês): {', '.join(dia_acima[:20])}")
     return erros, avisos
 
 
@@ -328,6 +422,9 @@ def validar_payload(novo: dict, anterior: dict | None = None) -> tuple[list[str]
     e_cad, a_cad = _caderno(novo)
     erros += e_cad
     avisos += a_cad
+    e_it, a_it = _caderno_itens(novo)
+    erros += e_it
+    avisos += a_it
     if sum(novo["VISITAS_DIA"]["geral"].values()) == 0:
         avisos.append("nenhuma visita agendada hoje (fim de semana/feriado ou VISITA_HOJE mudou?)")
 

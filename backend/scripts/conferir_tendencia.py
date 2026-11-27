@@ -64,7 +64,7 @@ import sys
 import threading
 import time
 import traceback
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
@@ -2686,6 +2686,473 @@ def caderno_conferencia(rel: Relatorio, cons: Consulta, estado: dict, anomes: st
                       for i, k in enumerate(chave["IND_COB"])])
 
 
+# ------------------------------------------------------------------ E15: itens da planilha de segmentação
+# Descoberta e conferência dos itens da planilha de segmentação (chave CADERNO_ITENS; R-BO-08, R-BO-11, R-BO-12;
+# PN-77). A parte com rede (`descoberta_itens`) acha a grafia do agrupador na fonte, a meta, o macro que contém cada
+# item de volume e os campos do B2B, e mede o que o gerador vai publicar com as funções do próprio
+# gerador/caderno_itens.py; grava ARQ_E15 ao lado do relatório, para a parte sem rede (`secao_itens_payload`, que
+# confere a chave do payload gerado contra ela). Só nomes de agrupador e de coluna, contagens, totais e códigos de rota.
+ARQ_E15 = "e15_caderno_itens.json"
+E15_MAX_CANDIDATOS = 12
+E15_MAX_ROTAS = 40
+TOL_E15 = 0.1               # caixas: arredondamento de 1 casa, como a TOL_CADERNO da validação
+COLUNAS_SAC_ITENS = ["GC", "Item", "Meta", "Real"]
+# Os 22 itens pedidos pela Karen (26 e 27/11/2026), na ordem da planilha. O nome é o do item; o agrupador exato sai da
+# fonte. "fat" = faturamento em R$ (vai na folha de Volume do Caderno).
+ITENS_E15 = [
+    ("SABORES TT", "vol"), ("REFRI SS", "vol"), ("REFRI ZERO", "vol"), ("REFRI SABORES", "vol"),
+    ("REFRI SABORES ZERO", "vol"), ("REFRI RETORNÁVEIS", "vol"), ("SPRITE", "vol"), ("SUCOS", "vol"),
+    ("POWERADE", "vol"), ("KAPO", "vol"), ("ARTD KO", "vol"), ("SOL", "vol"), ("EISENBAHN", "vol"),
+    ("EISENBAHN ESTILOS", "vol"), ("MONSTER", "vol"), ("APERITIVO", "vol"),
+    ("SPRITE INDIVIDUAL", "cob"), ("FINI", "cob"), ("ARTD 3 SKUS", "cob"), ("SKYY", "cob"),
+    ("B2B", "cob"), ("B2B", "fat"),
+]
+E15_TIPOS = {"vol": "volume", "cob": "cobertura", "fat": "faturamento"}
+
+
+def casa_item(item: str, agrupadores: list[str]) -> dict:
+    """{candidatos, exato, entra} de um item pela regra da Karen (27/11/2026): candidatos = agrupadores cuja
+    `chave_texto` CONTÉM a do item; o item só entra com UM candidato e casamento EXATO. Nunca o "mais parecido"."""
+    chave = chave_texto(item)
+    cands = sorted({a for a in agrupadores if chave in chave_texto(a)}, key=chave_texto)
+    exato = next((a for a in cands if chave_texto(a) == chave), None)
+    return {"candidatos": cands, "exato": exato, "entra": bool(exato) and len(cands) == 1}
+
+
+def ler_tela_sac_itens(caminho: Path) -> tuple[str, dict[tuple[str, str], dict[str, float | None]]]:
+    """(comentário, {(sigla, chave_texto do item): {Meta, Real}}) do CSV `itens_AAAA-MM-DD.csv` (';',
+    GC;Item;Meta;Real; '#' = comentário com a fonte e o horário). Mesmas regras do refri_*.csv."""
+    bruto = caminho.read_bytes()
+    try:
+        texto = bruto.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        texto = bruto.decode("cp1252")
+    comentario, cabecalho, dados = "", False, {}
+    for n, linha in enumerate(texto.splitlines(), 1):
+        linha = linha.strip()
+        if not linha or linha.startswith("#"):
+            comentario = comentario or linha.lstrip("#").strip()
+            continue
+        campos = [c.strip() for c in linha.split(";")]
+        onde = f"{caminho.name}, linha {n}"
+        if not cabecalho:
+            if [normalizar(c) for c in campos] != [normalizar(c) for c in COLUNAS_SAC_ITENS]:
+                raise ErroTelaSac(f"{onde}: o cabeçalho tem de ser {';'.join(COLUNAS_SAC_ITENS)} (veio: {linha})")
+            cabecalho = True
+            continue
+        if len(campos) != len(COLUNAS_SAC_ITENS):
+            raise ErroTelaSac(f"{onde}: {len(campos)} colunas; o esperado são {len(COLUNAS_SAC_ITENS)} "
+                              f"({';'.join(COLUNAS_SAC_ITENS)})")
+        gc = M.codigo_gc(campos[0])
+        if gc not in M.GC_NOMES:
+            raise ErroTelaSac(f"{onde}: gerência {campos[0]!r} não é uma das siglas do painel ({' '.join(M.GC_NOMES)})")
+        chave = (gc, chave_texto(campos[1]))
+        if chave in dados:
+            raise ErroTelaSac(f"{onde}: gerência {gc} e item {campos[1]!r} repetidos")
+        dados[chave] = {c: _numero_sac(v, f"{onde}, {c}") for c, v in zip(COLUNAS_SAC_ITENS[2:], campos[2:])}
+    if not cabecalho:
+        raise ErroTelaSac(f"{caminho.name}: sem o cabeçalho {';'.join(COLUNAS_SAC_ITENS)}")
+    return comentario, dados
+
+
+def arquivo_sac_itens(hoje: date, pasta: Path = PASTA_SAC) -> Path:
+    return pasta / f"itens_{hoje:%Y-%m-%d}.csv"
+
+
+def soma_itens_por_gc(chave: dict, gc_rota: dict[str, str], eventuais: dict[str, str]) -> dict:
+    """{(gerência ou 'BAND', item): [meta, real, rotas com o item, rotas com null, tendência, meta do dia]} da chave
+    CADERNO_ITENS, somando as rotas de cada gerência (a oculta das EV* na gerência dela, como o painel)."""
+    ind = {c: chave.get(f"IND_{c.upper()}") or [] for c in ("vol", "cob", "fat")}
+    out: dict = defaultdict(lambda: [0.0, 0.0, 0, 0, 0.0, 0.0])
+    for r, vals in (chave.get("ROTAS") or {}).items():
+        gc = gc_rota.get(r) or eventuais.get(r)
+        if not gc:
+            continue
+        for tipo, ks in ind.items():
+            for i, k in enumerate(ks):
+                par = ((vals or {}).get({"vol": "v", "cob": "c", "fat": "f"}[tipo]) or [None] * len(ks))[i]
+                for escopo in (gc, "BAND"):
+                    t = out[(escopo, (tipo, k))]
+                    if par is None:
+                        t[3] += 1
+                        continue
+                    t[0] += par[0] or 0.0
+                    t[1] += par[1] or 0.0
+                    t[2] += 1
+                    if tipo == "vol":
+                        t[5] += (par[3] or 0.0)
+                        t[4] += (par[4] if par[4] is not None else par[1] or 0.0)
+    return dict(out)
+
+
+def descoberta_itens(rel: Relatorio, cons: Consulta, estado: dict, anomes: str, hoje: date,
+                     pasta_sac: Path = PASTA_SAC) -> None:
+    """Seção E15: o que o Datasphere tem para os itens da planilha de segmentação no mês `anomes`."""
+    from gerador import caderno_itens as CI
+
+    gc_rota, gcs = estado["gc_rota_painel"], estado["gcs"]
+    cal = estado["cal_ref"]
+    colunas_gc = _gcs_com_dados(gc_rota)
+    rel.p(f"Mês {anomes}, `{M.OBJ_META}`. {len(ITENS_E15)} itens pedidos (R-BO-08/R-BO-11/R-BO-12; PN-77). "
+          f"Agrupador da venda `{CM.AGRUPADOR}`, da meta `{CM.META_AGRUPADOR}`; casamento pela `chave_texto` (sem "
+          "acento, caixa, espaço ou pontuação), como a E8. Só nomes de agrupador e de coluna, contagens, totais e "
+          "códigos de rota.")
+
+    # E15a. casamento item -> agrupador -------------------------------------------------------------------
+    rel.h3("E15a. Item x agrupador na fonte (candidatos e casamento exato)")
+    t0 = time.monotonic()
+    venda = sorted({limpar(l.get(CM.AGRUPADOR)) for l in
+                    cons.linhas(M.OBJ_META, [CM.AGRUPADOR, CM.VOL_MES, CM.COB_MES], eq(CM.ANOMES, anomes))})
+    meta_ag = sorted({limpar(l.get(CM.META_AGRUPADOR)) for l in
+                      cons.linhas(M.OBJ_META, [CM.META_AGRUPADOR, CM.META_COBERTURA], eq(CM.META_ANOMES, anomes))})
+    uniao = sorted(set(venda) | set(meta_ag), key=chave_texto)
+    casos = {(n, t): casa_item(n, uniao) for n, t in ITENS_E15}
+    rel.p(f"{len(venda)} agrupadores distintos na venda e {len(meta_ag)} na meta ({len(uniao)} na união). "
+          "**Regra (decisão da Karen, 27/11/2026): o item entra só com UM candidato e casamento EXATO**; com "
+          "variantes ou sem exato, fica FORA desta etapa, com os candidatos abaixo para a Karen decidir. Nunca o "
+          "\"mais parecido\".")
+    linhas = []
+    for n, t in ITENS_E15:
+        c = casos[(n, t)]
+        if n == M.ITEM_CADERNO_B2B:
+            linhas.append([n, E15_TIPOS[t], "não é agrupador", "—", 0, f"ver E15d (`{CM.ORIGEM_PEDIDO}`)"])
+            continue
+        cands = c["candidatos"]
+        linhas.append([n, E15_TIPOS[t], repr(c["exato"]) if c["exato"] else "—",
+                       "**ENTRA**" if c["entra"] else ("fora: mais de um candidato" if c["exato"] else
+                                                       "fora: nenhum exato"),
+                       len(cands),
+                       ", ".join(repr(a) + ("*" if chave_texto(a) == chave_texto(n) else "")
+                                 for a in cands[:E15_MAX_CANDIDATOS])
+                       + (" …" if len(cands) > E15_MAX_CANDIDATOS else "") or "—"])
+    rel.tabela(["item", "medida", "agrupador exato", "nesta etapa", "candidatos", "candidatos (* = exato)"], linhas)
+    entram = [(n, t) for n, t in ITENS_E15 if casos[(n, t)]["entra"] or n == M.ITEM_CADERNO_B2B]
+    fora = [(n, t) for n, t in ITENS_E15 if (n, t) not in entram]
+    rel.p(f"\nEntram: {len(entram)} ({', '.join(f'{n} ({E15_TIPOS[t]})' for n, t in entram)}). "
+          f"Ficam fora: {len(fora)} ({', '.join(n for n, _ in fora)}).")
+    # o que o mapeamento do gerador tem de ter: confere contra a decisão já gravada
+    esperado = ({(k, "vol") for k in M.ITENS_CADERNO_VOL} | {(k, "cob") for k in M.ITENS_CADERNO_COB}
+                | {(M.ITEM_CADERNO_B2B, "cob"), (M.ITEM_CADERNO_B2B, "fat")})
+    difs = sorted({n for n, t in entram} ^ {n for n, t in esperado})
+    rel.p(f"Mapeamento do gerador (`M.ITENS_CADERNO_VOL`/`_COB` + B2B): "
+          + ("igual ao casamento de hoje." if not difs else
+             f"**diferente**: {', '.join(difs)} (ajuste gerador/mapeamento.py)."))
+    agrup_errado = [k for k, v in M.AGRUPADORES_CADERNO_ITENS.items()
+                    if v not in uniao or chave_texto(v) != chave_texto(k)]
+    if agrup_errado:
+        rel.p(f"**Agrupador do mapeamento que não está na fonte (ou não casa exato): {', '.join(agrup_errado)}.**")
+
+    # E15b. meta de cada item ------------------------------------------------------------------------------
+    rel.h3("E15b. Meta de cada item que entrou (por gerência)")
+    linhas_meta = cons.linhas(M.OBJ_META, [CM.META_ROTA, CM.META_AGRUPADOR, CM.META_COBERTURA, CM.META_VOLUME,
+                                           CM.META_NEG],
+                              e(eq(CM.META_ANOMES, anomes),
+                                ou(CM.META_AGRUPADOR, list(M.AGRUPADORES_CADERNO_ITENS.values()))))
+    mv, mc, mn = CI.metas_por_rota(linhas_meta)
+    rel.p(f"`{CM.META_VOLUME}` e `{CM.META_COBERTURA}` pelo MAIOR valor por rota (o servidor não soma: vem uma linha "
+          f"por valor), como `fontes.carregar_metas`; `{CM.META_NEG}` somada. Rotas do painel; a rota oculta das EV* "
+          "não tem meta.")
+    linhas = []
+    for k in M.INDICADORES_CADERNO_ITENS_VOL:
+        com_mv = [r for r in gc_rota if mv.get(r, {}).get(k, 0.0) > 0]
+        com_mn = [r for r in gc_rota if mn.get(r, {}).get(k, 0.0) > 0]
+        por_gc = Counter(gc_rota[r] for r in com_mv)
+        linhas.append([M.rotulo_item_caderno(k), "volume", _n(sum(mv.get(r, {}).get(k, 0.0) for r in gc_rota), 0),
+                       len(com_mv), len(com_mn),
+                       "; ".join(f"{g} {por_gc[g]}" for g in colunas_gc if por_gc[g]) or "nenhuma"])
+    for k in M.ITENS_CADERNO_COB:
+        com = [r for r in gc_rota if mc.get(r, {}).get(k, 0.0) > 0]
+        por_gc = Counter(gc_rota[r] for r in com)
+        linhas.append([M.rotulo_item_caderno(k), "cobertura", _n(sum(mc.get(r, {}).get(k, 0.0) for r in gc_rota), 0),
+                       len(com), None, "; ".join(f"{g} {por_gc[g]}" for g in colunas_gc if por_gc[g]) or "nenhuma"])
+    rel.tabela(["item", "medida", "meta (soma)", "rotas com meta > 0", "rotas com META_NEG > 0",
+                "rotas com meta por gerência"], linhas)
+    sem_meta = [M.rotulo_item_caderno(k) for k in M.INDICADORES_CADERNO_ITENS_VOL
+                if not any(mv.get(r, {}).get(k, 0.0) > 0 for r in gc_rota)]
+    sem_meta += [M.rotulo_item_caderno(k) for k in M.ITENS_CADERNO_COB
+                 if not any(mc.get(r, {}).get(k, 0.0) > 0 for r in gc_rota)]
+    rel.p("\nOnde NÃO há meta o item entra com meta `null` (a tela do Caderno mostra \"sem meta\" e o Real), nunca "
+          "com a meta de outra medida: "
+          + (f"**sem meta em nenhuma rota: {', '.join(sem_meta)}**." if sem_meta
+             else "todos os itens têm meta em alguma rota."))
+
+    # E15c. recorte: o item está contido em qual macro? ----------------------------------------------------
+    rel.h3("E15c. Recorte: o item de volume está contido em qual macro?")
+    agrupadores_cont = list(M.AGRUPADORES_VOLUME.values()) + list(M.AGRUPADORES_CADERNO_ITENS_VOL)
+    prod: dict = defaultdict(set)
+    for l in cons.linhas(M.OBJ_META, [CM.AGRUPADOR, "CD_PRODUTO_Produto", CM.VOL_MES],
+                         e(eq(CM.ANOMES, anomes), ou(CM.AGRUPADOR, agrupadores_cont))):
+        prod[limpar(l.get(CM.AGRUPADOR))].add(limpar(l.get("CD_PRODUTO_Produto")))
+    rel.p("Conjunto de `CD_PRODUTO_Produto` de cada agrupador no mês: o item é RECORTE do macro quando todo produto "
+          "dele está no macro. **Os macros nunca se somam entre si e o item nunca se soma ao macro** (R-VOL-01/02).")
+    linhas, soltos = [], []
+    for k, ag in M.ITENS_CADERNO_VOL.items():
+        ps = prod.get(ag, set())
+        dentro = [km for km, am in M.AGRUPADORES_VOLUME.items() if ps and ps <= prod.get(am, set())]
+        esperado_macro = M.MACRO_DO_ITEM_CADERNO.get(k)
+        if not dentro:
+            soltos.append(M.rotulo_item_caderno(k))
+        linhas.append([M.rotulo_item_caderno(k), repr(ag), len(ps),
+                       ", ".join(M.LABELS.get(d, d) for d in dentro) or "**NENHUM MACRO**",
+                       M.LABELS.get(esperado_macro, esperado_macro),
+                       "ok" if esperado_macro in dentro else "**DIVERGE**"])
+    rel.tabela(["item", "agrupador", "produtos no mês", "contido em", "macro no mapeamento", "confere"], linhas)
+    if soltos:
+        rel.p(f"\n**Atenção: item de volume fora de todo macro: {', '.join(soltos)}.** (A validação compara o Real do "
+              "item com o do macro que o contém; sem macro não há comparação.)")
+
+    # E15d. B2B --------------------------------------------------------------------------------------------
+    rel.h3("E15d. B2B: a coluna que identifica o pedido e o faturamento pelo B2B")
+    colunas = set(cons.colunas(M.OBJ_META))
+    colunas_base = set(cons.colunas(M.OBJ_BASE_CLIENTE))
+    faltam = [c for c in (CM.ORIGEM_PEDIDO, CM.FATURAMENTO, CM.META_B2B, CM.META_B2B_FAT) if c not in colunas]
+    rel.p(f"No `$metadata` de {M.OBJ_META}: `{CM.ORIGEM_PEDIDO}` (origem do pedido), `{CM.FATURAMENTO}` "
+          f"(faturamento realizado, R$), `{CM.META_B2B}` (meta de clientes) e `{CM.META_B2B_FAT}` (meta em R$). "
+          f"Na base de clientes, `FL_DIGITALIZADO_B2B` (\"Digitalizado B2B\", R-BO-11): "
+          f"{'existe' if 'FL_DIGITALIZADO_B2B' in colunas_base else 'NÃO existe'}; é atributo do CLIENTE (está "
+          "digitalizado), não \"comprou pelo B2B no mês\", então a cobertura NÃO sai dele.")
+    if faltam:
+        rel.p(f"**Colunas ausentes: {', '.join(faltam)}. Os dois itens de B2B ficam FORA (null em todas as rotas).**")
+    else:
+        origens = cons.linhas(M.OBJ_META, [CM.ORIGEM_PEDIDO, CM.FONTE, CM.FATURAMENTO, CM.COB_MES, CM.VOL_MES],
+                              eq(CM.ANOMES, anomes))
+        rel.p(f"\nValores de `{CM.ORIGEM_PEDIDO}` no mês (agregado no servidor, sem agrupador no groupby: com "
+              "agrupador a mesma venda se repete nos agrupadores sobrepostos e o faturamento sairia somado muitas "
+              "vezes):")
+        rel.tabela([CM.ORIGEM_PEDIDO, CM.FONTE, "faturamento (R$)", "cobertura", "volume"],
+                   [[repr(limpar(l.get(CM.ORIGEM_PEDIDO))), repr(limpar(l.get(CM.FONTE))),
+                     _n(numero(l.get(CM.FATURAMENTO)), 2), _n(numero(l.get(CM.COB_MES)), 0),
+                     _n(numero(l.get(CM.VOL_MES)))] for l in origens])
+        tem_b2b = any(normalizar(l.get(CM.ORIGEM_PEDIDO)) == normalizar(M.VALOR_ORIGEM_B2B) for l in origens)
+        rel.p(f"\nValor `{M.VALOR_ORIGEM_B2B}` presente: **{'sim' if tem_b2b else 'NÃO'}** — é o campo inequívoco "
+              "para \"cobertura B2B\" (clientes distintos que compraram pelo B2B no mês) e \"faturamento B2B (R$)\", "
+              "então os dois itens entram nesta etapa.")
+        lin_mb = cons.linhas(M.OBJ_META, [CM.META_ROTA, CM.META_B2B, CM.META_B2B_FAT], eq(CM.META_ANOMES, anomes))
+        por_rota: dict = defaultdict(lambda: (set(), set()))
+        for l in lin_mb:
+            r = fontes._rota(l.get(CM.META_ROTA))
+            if r:
+                por_rota[r][0].add(numero(l.get(CM.META_B2B)))
+                por_rota[r][1].add(numero(l.get(CM.META_B2B_FAT)))
+        multi = sorted(r for r, (a, b) in por_rota.items() if len(a) > 1 or len(b) > 1)
+        mb, mbf = CI.metas_b2b_por_rota(lin_mb)
+        rel.p(f"\n`{CM.META_B2B}` e `{CM.META_B2B_FAT}` são medidas de ROTA (não de agrupador): {len(por_rota)} rotas "
+              f"na fonte, {len(multi)} com mais de um valor"
+              + (f" (**{', '.join(multi[:E15_MAX_ROTAS])}**)" if multi else "")
+              + f". Soma do maior por rota: {_n(sum(mb.values()), 0)} clientes e R$ {_n(sum(mbf.values()), 2)}; "
+              f"rotas do painel com meta de clientes > 0: {sum(1 for r in gc_rota if mb.get(r, 0.0) > 0)}, "
+              f"com meta em R$ > 0: {sum(1 for r in gc_rota if mbf.get(r, 0.0) > 0)}.")
+
+    # E15e. o que a chave CADERNO_ITENS vai trazer ---------------------------------------------------------
+    rel.h3("E15e. O que a chave CADERNO_ITENS vai trazer (pelas funções do gerador)")
+    t_consultas = time.monotonic()
+    carga = CI.Carga(cons, cal, cal.data_ontem, corte_mes_anterior(cal, estado["linhas_cal"]).anterior, gcs, None,
+                     limite_s=10 * 60)
+    dados, avisos = carga.resultado()
+    segundos = carga.segundos
+    rel.p(f"Consultas de `gerador/caderno_itens.py` (as mesmas que o gerar.py dispara em threads daemon): "
+          f"{segundos:.1f} s" + (f" · **avisos: {'; '.join(avisos)}**" if avisos else "") + ".")
+    if dados is None:
+        rel.p("**A carga dos itens falhou: a chave ficaria fora do payload e nenhuma outra mudaria.**")
+        rel.anexos[ARQ_E15] = {"mes": anomes, "entra": [n for n, _ in entram], "erro": "; ".join(avisos)}
+        return
+    # as rotas ocultas das EV* já estão em gc_rota_painel (incluir_eventuais), como no payload
+    eventuais = dict(estado.get("eventuais") or {})
+    rotas_chave = sorted(gc_rota)
+    chave, avisos_chave = CI.chave(dados, cal, rotas_chave, eventuais, lambda r, por_ind, segs: por_ind)
+    if chave is None:
+        rel.p(f"**A chave ficaria FORA do payload: {'; '.join(avisos_chave)}.**")
+        rel.anexos[ARQ_E15] = {"mes": anomes, "entra": [n for n, _ in entram], "erro": "; ".join(avisos_chave)}
+        return
+    somas = soma_itens_por_gc(chave, gc_rota, eventuais)
+    # Real dos macros por gerência: o vm da seção 1 já tem a rota oculta das EV* (incluir_eventuais), como o payload
+    real_macro: dict = defaultdict(lambda: defaultdict(float))
+    for r, ks in estado["vm"].real.items():
+        gc = gc_rota.get(r)
+        if gc:
+            for km, v in ks.items():
+                real_macro[gc][km] += v
+                real_macro["BAND"][km] += v
+    rel.p(f"Por gerência e BAND, com a oculta das EV* na gerência dela (como o painel). Tendência e meta do dia só no "
+          f"volume e fora do fechamento. Macro ao lado: o Real do item tem de ser **<=** o do macro (tolerância "
+          f"{_n(TOL_E15)} cx).")
+    for tipo in ("vol", "cob", "fat"):
+        ks = chave.get(f"IND_{tipo.upper()}") or []
+        for k in ks:
+            macro = M.MACRO_DO_ITEM_CADERNO.get(k) if tipo == "vol" else None
+            rel.h3(f"E15e · {M.rotulo_item_caderno(k)} ({E15_TIPOS[tipo]})")
+            linhas = []
+            for g in colunas_gc + ["BAND"]:
+                meta, real, n_ok, n_null, tend, dia = somas.get((g, (tipo, k)), [0.0, 0.0, 0, 0, 0.0, 0.0])
+                casas = 2 if tipo == "fat" else (1 if tipo == "vol" else 0)
+                rm = real_macro[g].get(macro) if macro else None
+                linhas.append([g, _n(meta, casas), _n(real, casas), _pct(real, meta), n_ok, n_null,
+                               _n(tend, casas) if tipo == "vol" and not cal.fechamento else None,
+                               _n(dia, casas) if tipo == "vol" and not cal.fechamento else None,
+                               _n(rm, 1) if rm is not None else None,
+                               None if rm is None else ("ok" if real <= rm + TOL_E15 else "**MAIOR QUE O MACRO**")])
+            rel.tabela(["escopo", "meta", "Real", "%", "rotas com o item", "rotas com null", "tendência",
+                        "meta do dia", f"Real do macro ({M.LABELS.get(macro, macro) if macro else '—'})",
+                        "item <= macro"], linhas)
+    tamanho = len(saida.serializar({M.CHAVE_CADERNO_ITENS: chave})) - 1
+    rel.p(f"\nTamanho da chave: {tamanho / 1000:.1f} KB em {len(chave['ROTAS'])} rotas "
+          f"({len(chave['IND_VOL'])} itens de volume, {len(chave['IND_COB'])} de cobertura, "
+          f"{len(chave['IND_FAT'])} de faturamento).")
+    pre_cheio = []
+    for nome, bloco in ((M.CHAVE_PRE_VENDA, dados.pre), (M.CHAVE_MES_ANT_CHEIO, dados.cheio)):
+        pre_cheio.append([nome, "erro: " + bloco.erro if bloco.erro else "ok", len(bloco.vol), len(bloco.cob),
+                          _n(sum(v for ks in bloco.vol.values() for v in ks.values()), 1) if not bloco.erro else None])
+    rel.p(f"\nFim das tabelas de índice da {M.CHAVE_PRE_VENDA} e da {M.CHAVE_MES_ANT_CHEIO} (os itens com agrupador; "
+          "o B2B não entra nelas):")
+    rel.tabela(["chave", "situação", "rotas com volume", "rotas com cobertura", "volume somado"], pre_cheio)
+
+    # E15f. aceite contra a tela do SAC (opcional) --------------------------------------------------------
+    rel.h3("E15f. Aceite contra a tela do SAC (opcional)")
+    arq = arquivo_sac_itens(hoje, pasta_sac)
+    if not arq.exists():
+        rel.p(f"sem tela do SAC para os itens nesta data (`backend/conferencia/sac/{arq.name}`; formato no README).")
+    else:
+        try:
+            comentario, sac = ler_tela_sac_itens(arq)
+        except ErroTelaSac as erro:
+            rel.p(f"**CSV do SAC fora do formato: {erro}**")
+        else:
+            rel.p(f"Fonte: {comentario or arq.name}. Tolerância: {_n(TOL_E15)} cx no volume e 0 cliente na "
+                  "cobertura; meta comparada em inteiros.")
+            linhas, difs = [], 0
+            for (g, chave_item), v in sorted(sac.items()):
+                achado = [(tipo, k) for tipo in ("vol", "cob", "fat")
+                          for k in (chave.get(f"IND_{tipo.upper()}") or []) if chave_texto(k) == chave_item]
+                if not achado:
+                    linhas.append([g, chave_item, "—", "—", "—", "—", "item fora da chave"])
+                    continue
+                tipo, k = achado[0]
+                meta, real = somas.get((g, (tipo, k)), [0.0, 0.0, 0, 0, 0.0, 0.0])[:2]
+                tol = 0.0 if tipo == "cob" else TOL_E15
+                ok_m = v["Meta"] is None or _inteiro(meta) == _inteiro(v["Meta"])
+                ok_r = v["Real"] is None or abs(real - v["Real"]) <= tol
+                difs += 0 if (ok_m and ok_r) else 1
+                linhas.append([g, M.rotulo_item_caderno(k), _n(meta, 0), _n(v["Meta"], 0),
+                               _n(real, 1 if tipo != "cob" else 0), _n(v["Real"], 1 if tipo != "cob" else 0),
+                               "OK" if ok_m and ok_r else "**DIVERGE**"])
+            rel.tabela(["gerência", "item", "meta (chave)", "meta (SAC)", "Real (chave)", "Real (SAC)", "aceite"],
+                       linhas)
+            rel.p(f"\n{len(linhas) - difs} de {len(linhas)} células do SAC bateram.")
+
+    rel.anexos[ARQ_E15] = {
+        "mes": anomes, "entra": [n for n, _ in entram], "fora": [n for n, _ in fora],
+        "segundos": round(segundos, 1), "tamanho_kb": round(tamanho / 1000, 1),
+        "consultas_s": round(time.monotonic() - t_consultas, 1), "agrupadores_s": round(t_consultas - t0, 1),
+        "ind": {c: chave.get(f"IND_{c.upper()}") for c in ("vol", "cob", "fat")},
+        "por_gc": {f"{g}|{tipo}|{k}": [round(v[0], 2), round(v[1], 2), v[2], v[3]]
+                   for (g, (tipo, k)), v in somas.items()},
+        "macro": {g: {k: round(v, 1) for k, v in ks.items()} for g, ks in real_macro.items()},
+    }
+
+
+def secao_itens_payload(rel: Relatorio, payload: dict | None, ref: dict | None = None,
+                        tempo: float | None = None) -> None:
+    """Seção E15 (payload): a chave CADERNO_ITENS do payload que o gerar.py gravou, contra a consulta direta da
+    E15e (ARQ_E15). Sem rede; só contagens, totais e códigos de rota."""
+    if payload is None:
+        rel.p("payload.json não gerado (o gerar.py falhou ou reprovou na validação): E15 (payload) sem dados.")
+        return
+    chave = payload.get(M.CHAVE_CADERNO_ITENS)
+    if chave is None:
+        rel.p(f"payload sem a chave `{M.CHAVE_CADERNO_ITENS}` (consulta dos itens falhou ou passou do limite): o "
+              "Caderno fica sem os itens da planilha e nenhuma outra chave muda.")
+        return
+    gc_rota = {r: gc for gc, svs in (payload.get("DATA") or {}).items() for rotas in svs.values() for r in rotas}
+    eventuais = {r: gc_rota[r] for r in (payload.get("EVENTUAIS_ROTAS") or []) if r in gc_rota}
+    somas = soma_itens_por_gc(chave, {r: g for r, g in gc_rota.items() if r not in eventuais}, eventuais)
+    ordem = [g for g in (payload.get("GC_ATIVAS") or []) if g in set(gc_rota.values())]
+    rel.p(f"Mês {payload.get('MES_LABEL')} · caso: "
+          f"{'FECHAMENTO' if payload.get('FECHAMENTO') else 'normal'} · {len(chave['ROTAS'])} rotas na chave "
+          f"({len(eventuais)} ocultas das EV*) · itens: {len(chave['IND_VOL'])} de volume, "
+          f"{len(chave['IND_COB'])} de cobertura, {len(chave['IND_FAT'])} de faturamento"
+          + (f" · consultas no gerar.py: {tempo:.1f} s" if tempo is not None else "") + ".")
+    rel.p(f"\nAgrupador de cada item (chave `AGRUPADOR`): "
+          + "; ".join(f"{k} = {v!r}" for k, v in sorted((chave.get("AGRUPADOR") or {}).items())) + ".")
+    for tipo in ("vol", "cob", "fat"):
+        ks = chave.get(f"IND_{tipo.upper()}") or []
+        if not ks:
+            continue
+        rel.h3(f"E15 (payload) · {E15_TIPOS[tipo]}")
+        linhas = []
+        for k in ks:
+            casas = 2 if tipo == "fat" else (1 if tipo == "vol" else 0)
+            tot = somas.get(("BAND", (tipo, k)), [0.0, 0.0, 0, 0, 0.0, 0.0])
+            direto = ((ref or {}).get("por_gc") or {}).get(f"BAND|{tipo}|{k}")
+            residuo = None if direto is None else tot[1] - direto[1]
+            macro = M.MACRO_DO_ITEM_CADERNO.get(k) if tipo == "vol" else None
+            rm = ((ref or {}).get("macro") or {}).get("BAND", {}).get(macro) if macro else None
+            linhas.append([M.rotulo_item_caderno(k), _n(tot[0], casas), _n(tot[1], casas), _pct(tot[1], tot[0]),
+                           tot[2], tot[3], None if direto is None else _n(direto[1], casas),
+                           None if residuo is None else _sinal(residuo, casas),
+                           _n(rm, 1) if rm is not None else None,
+                           None if rm is None else ("ok" if tot[1] <= rm + TOL_E15 else "**MAIOR QUE O MACRO**")])
+        rel.tabela(["item (BAND)", "meta", "Real", "%", "rotas com o item", "rotas com null", "Real da E15e",
+                    "resíduo", "Real do macro", "item <= macro"], linhas)
+        for k in ks:
+            casas = 2 if tipo == "fat" else (1 if tipo == "vol" else 0)
+            linhas_gc = []
+            for g in ordem:
+                meta, real, n_ok, n_null, tend, dia = somas.get((g, (tipo, k)), [0.0, 0.0, 0, 0, 0.0, 0.0])
+                linhas_gc.append([g, _n(meta, casas), _n(real, casas), _pct(real, meta), n_ok, n_null,
+                                  _n(tend, casas) if tipo == "vol" and not payload.get("FECHAMENTO") else None,
+                                  _n(dia, casas) if tipo == "vol" and not payload.get("FECHAMENTO") else None])
+            rel.p(f"\n{M.rotulo_item_caderno(k)} por gerência:")
+            rel.tabela(["gerência", "meta", "Real", "%", "rotas com o item", "rotas com null", "tendência",
+                        "meta do dia"], linhas_gc)
+    nulos: dict = defaultdict(list)
+    for r, vals in (chave.get("ROTAS") or {}).items():
+        for tipo, campo in (("vol", "v"), ("cob", "c"), ("fat", "f")):
+            for k, par in zip(chave.get(f"IND_{tipo.upper()}") or [], (vals or {}).get(campo) or []):
+                if par is None:
+                    nulos[(tipo, k)].append(r)
+    rel.p("\nRotas com `null` (a rota não tem o item: sem meta e sem dado):")
+    rel.tabela(["item", "medida", "rotas com null", "códigos"],
+               [[M.rotulo_item_caderno(k), E15_TIPOS[tipo], len(rs), ", ".join(sorted(rs)[:E15_MAX_ROTAS])
+                 + (" …" if len(rs) > E15_MAX_ROTAS else "")]
+                for (tipo, k), rs in sorted(nulos.items())] or [["nenhuma", None, 0, None]])
+    com = len(saida.serializar(payload))
+    sem = len(saida.serializar({k: v for k, v in payload.items() if k != M.CHAVE_CADERNO_ITENS}))
+    rel.p(f"\nTamanho: payload {com / 1e6:.2f} MB; a chave acrescenta {(com - sem) / 1000:.1f} KB "
+          f"(limite de atenção 8 MB)."
+          + (f" Na E15e a chave tinha {ref['tamanho_kb']:.1f} KB." if ref and ref.get("tamanho_kb") else ""))
+    for nome in (M.CHAVE_PRE_VENDA, M.CHAVE_MES_ANT_CHEIO):
+        d = payload.get(nome)
+        if d is None:
+            rel.p(f"\n{nome}: ausente.")
+            continue
+        itens_vol = [k for k in d.get("IND_VOL") or [] if k in M.INDICADORES_CADERNO_ITENS_VOL]
+        itens_cob = [k for k in d.get("IND_COB") or [] if k in M.ITENS_CADERNO_COB]
+        tamanhos = {(len(v["v"]), len(v["c"])) for v in (d.get("ROTAS") or {}).values()}
+        rel.p(f"\n{nome}: {len(d.get('IND_VOL') or [])} de volume e {len(d.get('IND_COB') or [])} de cobertura "
+              f"({len(itens_vol)} e {len(itens_cob)} dos itens da planilha, no FIM); tamanhos por rota {tamanhos}; "
+              f"as posições do painel são as primeiras: "
+              + ("sim." if (d.get("IND_VOL") or [])[:len(M.INDICADORES_CADERNO_VOL_PAINEL)]
+                 == M.INDICADORES_CADERNO_VOL_PAINEL else "**NÃO**."))
+
+
+def main_e15(caminho: Path, pasta: Path, tempo: float | None) -> int:
+    """Acrescenta a seção E15 (payload) ao relatório da pasta, antes da seção 9 (se houver)."""
+    payload = json.loads(caminho.read_text(encoding="utf-8")) if caminho.exists() else None
+    arq = pasta / ARQ_E15
+    ref = json.loads(arq.read_text(encoding="utf-8")) if arq.exists() else None
+    rel = Relatorio()
+    rel.h(f"E15 (payload). {M.CHAVE_CADERNO_ITENS} do payload gerado (itens da planilha de segmentação)")
+    secao_itens_payload(rel, payload, ref, tempo)
+    pasta.mkdir(parents=True, exist_ok=True)
+    destino = pasta / "relatorio_tendencia.md"
+    novo = "\n".join(rel.linhas) + "\n"
+    atual = destino.read_text(encoding="utf-8") if destino.exists() else ""
+    marca = "\n## 9. Tempo das consultas"
+    i = atual.find(marca)
+    destino.write_text(atual[:i] + novo + atual[i:] if i >= 0 else atual + novo, encoding="utf-8")
+    return 0
+
+
 def conferir(cons: Consulta, hoje: date, rotas_extra: list[str] | None = None,
              simulado: bool = False, pasta_sac: Path = PASTA_SAC,
              payload_base: Path | None = PAYLOAD_PUBLICADO) -> tuple[Relatorio, float]:
@@ -3411,6 +3878,10 @@ def conferir(cons: Consulta, hoje: date, rotas_extra: list[str] | None = None,
     rel.h("E14. Pré-venda do último dia útil fechado e mês anterior inteiro (Caderno de Vendas)")
     etapa("E14 Caderno", lambda: caderno_conferencia(rel, cons, estado, anomes, hoje, payload_base))
 
+    # E15. itens da planilha de segmentação (chave CADERNO_ITENS: descoberta, meta, recorte, B2B e custo) -------------
+    rel.h("E15. Itens da planilha de segmentação (chave CADERNO_ITENS)")
+    etapa("E15 itens da planilha", lambda: descoberta_itens(rel, cons, estado, anomes, hoje, pasta_sac))
+
     # E12. Neg de hoje (negHoje) pela regra do gerador, com o caso de cada rota x macro ---------------------------------
     rel.h("E12. Neg de hoje (negHoje) por gerência e macro")
     etapa("E12 Neg de hoje", lambda: neg_hoje_conferencia(rel, cons, estado, anomes, hoje))
@@ -3461,8 +3932,14 @@ def main() -> int:
     ap.add_argument("--e13", type=Path, metavar="PAYLOAD",
                     help="a seção E13 (Todos a Bordo x ICS GC) deste payload.json, inserida no relatório antes da seção 9 "
                          "(sem rede; lê o online.json ao lado). Com --e11 e sem --e13, roda sobre o mesmo payload")
+    ap.add_argument("--e15", type=Path, metavar="PAYLOAD",
+                    help=f"a seção E15 (itens da planilha, {M.CHAVE_CADERNO_ITENS}) deste payload.json, inserida no "
+                         f"relatório antes da seção 9 (sem rede); usa o {ARQ_E15} da pasta do relatório. Com --e11 e "
+                         "sem --e15, roda sobre o mesmo payload")
+    ap.add_argument("--e15-tempo", type=float,
+                    help="segundos das consultas dos itens da planilha no gerar.py (caderno_itens_s)")
     args = ap.parse_args()
-    if args.e9 or args.e11 or args.e12 or args.e13:
+    if args.e9 or args.e11 or args.e12 or args.e13 or args.e15:
         if args.e9:
             main_e9(args.e9, args.saida, args.e9_duracao)
         if args.e11:
@@ -3472,6 +3949,8 @@ def main() -> int:
             main_e12(args.e12 or args.e11, args.saida, args.e12_tempo, args.e9_duracao)
         if args.e13 or args.e11:
             main_e13(args.e13 or args.e11, args.saida)
+        if args.e15 or args.e11:
+            main_e15(args.e15 or args.e11, args.saida, args.e15_tempo)
         return 0
     configurar_log("conferir")
     cfg = carregar_config()

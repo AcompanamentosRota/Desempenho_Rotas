@@ -17,8 +17,9 @@ Clientes em rotas EV* (Fontes.eventuais): uma rota oculta por gerência (M.rota_
 Real de volume e de cobertura (meta 0; ICS GC, Novos Negócios e Todos a Bordo), numa supervisão própria
 (M.sv_eventuais); em VIRTUAIS_ROTAS e EVENTUAIS_ROTAS.
 
-Chaves opcionais no fim (o front ignora as que não conhece): MES_ANTERIOR (mes_anterior.py) e, depois delas,
-PRE_VENDA e MES_ANT_CHEIO (caderno.py, Caderno de Vendas).
+Chaves opcionais no fim (o front ignora as que não conhece): MES_ANTERIOR (mes_anterior.py), depois delas
+PRE_VENDA e MES_ANT_CHEIO (caderno.py, Caderno de Vendas) e, por último, CADERNO_ITENS (caderno_itens.py, os
+itens da planilha de segmentação, que também acrescenta os itens no FIM das tabelas de índice das duas).
 """
 from __future__ import annotations
 
@@ -27,7 +28,7 @@ from dataclasses import replace
 
 from . import calendario as calmod
 from . import mapeamento as M
-from . import caderno, mes_anterior, modelo
+from . import caderno, caderno_itens, mes_anterior, modelo
 from .texto import limpar, normalizar
 from .tipos import Cliente, Fontes, Online
 
@@ -341,18 +342,28 @@ def montar_payload(f: Fontes) -> dict:
     # Caderno de Vendas (as duas últimas chaves, opcionais): pré-venda do último dia útil fechado e mês anterior
     # INTEIRO. O `null` segue a disponibilidade do indicador na rota (o que o payload acabou de montar) e o KS TT
     # da cobertura passa pelo mesmo _filtra_ks_tt dos COBERTOS, com o segmento do roster e, fora dele, o da venda.
+    def filtra_cob(r: str, por_ind: dict, segmentos: dict) -> dict:
+        return _filtra_ks_tt(por_ind, {c[0]: c[2] for c in roster.get(r, [])}, ks_tt,
+                             {**segmentos, **f.segmento_venda})
+
     if f.caderno is not None:
         disponiveis = {r: {k for k, b in d["indicators"].items() if not b.get("unavailable")}
                        for gc in data for sv in data[gc] for r, d in data[gc][sv].items()}
-
-        def filtra_cob(r: str, por_ind: dict, segmentos: dict) -> dict:
-            return _filtra_ks_tt(por_ind, {c[0]: c[2] for c in roster.get(r, [])}, ks_tt,
-                                 {**segmentos, **f.segmento_venda})
-
         pre, cheio, avisos_cad = caderno.chaves(f.caderno, rotas_ord, f.eventuais, disponiveis, filtra_cob)
         if pre is not None:
             payload[M.CHAVE_PRE_VENDA] = pre
         if cheio is not None:
             payload[M.CHAVE_MES_ANT_CHEIO] = cheio
         f.avisos += avisos_cad
+    # itens da planilha de segmentação (a ÚLTIMA chave; nenhuma tela lê ainda). Com a chave montada, os itens com
+    # agrupador vão também no FIM das tabelas de índice da PRE_VENDA e da MES_ANT_CHEIO, com o `null` seguindo a
+    # disponibilidade deles aqui; sem a chave, as duas ficam com as posições de sempre.
+    if f.caderno_itens is not None:
+        itens, avisos_itens = caderno_itens.chave(f.caderno_itens, cal, rotas_ord, f.eventuais, filtra_cob)
+        if itens is not None:
+            payload[M.CHAVE_CADERNO_ITENS] = itens
+            avisos_itens += caderno_itens.acrescentar(
+                payload.get(M.CHAVE_PRE_VENDA), payload.get(M.CHAVE_MES_ANT_CHEIO), f.caderno_itens, rotas_ord,
+                f.eventuais, caderno_itens.disponiveis(itens), filtra_cob)
+        f.avisos += avisos_itens
     return payload

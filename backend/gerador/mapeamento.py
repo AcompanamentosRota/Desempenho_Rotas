@@ -61,6 +61,14 @@ class ColMeta:
     CALENDARIO = "CALENDARIO"
     # meta de volume por cliente (barra de status por cliente na aba Volume): META_NEG por cliente x agrupador
     META_VOLUME_CLIENTE = "META_NEG"
+    # B2B (itens da planilha de segmentação, chave CADERNO_ITENS; conferidos na seção E15 em 27/11/2026).
+    # B2B NÃO é agrupador de produto: o pedido feito pelo B2B vem em ORIGEM_Pedido ('B2B', 'Coke ToGo', 'Infocom',
+    # 'Cokenet', 'EDI', 'Pedido Basis'), então as duas consultas do B2B NÃO levam agrupador nenhum no groupby (com
+    # agrupador as linhas se repetem nos 750 agrupadores sobrepostos e o faturamento seria somado muitas vezes).
+    ORIGEM_PEDIDO = "ORIGEM_Pedido"
+    FATURAMENTO = "FX_VL_FATURAMENTO_REALIZADO"   # faturamento realizado no mês (R$)
+    META_B2B = "META_B2B"                         # meta de cobertura do B2B (nº de clientes), por ROTA
+    META_B2B_FAT = "META_B2B_FAT"                 # meta de faturamento do B2B (R$), por ROTA
 
 
 class ColBase:
@@ -276,8 +284,58 @@ MES_ANTERIOR_LIMITE_S = 60
 # tabelas de índice, como SEGS e DIAS: só acrescentar no fim.
 CHAVE_PRE_VENDA = "PRE_VENDA"
 CHAVE_MES_ANT_CHEIO = "MES_ANT_CHEIO"
-INDICADORES_CADERNO_VOL = list(INDICADORES_VOLUME_TODOS)
-INDICADORES_CADERNO_COB = INDICADORES_COBERTURA + INDICADORES_INCENTIVO
+
+# Itens da planilha de segmentação (chave CADERNO_ITENS, 27/11/2026; gerador/caderno_itens.py; R-BO-08, R-BO-11,
+# R-BO-12; PN-77). Cada item de volume é um RECORTE contido em UM macro (conferido produto a produto na seção E15:
+# CD_PRODUTO_Produto do item é subconjunto do do macro): NUNCA somar um item a um macro nem a outro item.
+#
+# O nome do item é a chave estável do payload (IND_VOL / IND_COB / IND_FAT, tabelas de índice como SEGS e DIAS: só
+# acrescentar no fim); o agrupador EXATO da fonte vai no payload em AGRUPADOR.
+#
+# Regra de casamento item -> agrupador (decisão da Karen, 27/11/2026, Fase 1 da etapa): o item só entra quando UM
+# ÚNICO agrupador da fonte contém o nome dele E esse casamento é EXATO pela chave_texto (sem acento, caixa, espaço ou
+# pontuação). Havendo variantes ('Sprite' x 'Sprite - 2000ml' x 'Sprite Individual'), o item fica FORA desta etapa,
+# com os candidatos na seção E15 do conferir_tendencia.py. NUNCA escolher o "mais parecido": por isso ficaram fora
+# REFRI SS ('Refrigerantes Ss'), REFRI SABORES, REFRI RETORNÁVEIS ('Refrigerantes Retornavel'), SOL ('Sol Premiun'),
+# EISENBAHN ESTILOS ('Eisenbahn Est') e ARTD 3 SKUS ('Artd 5 Skus'), além dos 9 com variantes (SPRITE, SUCOS,
+# POWERADE, KAPO, ARTD KO, EISENBAHN, MONSTER, REFRI SABORES ZERO e SKYY).
+ITENS_CADERNO_VOL = {        # item -> agrupador exato (volume, Cx Unitária)
+    "SABORES TT": "Sabores Tt",
+    "REFRI ZERO": "Refri Zero",
+    "APERITIVO": "Aperitivo",
+}
+ITENS_CADERNO_COB = {        # item -> agrupador exato (cobertura, nº de clientes)
+    "SPRITE INDIVIDUAL": "Sprite Individual",
+    "FINI": "Fini",
+}
+# Macro que contém cada item de volume (seção E15, 27/11/2026): só a validação usa (Real do item <= Real do macro)
+MACRO_DO_ITEM_CADERNO = {
+    "SABORES TT": "VOL REFRIGERANTES",
+    "REFRI ZERO": "VOL REFRIGERANTES",
+    "APERITIVO": "VOL DEST+ART+CND",
+}
+# B2B não é agrupador: sai de ColMeta.ORIGEM_PEDIDO eq 'B2B' (cobertura = clientes distintos que compraram pelo B2B no
+# mês; faturamento = FX_VL_FATURAMENTO_REALIZADO), com meta por ROTA em META_B2B e META_B2B_FAT. Fica só na
+# CADERNO_ITENS: a PRE_VENDA e a MES_ANT_CHEIO são indexadas por agrupador (decisão da Karen, 27/11/2026).
+ITEM_CADERNO_B2B = "B2B"
+VALOR_ORIGEM_B2B = "B2B"
+INDICADORES_CADERNO_ITENS_VOL = list(ITENS_CADERNO_VOL)
+INDICADORES_CADERNO_ITENS_COB = list(ITENS_CADERNO_COB) + [ITEM_CADERNO_B2B]
+INDICADORES_CADERNO_ITENS_FAT = [ITEM_CADERNO_B2B]
+LABELS_CADERNO_ITENS = {"SABORES TT": "Sabores TT", "REFRI ZERO": "Refri Zero", "APERITIVO": "Aperitivo",
+                        "SPRITE INDIVIDUAL": "Sprite Individual", "FINI": "Fini", "B2B": "B2B"}
+CHAVE_CADERNO_ITENS = "CADERNO_ITENS"
+# limite de tempo das consultas dos itens (próprio, como o CADERNO_LIMITE_S): passou ou falhou, a chave fica fora e a
+# rodada segue, sem mexer em nenhuma chave existente
+CADERNO_ITENS_LIMITE_S = 90
+
+# PRE_VENDA e MES_ANT_CHEIO: os itens com agrupador entram no FIM das duas tabelas de índice (o B2B não). As
+# POSIÇÕES ANTIGAS NÃO MUDAM. Os agrupadores das consultas de hoje (AGRUPADORES_CADERNO_VOL/COB) continuam os de
+# antes: os itens novos vão em consultas próprias (caderno_itens.py), para que nenhuma consulta existente mude.
+INDICADORES_CADERNO_VOL_PAINEL = list(INDICADORES_VOLUME_TODOS)
+INDICADORES_CADERNO_COB_PAINEL = INDICADORES_COBERTURA + INDICADORES_INCENTIVO
+INDICADORES_CADERNO_VOL = INDICADORES_CADERNO_VOL_PAINEL + INDICADORES_CADERNO_ITENS_VOL
+INDICADORES_CADERNO_COB = INDICADORES_CADERNO_COB_PAINEL + list(ITENS_CADERNO_COB)
 # limite de tempo das quatro consultas novas (espelha MES_ANTERIOR_LIMITE_S; a cobertura do mês anterior inteiro é
 # do tamanho da consulta de vendas do mês). Passou do limite ou falhou: as chaves ficam fora e a rodada segue.
 CADERNO_LIMITE_S = 90
@@ -374,7 +432,11 @@ AGRUPADORES_VOL_REAL = sorted(set(AGRUPADORES_VOLUME_CONSULTA) | set(AGRUPADORES
 # Caderno de Vendas: volume = os mesmos 6 agrupadores das consultas de volume (5 macros + Del Valle Frut);
 # cobertura = os 16 itens de INDICADORES_CADERNO_COB, na mesma ordem
 AGRUPADORES_CADERNO_VOL = list(AGRUPADORES_VOLUME_CONSULTA)
-AGRUPADORES_CADERNO_COB = [AGRUPADORES_COBERTURA[k] for k in INDICADORES_CADERNO_COB]
+AGRUPADORES_CADERNO_COB = [AGRUPADORES_COBERTURA[k] for k in INDICADORES_CADERNO_COB_PAINEL]
+# itens da planilha de segmentação (CADERNO_ITENS): agrupadores das consultas próprias, na ordem das tabelas de índice
+AGRUPADORES_CADERNO_ITENS_VOL = list(ITENS_CADERNO_VOL.values())
+AGRUPADORES_CADERNO_ITENS_COB = list(ITENS_CADERNO_COB.values())
+AGRUPADORES_CADERNO_ITENS = {**ITENS_CADERNO_VOL, **ITENS_CADERNO_COB}
 
 APELIDOS_COBERTURA: dict[str, list[str]] = {k: [v] for k, v in AGRUPADORES_COBERTURA.items()}
 APELIDOS_VOLUME: dict[str, list[str]] = {k: [v] for k, v in
@@ -396,6 +458,29 @@ def indicador_cobertura(agrupador: object) -> str | None:
 def indicador_volume(agrupador: object) -> str | None:
     """Chave de volume (os 5 macros ou um extra, ex.: 'VOL DEL VALLE FRUT')."""
     return INDICE_VOLUME.get(normalizar(agrupador))
+
+
+# Itens da planilha (CADERNO_ITENS): índice PRÓPRIO, de propósito FORA de INDICE_VOLUME e INDICE_COBERTURA. Se
+# entrassem lá, `indicador_volume` passaria a devolver 'SABORES TT' dentro de carregar_volume_real e o item viraria
+# um nó de indicador no payload (inclusive na rota oculta das EV*, por volume_eventuais): nenhuma chave existente
+# pode mudar nesta etapa.
+_INDICE_ITENS_CADERNO_VOL = {normalizar(v): k for k, v in ITENS_CADERNO_VOL.items()}
+_INDICE_ITENS_CADERNO_COB = {normalizar(v): k for k, v in ITENS_CADERNO_COB.items()}
+
+
+def item_caderno_volume(agrupador: object) -> str | None:
+    """Agrupador -> item de volume da planilha ('Sabores Tt' -> 'SABORES TT'); None fora deles."""
+    return _INDICE_ITENS_CADERNO_VOL.get(normalizar(agrupador))
+
+
+def item_caderno_cobertura(agrupador: object) -> str | None:
+    """Agrupador -> item de cobertura da planilha ('Fini' -> 'FINI'); None fora deles."""
+    return _INDICE_ITENS_CADERNO_COB.get(normalizar(agrupador))
+
+
+def rotulo_item_caderno(k: str) -> str:
+    """Rótulo curto do item para log, avisos e relatório (nunca vai para o payload)."""
+    return LABELS_CADERNO_ITENS.get(k, k)
 
 
 _INDICE_ORIGEM = {normalizar(a) for a in AGRUPADORES_ORIGEM}
