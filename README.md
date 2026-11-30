@@ -1968,35 +1968,82 @@ que o painel não tem. Esta chave traz esses itens **por rota**, com as mesmas r
 > a etapa mexe no gerador e no payload, então o site não se atualiza sozinho. Nada muda para o usuário.
 
 Código em `backend/gerador/caderno_itens.py`; nomes e constantes em `mapeamento.py` (`CHAVE_CADERNO_ITENS`,
-`ITENS_CADERNO_VOL`, `ITENS_CADERNO_COB`, `ITEM_CADERNO_B2B`, `MACRO_DO_ITEM_CADERNO`,
-`AGRUPADORES_CADERNO_ITENS`, `CADERNO_ITENS_LIMITE_S`). **Dados por cliente (o caderno do vendedor) ficam para um
-PR próprio.**
+**`ITENS_CADERNO`** (a tabela única), `ITENS_CADERNO_VOL`, `ITENS_CADERNO_COB`, `ITEM_CADERNO_B2B`,
+`MACRO_DO_ITEM_CADERNO`, `EQUIVALENCIAS_CADERNO_ITENS`, `AGRUPADORES_CADERNO_ITENS`, `CADERNO_ITENS_LIMITE_S`).
+**Dados por cliente (o caderno do vendedor) ficam para um PR próprio.**
 
-#### Quais itens entraram, e por quê os outros não
+#### A lista de itens é FECHADA (30/11/2026)
 
 A grafia do item na planilha é de uso interno (e tem erros, como "EISENBANH ESTILOS"): vale o **nome exato do
-agrupador no Datasphere** (R-BO-12 e). A regra de casamento é uma **decisão da Karen de 27/11/2026**: o item só
-entra quando **um único** agrupador da fonte contém o nome dele **e** o casamento é exato pela `chave_texto` (sem
-acento, caixa, espaço ou pontuação). **Nunca o "mais parecido".**
+agrupador no Datasphere** (R-BO-12 e).
 
-| Item | Medida | Agrupador na fonte | Macro que o contém |
-|---|---|---|---|
-| SABORES TT | volume (Cx Un.) | `Sabores Tt` | Refrigerantes |
-| REFRI ZERO | volume (Cx Un.) | `Refri Zero` | Refrigerantes |
-| APERITIVO | volume (Cx Un.) | `Aperitivo` | Dest+Art+Cnd |
-| SPRITE INDIVIDUAL | cobertura | `Sprite Individual` | — |
-| FINI | cobertura | `Fini` | — |
-| B2B | cobertura | não é agrupador: `ORIGEM_Pedido` eq `'B2B'` | — |
-| B2B | faturamento (R$) | não é agrupador: `ORIGEM_Pedido` eq `'B2B'` | — |
+Até 27/11/2026 a lista era **descoberta**: o item só entrava quando **um único** agrupador da fonte continha o nome
+dele **e** o casamento era exato. Essa regra deixava de fora itens cujo nome exato **existe** na fonte, só com
+variantes ao lado (Powerade, Kapo, Monster, Sucos, Sprite...). Em 30/11/2026 a Karen mandou do SAC o nome exato de
+cada agrupador e **a regra de descoberta saiu**: a lista passou a ser **FECHADA**, declarada numa tabela única,
+`M.ITENS_CADERNO` (item, medida, agrupador exato, macro que o contém).
 
-Ficaram **fora desta etapa**, com os candidatos na seção E15 para a Karen escolher a grafia:
+Agora o casamento é **igualdade exata** depois de `normalizar` (sem acento, caixa ou espaço) — **nunca "contém"**.
+Agrupador da lista que **não exista na fonte** deixa aquele item `null` em todas as rotas, com aviso no log, e
+aparece em destaque na seção E15: **nunca outro agrupador no lugar**. A E15 não escolhe mais nada; ela **confere** a
+tabela contra a fonte, e os outros agrupadores que contêm o nome do item entram só como **contexto**.
 
-- **variantes demais** (o nome exato existe, mas há outros agrupadores que também contêm o nome): SPRITE
-  (`Sprite` + 28), MONSTER (+ 20), EISENBAHN (+ 10), KAPO (+ 5), POWERADE (+ 4), SUCOS (+ 3),
-  REFRI SABORES ZERO (+ 2), SKYY (+ 2), ARTD KO (`Artd Ko` × `Tt Ms Nartd Ko`);
-- **nenhum casamento exato**: REFRI SS (há `Refrigerantes Ss`), REFRI SABORES, REFRI RETORNÁVEIS (há
-  `Refrigerantes Retornavel`), SOL (há `Sol Premiun`), EISENBAHN ESTILOS (há `Eisenbahn Est`), ARTD 3 SKUS (há
-  `Artd 5 Skus`).
+| # | Item | Medida | Agrupador na fonte | Macro que o contém |
+|---|---|---|---|---|
+| 1 | SABORES TT | volume (Cx Un.) | `Sabores Tt` | Refrigerantes |
+| 2 | REFRI ZERO | volume (Cx Un.) | `Refri Zero` | Refrigerantes |
+| 3 | APERITIVO | volume (Cx Un.) | `Aperitivo` | Dest+Art+Cnd |
+| 4 | REFRI SS | volume (Cx Un.) | `Refrigerantes Individual` | Refrigerantes |
+| 5 | REFRI SABORES ZERO | volume (Cx Un.) | `Refri Sabores Zero` | Refrigerantes |
+| 6 | REFRI RETORNAVEIS | volume (Cx Un.) | `Refrigerantes Retornavel` | Refrigerantes |
+| 7 | SPRITE | volume (Cx Un.) | `Sprite` | Refrigerantes |
+| 8 | SUCOS | volume (Cx Un.) | `Sucos` | Still |
+| 9 | POWERADE | volume (Cx Un.) | `Powerade` | Still |
+| 10 | KAPO | volume (Cx Un.) | `Kapo` | Still |
+| 11 | ARTD KO | volume (Cx Un.) | `Artd Ko` | Dest+Art+Cnd |
+| 12 | MONSTER | volume (Cx Un.) | `Monster` | Still |
+| 13 | SOL | volume (Cx Un.) | `Sol Premiun` (a grafia é da fonte) | Cervejas |
+| 14 | EISENBAHN | volume (Cx Un.) | `Eisenbahn` (volume total da marca) | Cervejas |
+| 15 | EISENBAHN ESTILOS | volume (Cx Un.) | `Eisenbahn Est` | Cervejas |
+| 16 | DEL VALLE FRUT | volume (Cx Un.) | `Del Valle Frut` | Still |
+| 1 | SPRITE INDIVIDUAL | cobertura | `Sprite Individual` | — |
+| 2 | FINI | cobertura | `Fini` | — |
+| 3 | B2B | cobertura | não é agrupador: `ORIGEM_Pedido` eq `'B2B'` | — |
+| 4 | ARTD 3 SKUS | cobertura | `Artd 5 Skus` (a planilha diz 3 SKUs) | — |
+| 5 | SKYY | cobertura | `Skyy` (pilar do Campari Club) | — |
+| 1 | B2B | faturamento (R$) | não é agrupador: `ORIGEM_Pedido` eq `'B2B'` | — |
+
+Os números são as posições em `IND_VOL`, `IND_COB` e `IND_FAT`. As **6 entradas de 27/11/2026 ficam onde estavam** —
+é por isso que o **B2B continua no índice 2** de `IND_COB` e os dois itens novos de cobertura vêm **atrás** dele.
+
+**Nomes da planilha que são o mesmo item já listado** (`M.EQUIVALENCIAS_CADERNO_ITENS`; não criam entrada nova):
+
+| Nome na planilha | É o item / a chave |
+|---|---|
+| REFRI SABORES | **SABORES TT** (`Sabores Tt`) — decisão da Karen, 30/11/2026 |
+| CERVEJA TOTAL | `Cervejas`, que já é o macro VOL CERVEJAS e o item CERVEJAS do ICS (R-BO-12 b) |
+| EISENBAHN 600ML | a chave INC EISENBAHN 600ML do Todos a Bordo (`Eisenbahn - 600ml`) |
+
+Com isso **nenhum item da planilha fica sem agrupador**. A Venda Zero continua fora (R-ESC-08).
+
+#### Dois cuidados da lista fechada
+
+**1. Agrupador repetido entre o item e o painel, de propósito.** POWERADE, KAPO, ARTD KO, REFRI SABORES ZERO e
+EISENBAHN são itens de **cobertura** do painel (ICS GC / Novos Negócios / Todos a Bordo) com o mesmo agrupador;
+aqui eles entram como **volume** (`FX_VOL_PADRAO_FAT` / `META_VOLUME`), na `IND_VOL`, e a cobertura deles no painel
+**não é tocada**. O índice dos itens é separado do do painel (`item_caderno_volume` × `indicador_cobertura`), então
+nenhum nó de indicador novo aparece no payload. O que **não pode** é nome repetido **dentro de uma mesma** tabela de
+índice — e não há. Na `PRE_VENDA`/`MES_ANT_CHEIO`, porém, o mesmo nome passa a existir em `IND_VOL` **e** em
+`IND_COB`: quem buscar por nome tem de usar a tabela da medida certa, e os itens estão sempre no **fim** (a
+validação usa a **última** ocorrência do nome).
+
+**2. DEL VALLE FRUT vale nas 16 gerências.** Decisão da Karen: o SAC tem meta nas 16. No **painel** o extra
+`VOL DEL VALLE FRUT` continua só na G2 (`M.VOLUME_EXTRA`; a Karen ajusta o painel em PR próprio). Na G2 o item e o
+extra dão o **mesmo número rota a rota**, porque a conta é a mesma — conferido em 30/11/2026 com dado real: **18 de
+18 rotas iguais** em meta, Real, Neg Restante, meta do dia e tendência (o item sai em 223 rotas das 16 gerências).
+O agrupador "Dv Frut" tem os mesmos números mas **não** é o oficial: não usar. A seção E15c mostrou ainda que os 8
+produtos de `Del Valle Frut` são subconjunto dos 82 de `Still`, então o **macro do item é Still** — e não o extra,
+que nem existe fora da G2.
 
 **Já existiam e não entram como item novo**: os 5 macros, Del Valle Frut, CERVEJA TOTAL (= `Cervejas`: na cobertura
 é o CERVEJAS do ICS GC / Todos a Bordo e no volume é o macro VOL CERVEJAS, R-BO-12 b), EISENBAHN 600ML (= o
@@ -2011,8 +2058,8 @@ Todos a Bordo. A Venda Zero fica fora (R-BO-12 f).
 
 ```json
 "CADERNO_ITENS": {
-  "IND_VOL": ["SABORES TT", "REFRI ZERO", "APERITIVO"],
-  "IND_COB": ["SPRITE INDIVIDUAL", "FINI", "B2B"],
+  "IND_VOL": ["SABORES TT", "REFRI ZERO", "APERITIVO", "REFRI SS", "...", "DEL VALLE FRUT"],
+  "IND_COB": ["SPRITE INDIVIDUAL", "FINI", "B2B", "ARTD 3 SKUS", "SKYY"],
   "IND_FAT": ["B2B"],
   "AGRUPADOR": {"SABORES TT": "Sabores Tt", "...": "..."},
   "ROTAS": {"111": {"v": [[meta, real, negRestante, metaDia, tendencia], ...],
@@ -2093,8 +2140,10 @@ do item maior que o do macro que o contém, pré-venda maior que o mês); **erro
 `python scripts/conferir_tendencia.py --saida DIR`, com `DIR` **fora** do repositório; e, depois do `gerar.py`,
 `--e15 DIR/payload.json` sem rede, que também roda junto da `--e11`):
 
-- **E15a** item × agrupador na fonte: os candidatos de cada item, o casamento exato e se ele entra, mais a
-  conferência contra o que o `mapeamento.py` já declara.
+- **E15a** a lista FECHADA (`M.ITENS_CADERNO`) **conferida** contra a fonte: o agrupador de cada item existe na
+  venda e na meta, casa exato, e os outros agrupadores que contêm o nome do item aparecem só como **contexto**
+  (eram os "candidatos" da regra antiga). Agrupador da lista ausente na fonte sai em destaque: aquele item vai
+  `null` em todas as rotas. Mostra também as equivalências (REFRI SABORES = SABORES TT etc.).
 - **E15b** meta de cada item que entrou, por gerência: `META_VOLUME`/`META_NEG` no volume e `META_COBERTURA` na
   cobertura, com as rotas que têm meta. Diz onde **não** há meta: o item entra com meta `null` (o Caderno mostra
   "sem meta" e o Real), nunca com a meta de outra medida.
@@ -2107,6 +2156,18 @@ do item maior que o do macro que o contém, pré-venda maior que o mês); **erro
 - **E15f** aceite opcional contra a tela do SAC: com `backend/conferencia/sac/itens_AAAA-MM-DD.csv` (`;`, colunas
   `GC;Item;Meta;Real`, 1ª linha `#` com a fonte e o horário) compara por gerência e item, com tolerância de 1 cx no
   volume e 0 cliente na cobertura. Sem o arquivo: "sem tela do SAC para os itens nesta data".
+- **E15f (metas do SAC)**, desde 30/11/2026 e **obrigatório**: o aceite das metas contra os **exports do SAC como
+  eles saem do SAC**, sem edição nenhuma — `backend/conferencia/sac/metas_itens_AAAA-MM-DD.csv` (Gerência Comercial
+  (Meta SAP) × Agrupador Produto, medidas Meta Cobertura e Meta Volume) e `metas_b2b_AAAA-MM-DD.csv` (Meta B2B e
+  Meta B2B Faturamento por gerência). São CSV com aspas, vírgula, ponto decimal e um apêndice no fim; os dois são
+  lidos pela mesma função (`ler_export_sac_metas`: as medidas vêm depois da célula `"Measures"`, as dimensões são o
+  que sobra à esquerda e só as linhas que começam com uma gerência `Gc. *` são dado). O `itens_*.csv` acima, que é
+  digitado à mão, **não mudou**.
+  Para cada item, por gerência: **Σ da meta das rotas do payload** daquela gerência × a meta do SAC do agrupador
+  (Meta Volume no volume, Meta Cobertura na cobertura, Meta B2B e Meta B2B Faturamento nos dois itens de B2B).
+  Tolerância: **0,5 cx** no volume, **0 cliente** na cobertura e **R$ 1** no faturamento. Sai uma grade OK/DIVERGE
+  por gerência × item, o total das gerências com SAC e o detalhe de cada divergência. Gerência que não aparece no
+  export = "sem SAC", nunca erro.
 - **E15 (payload)** a chave do payload gravado × a consulta direta da E15e (resíduo), as rotas com `null`, o
   tamanho e o fim das duas chaves do Caderno.
 

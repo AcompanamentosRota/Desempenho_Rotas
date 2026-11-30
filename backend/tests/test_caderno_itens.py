@@ -19,12 +19,12 @@ from datetime import date, datetime
 from pathlib import Path
 from unittest import mock
 
-from gerador import caderno, caderno_itens as CI, fontes
+from gerador import caderno, caderno_itens as CI, fontes, modelo
 from gerador import mapeamento as M
 from gerador.payload import montar_payload
 from gerador.saida import serializar
 from gerador.texto import data
-from gerador.tipos import Calendario
+from gerador.tipos import Calendario, VolumeRota
 from gerador.validacao import CHAVES_PAYLOAD, validar_payload
 from tests.test_fontes import ConsultaFalsa
 
@@ -40,6 +40,17 @@ NORMAL, OUTRA, NEUTRALIZA, VIRTUAL, OCULTA = "G111", "G112", "151", "A42", "G1-E
 SAB, RZERO, APER = "SABORES TT", "REFRI ZERO", "APERITIVO"
 SPI, FINI, B2B = "SPRITE INDIVIDUAL", "FINI", "B2B"
 AG_SAB, AG_FINI, AG_SPI = M.ITENS_CADERNO_VOL[SAB], M.ITENS_CADERNO_COB[FINI], M.ITENS_CADERNO_COB[SPI]
+DVF, PWD = "DEL VALLE FRUT", "POWERADE"
+AG_DVF = M.ITENS_CADERNO_VOL[DVF]          # 'Del Valle Frut', o mesmo agrupador do extra do painel
+# Desde 30/11/2026 a lista FECHADA dos itens REPETE agrupadores do painel de propósito: POWERADE, KAPO, ARTD KO e
+# REFRI SABORES ZERO são itens de COBERTURA do painel e viraram itens de VOLUME aqui; EISENBAHN é do Todos a Bordo;
+# DEL VALLE FRUT é o extra da G2; SUCOS já entrava na consulta de vendas. Então o teste NÃO pode reconhecer uma
+# consulta "dos itens" por qualquer agrupador da lista: só pelos que SÓ as consultas dos itens filtram (todas elas
+# têm pelo menos um: 'Sabores Tt' no volume e 'Sprite Individual' na cobertura).
+PAINEL_AG = set().union(M.AGRUPADORES_ORIGEM, M.AGRUPADORES_CONSULTA_VENDAS, M.AGRUPADORES_CONSULTA_METAS,
+                        M.AGRUPADORES_VOLUME_CONSULTA, M.AGRUPADORES_VOL_REAL, M.AGRUPADORES_CADERNO_VOL,
+                        M.AGRUPADORES_CADERNO_COB, M.AGRUPADORES_METAS_INCENTIVO, M.AGRUPADORES_GDM)
+SO_DOS_ITENS = sorted(set(M.AGRUPADORES_CADERNO_ITENS.values()) - PAINEL_AG)
 
 
 def cal(fechamento=False, dia_ontem=7, data_ontem=date(2026, 10, 9)) -> Calendario:
@@ -179,6 +190,12 @@ FATOS = [
     _meta(OUT, NORMAL, AG_FINI, mc=0.0), _meta(OUT, NORMAL, AG_SPI, mc=3.0), _meta(OUT, OUTRA, AG_SPI, mc=2.0),
     _meta(OUT, NEUTRALIZA, AG_SAB, mv=20.0, mn=20.0),
     _meta_b2b(OUT, NORMAL, cob=5, fat=1000.0), _meta_b2b(OUT, OUTRA, cob=2, fat=200.0),
+    # DEL VALLE FRUT na G1 (fora da G2): no painel o extra VOL DEL VALLE FRUT só existe na G2, mas o ITEM da
+    # planilha vale em TODAS as gerências (decisão da Karen, 30/11/2026) e a conta é a mesma dos macros
+    _nf(OUT, "2026-10-05", NORMAL, 50.0, ag=AG_DVF), _nf(OUT, "2026-10-12", NORMAL, 25.0, ag=AG_DVF),
+    _meta(OUT, NORMAL, AG_DVF, mv=200.0, mn=200.0),
+    _neg(OUT, "2026-10-05", NORMAL, AG_DVF, 80.0), _neg(OUT, "2026-10-20", NORMAL, AG_DVF, 120.0),
+    _dia(OUT, "2026-10-13", NORMAL, AG_DVF, 9.0),
 ]
 
 
@@ -202,50 +219,103 @@ def _chave(c=None, linhas=FATOS, rotas=ROTAS, **kw):
 class TestMapeamento(unittest.TestCase):
     def test_itens_nao_entram_nos_indices_do_painel(self):
         """O índice dos itens é próprio: nenhum nó de indicador novo no payload (nem na oculta das EV*)."""
-        for ag in list(M.ITENS_CADERNO_VOL.values()) + list(M.ITENS_CADERNO_COB.values()):
-            self.assertIsNone(M.indicador_volume(ag), ag)
-            self.assertIsNone(M.indicador_cobertura(ag), ag)
         self.assertEqual(M.item_caderno_volume(AG_SAB), SAB)
         self.assertEqual(M.item_caderno_cobertura(AG_FINI), FINI)
         self.assertIsNone(M.item_caderno_volume("Refrigerantes"))
         self.assertIsNone(M.item_caderno_cobertura("Cctm 2l Pet"))
-        # os agrupadores dos itens não entram em nenhuma lista de consulta de hoje
-        for lista in (M.AGRUPADORES_ORIGEM, M.AGRUPADORES_CONSULTA_VENDAS, M.AGRUPADORES_CONSULTA_METAS,
-                      M.AGRUPADORES_VOLUME_CONSULTA, M.AGRUPADORES_VOL_REAL, M.AGRUPADORES_CADERNO_VOL,
-                      M.AGRUPADORES_CADERNO_COB, M.AGRUPADORES_METAS_INCENTIVO, M.AGRUPADORES_GDM):
-            for ag in list(M.ITENS_CADERNO_VOL.values()) + list(M.ITENS_CADERNO_COB.values()):
-                self.assertNotIn(ag, lista)
-        # e nenhum item é indicador do painel (GROUPS, volume extra, incentivo)
-        painel = {k for ks in M.GROUPS.values() for k in ks} | set(M.INDICADORES_VOLUME_TODOS)
-        for k in M.INDICADORES_CADERNO_ITENS_VOL + M.INDICADORES_CADERNO_ITENS_COB:
-            self.assertNotIn(k, painel, k)
+        # o índice dos itens é SEPARADO do do painel: um agrupador que serve aos dois (Powerade, Kapo, Artd Ko,
+        # Refri Sabores Zero, Eisenbahn, Del Valle Frut) responde em cada um com a chave daquele índice, e o item
+        # nunca vira nó de indicador novo — é isso que mantém as consultas e o nó do payload como estão
+        self.assertEqual(M.item_caderno_volume("Powerade"), "POWERADE")        # item de VOLUME da planilha
+        self.assertEqual(M.indicador_cobertura("Powerade"), "POWERADE")        # cobertura do painel (ICS GC)
+        self.assertIsNone(M.indicador_volume("Powerade"))                      # nunca macro de volume
+        self.assertIsNone(M.item_caderno_cobertura("Powerade"))                # nunca item de cobertura
+        # nenhum item de volume da planilha vira macro de volume do painel
+        for ag in M.ITENS_CADERNO_VOL.values():
+            self.assertIn(M.indicador_volume(ag), (None, "VOL DEL VALLE FRUT"), ag)
+        # nenhum item de COBERTURA da planilha é cobertura do painel (senão o `pos.index` da validação pegaria a
+        # posição do painel em vez da do item na PRE_VENDA)
+        for ag in M.ITENS_CADERNO_COB.values():
+            self.assertIsNone(M.indicador_cobertura(ag), ag)
+        for k in M.INDICADORES_CADERNO_ITENS_COB:
+            self.assertNotIn(k, M.INDICADORES_CADERNO_COB_PAINEL, k)
+        # os nomes dos itens de volume nunca colidem com os do painel na MESMA tabela de índice
+        for k in M.INDICADORES_CADERNO_ITENS_VOL:
+            self.assertNotIn(k, M.INDICADORES_CADERNO_VOL_PAINEL, k)
+        # as listas de agrupador das consultas de HOJE não mudaram (os itens vão em consultas próprias)
+        self.assertEqual(M.AGRUPADORES_CADERNO_VOL, M.AGRUPADORES_VOLUME_CONSULTA)
+        self.assertEqual(M.AGRUPADORES_CADERNO_COB,
+                         [M.AGRUPADORES_COBERTURA[k] for k in M.INDICADORES_CADERNO_COB_PAINEL])
 
     def test_tabelas_de_indice_so_crescem_no_fim(self):
         self.assertEqual(M.INDICADORES_CADERNO_VOL[:6], M.INDICADORES_CADERNO_VOL_PAINEL)
         self.assertEqual(M.INDICADORES_CADERNO_VOL[6:], M.INDICADORES_CADERNO_ITENS_VOL)
         self.assertEqual(M.INDICADORES_CADERNO_COB[:16], M.INDICADORES_CADERNO_COB_PAINEL)
         self.assertEqual(M.INDICADORES_CADERNO_COB[16:], list(M.ITENS_CADERNO_COB))
-        self.assertEqual(CI.COB, list(M.ITENS_CADERNO_COB) + [B2B])     # o B2B é o último da cobertura
         self.assertEqual(CI.FAT, [B2B])
         self.assertNotIn(M.CHAVE_CADERNO_ITENS, CHAVES_PAYLOAD)
+        # as 6 entradas de 27/11/2026 ficam nas posições publicadas: o B2B é o ÍNDICE 2 de IND_COB, não o último
+        self.assertEqual(CI.VOL[:3], [SAB, RZERO, APER])
+        self.assertEqual(CI.COB[:3], [SPI, FINI, B2B])
+        self.assertEqual(CI.COB.index(B2B), 2)
+        self.assertEqual(CI.COB[3:], ["ARTD 3 SKUS", "SKYY"])          # os de 30/11 vêm ATRÁS do B2B
+        self.assertEqual(CI.COB_AG, [k for k in CI.COB if k != B2B])   # a ordem de COB, sem o B2B
+        # nome repetido DENTRO de uma tabela de índice quebraria a busca por nome: nunca
+        for tabela in (CI.VOL, CI.COB, CI.FAT, M.INDICADORES_CADERNO_VOL, M.INDICADORES_CADERNO_COB):
+            self.assertEqual(len(tabela), len(set(tabela)), tabela)
         # o macro de cada item de volume está declarado e é um dos 5
         for k in M.INDICADORES_CADERNO_ITENS_VOL:
             self.assertIn(M.MACRO_DO_ITEM_CADERNO[k], M.INDICADORES_VOLUME)
 
-    def test_casamento_exato_e_unico(self):
-        """Regra da Karen (27/11/2026): um candidato e casamento exato; com variantes, o item fica fora."""
-        from tests.test_conferir import conferir_tendencia as ct
-        fonte = ["Sprite", "Sprite - 2000ml", "Sprite Individual", "Fini", "Refrigerantes Ss", "Artd 5 Skus"]
-        self.assertFalse(ct.casa_item("SPRITE", fonte)["entra"])         # 3 candidatos
-        self.assertEqual(len(ct.casa_item("SPRITE", fonte)["candidatos"]), 3)
-        self.assertTrue(ct.casa_item("FINI", fonte)["entra"])
-        self.assertTrue(ct.casa_item("SPRITE INDIVIDUAL", fonte)["entra"])
-        self.assertFalse(ct.casa_item("REFRI SS", fonte)["entra"])       # nenhum exato ('Refrigerantes Ss')
-        self.assertIsNone(ct.casa_item("REFRI SS", fonte)["exato"])
-        self.assertFalse(ct.casa_item("ARTD 3 SKUS", fonte)["entra"])    # 'Artd 5 Skus' não é o mais parecido
-        # os itens do mapeamento casam exato e sozinhos na lista de agrupadores deles
-        for k, ag in M.AGRUPADORES_CADERNO_ITENS.items():
-            self.assertTrue(ct.casa_item(k, [ag])["entra"], k)
+    def test_lista_fechada_casa_exato_e_nunca_por_semelhanca(self):
+        """Desde 30/11/2026 a lista é FECHADA (M.ITENS_CADERNO): item -> agrupador EXATO, nunca "contém"."""
+        # a tabela única é a ÚNICA fonte: as derivadas saem dela, na mesma ordem
+        self.assertEqual(CI.VOL, [k for k, m, _, _ in M.ITENS_CADERNO if m == "vol"])
+        self.assertEqual(CI.COB, [k for k, m, _, _ in M.ITENS_CADERNO if m == "cob"])
+        self.assertEqual(M.AGRUPADORES_CADERNO_ITENS,
+                         {k: ag for k, _, ag, _ in M.ITENS_CADERNO if ag})
+        self.assertNotIn(B2B, M.AGRUPADORES_CADERNO_ITENS)      # o B2B não é agrupador
+        # casamento EXATO: a variante não entra, mesmo contendo o nome do agrupador da lista
+        self.assertEqual(M.item_caderno_volume("Sprite"), "SPRITE")
+        for variante in ("Sprite - 2000ml", "Sprite Individual", "Sprite 2l"):
+            self.assertIsNone(M.item_caderno_volume(variante), variante)
+        self.assertEqual(M.item_caderno_volume("Eisenbahn"), "EISENBAHN")
+        for variante in ("Eisenbahn - 600ml", "Eisenbahn - 600ml Vr"):
+            self.assertIsNone(M.item_caderno_volume(variante), variante)
+        # "Refrigerantes Ss" NÃO é o agrupador de REFRI SS: a lista diz 'Refrigerantes Individual'
+        self.assertIsNone(M.item_caderno_volume("Refrigerantes Ss"))
+        self.assertEqual(M.item_caderno_volume("Refrigerantes Individual"), "REFRI SS")
+        # ARTD 3 SKUS -> 'Artd 5 Skus' (a planilha diz 3 SKUs; o agrupador é este) e não 'Artd Ko'
+        self.assertEqual(M.item_caderno_cobertura("Artd 5 Skus"), "ARTD 3 SKUS")
+        self.assertEqual(M.item_caderno_volume("Artd Ko"), "ARTD KO")
+        # a grafia da fonte manda: 'Sol Premiun', não 'Sol Premium'
+        self.assertEqual(M.item_caderno_volume("Sol Premiun"), "SOL")
+        self.assertIsNone(M.item_caderno_volume("Sol Premium"))
+        # normalizar continua valendo (acento, caixa e espaço), só não vale "contém"
+        self.assertEqual(M.item_caderno_volume("  refri   zero "), RZERO)
+        # os 15 itens de 30/11/2026, na ordem decidida pela Karen
+        self.assertEqual(CI.VOL[3:], ["REFRI SS", "REFRI SABORES ZERO", "REFRI RETORNAVEIS", "SPRITE", "SUCOS",
+                                      "POWERADE", "KAPO", "ARTD KO", "MONSTER", "SOL", "EISENBAHN",
+                                      "EISENBAHN ESTILOS", "DEL VALLE FRUT"])
+        # REFRI SABORES = SABORES TT: é o MESMO item, não uma entrada nova (decisão da Karen, 30/11/2026)
+        self.assertEqual(M.EQUIVALENCIAS_CADERNO_ITENS["REFRI SABORES"], SAB)
+        self.assertNotIn("REFRI SABORES", CI.VOL)
+        for nome, alvo in M.EQUIVALENCIAS_CADERNO_ITENS.items():
+            self.assertNotIn(nome, CI.VOL + CI.COB, nome)
+            self.assertTrue(alvo in CI.VOL + CI.COB or alvo in M.AGRUPADORES_COBERTURA
+                            or f"VOL {alvo}" in M.INDICADORES_VOLUME, alvo)
+
+    def test_agrupador_da_lista_fora_da_fonte_deixa_o_item_null(self):
+        """Agrupador que não existe na fonte: o item sai `null` em todas as rotas, nunca com outro agrupador."""
+        # 'Fini' existe na fonte do cenário; um agrupador inventado não casa com nada
+        self.assertIsNone(M.item_caderno_cobertura("Fini Doces 2026"))
+        chave, _ = _chave()
+        i = CI.COB.index(FINI)
+        self.assertIsNotNone(chave["ROTAS"][NORMAL]["c"][i])          # com o agrupador certo, tem valor
+        # um item cujo agrupador não aparece em nenhuma linha fica null em TODAS as rotas (SKYY não está no cenário)
+        j = CI.COB.index("SKYY")
+        for r in ROTAS:
+            self.assertIsNone(chave["ROTAS"][r]["c"][j], r)
 
 
 # ---------------------------------------------------------------- agregações puras
@@ -294,7 +364,47 @@ class TestChave(unittest.TestCase):
         self.assertNotIn(B2B, chave["AGRUPADOR"])          # o B2B não tem agrupador
         self.assertEqual(list(chave["ROTAS"]), ROTAS)
         for vals in chave["ROTAS"].values():
-            self.assertEqual((len(vals["v"]), len(vals["c"]), len(vals["f"])), (3, 3, 1))
+            self.assertEqual((len(vals["v"]), len(vals["c"]), len(vals["f"])),
+                             (len(CI.VOL), len(CI.COB), len(CI.FAT)))
+
+    def test_del_valle_frut_vale_fora_da_g2_e_com_a_conta_dos_macros(self):
+        """O item DEL VALLE FRUT não tem porteiro de gerência: o cenário é da G1 e ele sai com valor.
+
+        No painel, o extra VOL DEL VALLE FRUT só existe na G2 (`M.VOLUME_EXTRA[...]['gcs']`); o ITEM da planilha
+        vale nas 16 (decisão da Karen, 30/11/2026). Na G2 os dois têm de dar o MESMO número rota a rota, e é por
+        isso que este teste confere o par do item contra `modelo.indicador_volume` com as MESMAS entradas: as duas
+        contas são as mesmas funções (`meta_e_restante` + `tendencia`), sem fórmula nova.
+        """
+        self.assertFalse(M.volume_extra_da_gc("VOL DEL VALLE FRUT", "G1"))   # no painel, só na G2
+        self.assertTrue(M.volume_extra_da_gc("VOL DEL VALLE FRUT", "G2"))
+        chave, avisos = _chave()
+        self.assertEqual(avisos, [])
+        v = chave["ROTAS"][NORMAL]["v"][CI.VOL.index(DVF)]
+        self.assertIsNotNone(v)                                   # rota da G1 COM valor: nenhum porteiro de GC
+        meta, real, rest, dia, tend = v
+        self.assertEqual((meta, real, dia), (200.0, 75.0, 9.0))   # META_VOLUME, Vol Real (50 + 25), meta do dia
+        # a MESMA conta do painel: meta_e_restante (direto, pela rota da meta) + modelo.indicador_volume
+        m2, r2, _caso = modelo.meta_e_restante(200.0, 200.0, 120.0, 21 - 7, 21, direto=True)
+        bloco = modelo.indicador_volume(VolumeRota(meta=m2, real=75.0, neg_restante=r2, meta_dia_hoje=9.0), cal())
+        self.assertEqual([meta, real, rest, dia, tend],
+                         [bloco["meta"], bloco["real"], bloco["negRestante"], bloco["metaDia"],
+                          bloco["tendencia"]])
+
+    def test_powerade_de_volume_nao_mexe_na_cobertura_powerade(self):
+        """POWERADE é item de VOLUME na planilha e indicador de COBERTURA no painel: dois índices, dois lugares."""
+        self.assertIn(PWD, CI.VOL)                       # volume, na CADERNO_ITENS
+        self.assertNotIn(PWD, CI.COB)                    # nunca cobertura dos itens
+        self.assertIn(PWD, M.INDICADORES_CADERNO_COB_PAINEL)   # cobertura do painel, onde sempre esteve
+        self.assertEqual(M.item_caderno_volume("Powerade"), PWD)
+        self.assertIsNone(M.item_caderno_cobertura("Powerade"))
+        self.assertEqual(M.indicador_cobertura("Powerade"), PWD)
+        # o agrupador 'Powerade' não entrou na consulta de COBERTURA dos itens, só na de volume
+        self.assertIn("Powerade", M.AGRUPADORES_CADERNO_ITENS_VOL)
+        self.assertNotIn("Powerade", M.AGRUPADORES_CADERNO_ITENS_COB)
+        # sem dado de Powerade no cenário, o item sai null — e nada é tomado da cobertura do painel
+        chave, _ = _chave()
+        for r in ROTAS:
+            self.assertIsNone(chave["ROTAS"][r]["v"][CI.VOL.index(PWD)], r)
 
     def test_volume_com_meta_tendencia_e_meta_do_dia(self):
         v = _chave()[0]["ROTAS"][NORMAL]["v"][0]           # SABORES TT: META_VOLUME 100, META_NEG 100 (direto)
@@ -466,8 +576,8 @@ class TestAcrescentar(unittest.TestCase):
             for r in ROTAS:
                 self.assertEqual(d["ROTAS"][r]["v"][:6], [1.0] * 6)          # byte a byte o que já estava
                 self.assertEqual(d["ROTAS"][r]["c"][:16], [2] * 16)
-                self.assertEqual(len(d["ROTAS"][r]["v"]), 9)
-                self.assertEqual(len(d["ROTAS"][r]["c"]), 18)
+                self.assertEqual(len(d["ROTAS"][r]["v"]), 6 + len(CI.VOL))
+                self.assertEqual(len(d["ROTAS"][r]["c"]), 16 + len(CI.COB_AG))
         self.assertEqual(pre["ROTAS"][NORMAL]["v"][6], 2.0)        # a pré-venda do dia 09/10 (rota da META)
         self.assertEqual(pre["ROTAS"][NORMAL]["c"][17], 1)         # FINI é a 2ª dos itens de cobertura
         self.assertEqual(pre["ROTAS"][NORMAL]["c"][16], 0)         # SPRITE INDIVIDUAL: tem o item, sem venda no dia
@@ -478,9 +588,13 @@ class TestAcrescentar(unittest.TestCase):
 
 
 # ---------------------------------------------------------------- payload completo e validação
-# No payload completo o item tem de ser recorte do macro (é o que a validação confere): o sintético não tem Real em
-# Dest+Art+Cnd, então a linha de APERITIVO fica fora do cenário do payload (como o FATOS_PAYLOAD do test_caderno.py)
-FATOS_PAYLOAD = [l for l in FATOS if l.get(CM.AGRUPADOR) != M.ITENS_CADERNO_VOL[APER]]
+# No payload completo o item tem de ser recorte do macro (é o que a validação confere), mas aqui o painel vem do
+# sintético e os itens do ConsultaItens, que são dois cenários independentes: o sintético não tem Real em
+# Dest+Art+Cnd nem em Still, então as linhas de Vol Real de APERITIVO e de DEL VALLE FRUT ficam fora do cenário do
+# payload (como o FATOS_PAYLOAD do test_caderno.py). A meta delas continua, e o recorte com dado REAL é conferido
+# pela seção E15 do conferir_tendencia.py.
+FATOS_PAYLOAD = [l for l in FATOS
+                 if l.get(CM.AGRUPADOR) not in (M.ITENS_CADERNO_VOL[APER], AG_DVF)]
 
 
 class ComItens(ConsultaFalsa):
@@ -492,7 +606,7 @@ class ComItens(ConsultaFalsa):
 
     def _dos_itens(self, select, filtro):
         f = filtro or ""
-        return (any(f"'{ag}'" in f for ag in M.AGRUPADORES_CADERNO_ITENS.values())
+        return (any(f"'{ag}'" in f for ag in SO_DOS_ITENS)
                 or CM.ORIGEM_PEDIDO in f or CM.META_B2B in select)
 
     def linhas(self, objeto, select, filtro=None, top=None, orderby=None):
@@ -543,11 +657,18 @@ class TestPayload(unittest.TestCase):
         _, sem = _payload(falha_itens=True)
         self.assertNotIn(M.CHAVE_CADERNO_ITENS, sem)
         self.assertEqual(serializar(_sem_itens(self.p)), serializar(_sem_itens(sem)))
-        # e os indicadores do painel não ganharam nó nenhum dos itens
+        # e o nó do payload não ganhou indicador nenhum: toda chave de `indicators` é do PAINEL. Não dá para
+        # procurar os nomes dos itens ali, porque desde 30/11/2026 POWERADE, KAPO, ARTD KO, REFRI SABORES ZERO e
+        # EISENBAHN são, com o mesmo nome, indicadores de COBERTURA do painel (os itens são a medida de VOLUME,
+        # e vivem só na CADERNO_ITENS)
+        painel = {k for ks in M.GROUPS.values() for k in ks} | set(M.INDICADORES_VOLUME_TODOS)
+        so_dos_itens = set(M.INDICADORES_CADERNO_ITENS_VOL + M.INDICADORES_CADERNO_ITENS_COB) - painel
+        self.assertIn("DEL VALLE FRUT", so_dos_itens)        # o item não é o extra 'VOL DEL VALLE FRUT'
         for svs in self.p["DATA"].values():
             for rotas in svs.values():
                 for d in rotas.values():
-                    for k in M.INDICADORES_CADERNO_ITENS_VOL + M.INDICADORES_CADERNO_ITENS_COB:
+                    self.assertLessEqual(set(d["indicators"]), painel, sorted(set(d["indicators"]) - painel))
+                    for k in so_dos_itens:
                         self.assertNotIn(k, d["indicators"])
 
     def test_tempos_e_validacao(self):
@@ -560,12 +681,13 @@ class TestPayload(unittest.TestCase):
     def test_tamanho(self):
         b = len(serializar({M.CHAVE_CADERNO_ITENS: self.p[M.CHAVE_CADERNO_ITENS]})) - 1
         self.assertLess(b, 40_000)
-        # pior caso realista: 250 rotas com os 3 itens de volume, 3 de cobertura e 1 de faturamento
+        # pior caso realista: 250 rotas com TODOS os itens preenchidos e números de 7 dígitos
         grande = dict(self.p[M.CHAVE_CADERNO_ITENS],
-                      ROTAS={f"R{i:03d}": {"v": [[1234567.8, 2345678.9, 1000.0, 50.0, 3000.0]] * 3,
-                                           "c": [[999, 888]] * 3, "f": [[1234567.89, 2345678.9]]}
+                      ROTAS={f"R{i:03d}": {"v": [[1234567.8, 2345678.9, 1000.0, 50.0, 3000.0]] * len(CI.VOL),
+                                           "c": [[999, 888]] * len(CI.COB),
+                                           "f": [[1234567.89, 2345678.9]] * len(CI.FAT)}
                              for i in range(250)})
-        self.assertLess(len(serializar({M.CHAVE_CADERNO_ITENS: grande})), 300_000)
+        self.assertLess(len(serializar({M.CHAVE_CADERNO_ITENS: grande})), 1_000_000)
 
 
 class TestValidacao(unittest.TestCase):
@@ -633,7 +755,7 @@ class TestSecaoE15(unittest.TestCase):
         self.assertIn(AG_SAB, txt)                       # a chave AGRUPADOR aparece
         self.assertIn("61.0 s", txt)
         self.assertIn("as posições do painel são as primeiras: sim", txt)
-        self.assertIn("{(9, 18)}", txt)                  # 6 + 3 e 16 + 2 em todas as rotas
+        self.assertIn(f"{{({6 + len(CI.VOL)}, {16 + len(CI.COB_AG)})}}", txt)   # em todas as rotas
 
     def test_sem_a_chave_e_sem_payload_nao_quebra(self):
         sem = {k: v for k, v in self.p.items() if k != M.CHAVE_CADERNO_ITENS}
@@ -650,12 +772,29 @@ class TestSecaoE15(unittest.TestCase):
         achados = [pv for pv in pvs if pv in txt]
         self.assertEqual(achados, [], achados)
 
-    def test_resumo_da_descoberta_bate_com_o_mapeamento(self):
-        """E15a: o casamento de hoje tem de dar exatamente os itens que o mapeamento declara."""
-        fonte = list(M.AGRUPADORES_CADERNO_ITENS.values()) + ["Sprite", "Sprite - 2l", "Refrigerantes Ss"]
-        entram = {n for n, t in self.ct.ITENS_E15
-                  if n != M.ITEM_CADERNO_B2B and self.ct.casa_item(n, fonte)["entra"]}
-        self.assertEqual(entram, set(M.ITENS_CADERNO_VOL) | set(M.ITENS_CADERNO_COB))
+    def test_variantes_do_item_so_dao_contexto(self):
+        """E15a não escolhe mais nada: a lista é FECHADA e as variantes entram só como contexto do relatório."""
+        fonte = sorted(set(M.AGRUPADORES_CADERNO_ITENS.values())
+                       | {"Sprite - 2000ml", "Sprite 2l", "Eisenbahn - 600ml", "Refrigerantes Ss"})
+        # o agrupador da própria lista nunca aparece como "variante" do item dele
+        self.assertNotIn("Sprite", self.ct.variantes_do_item("SPRITE", "Sprite", fonte))
+        self.assertEqual(self.ct.variantes_do_item("SPRITE", "Sprite", fonte),
+                         ["Sprite - 2000ml", "Sprite 2l", "Sprite Individual"])
+        self.assertEqual(self.ct.variantes_do_item("FINI", "Fini", fonte), [])
+        # REFRI SS não "contém" nada: a lista aponta 'Refrigerantes Individual' e é só isso que vale
+        self.assertEqual(self.ct.variantes_do_item("REFRI SS", "Refrigerantes Individual", fonte), [])
+        self.assertEqual(M.item_caderno_volume("Refrigerantes Individual"), "REFRI SS")
+
+    def test_todo_agrupador_da_lista_existe_na_fonte_de_hoje(self):
+        """Guarda da lista fechada: o agrupador de cada item é um dos nomes vistos na fonte em 30/11/2026."""
+        # os nomes conferidos na E15a com dado real (venda e meta de novembro/26)
+        fonte = {"Sabores Tt", "Refri Zero", "Aperitivo", "Refrigerantes Individual", "Refri Sabores Zero",
+                 "Refrigerantes Retornavel", "Sprite", "Sucos", "Powerade", "Kapo", "Artd Ko", "Monster",
+                 "Sol Premiun", "Eisenbahn", "Eisenbahn Est", "Del Valle Frut", "Sprite Individual", "Fini",
+                 "Artd 5 Skus", "Skyy"}
+        self.assertEqual(set(M.AGRUPADORES_CADERNO_ITENS.values()), fonte)
+        for k, ag in M.AGRUPADORES_CADERNO_ITENS.items():
+            self.assertEqual(M.item_caderno_volume(ag) or M.item_caderno_cobertura(ag), k, ag)
 
 
 if __name__ == "__main__":

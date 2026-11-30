@@ -96,8 +96,10 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   E10 já rodou), então a comparação de cobertura fica nos 13 itens do ICS GC e dos Novos Negócios. Só contagens, totais
   e códigos de rota. Testes: `test_caderno.py`.
 - E15 do conferir (itens da planilha de segmentação, chave `CADERNO_ITENS`; sempre, mês de hoje; com rede, depois da
-  E14; a parte do payload por `--e15 DIR/payload.json`, sem rede, que também roda junto da `--e11`): **E15a** item x
-  agrupador na fonte (candidatos pela `chave_texto`, casamento exato e se entra, conferido contra o `mapeamento.py`);
+  E14; a parte do payload por `--e15 DIR/payload.json`, sem rede, que também roda junto da `--e11`): **E15a** a LISTA
+  FECHADA (`M.ITENS_CADERNO`) CONFERIDA contra a fonte — o agrupador de cada item existe na venda e na meta, casa
+  exato, e os outros agrupadores que contêm o nome do item entram só como CONTEXTO (`variantes_do_item`; desde
+  30/11/2026 a E15 não descobre mais nada, e agrupador da lista ausente na fonte sai em destaque);
   **E15b** meta de cada item que entrou, por gerência, e onde NÃO há meta (o item entra com meta `null`, nunca com a
   meta de outra medida); **E15c** recorte (os `CD_PRODUTO_Produto` do item x os do macro, e o macro declarado);
   **E15d** B2B (`ORIGEM_Pedido` por valor com faturamento/cobertura/volume, `FL_DIGITALIZADO_B2B` da base e as metas
@@ -105,7 +107,14 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   BAND Meta, Real, %, tendência e meta do dia ao lado do Real do macro (item <= macro), tamanho e tempo; **E15f**
   aceite opcional contra `backend/conferencia/sac/itens_AAAA-MM-DD.csv` (`;`, `GC;Item;Meta;Real`, 1ª linha `#` =
   fonte e horário; tolerância 1 cx no volume e 0 cliente na cobertura; sem o arquivo: "sem tela do SAC para os itens
-  nesta data"); **E15 (payload)** a chave gravada x a consulta direta da E15e (resíduo), rotas com `null`, tamanho e o
+  nesta data") **e, desde 30/11/2026, o aceite das METAS contra os EXPORTS do SAC** como eles saem do SAC
+  (`metas_itens_AAAA-MM-DD.csv` = Gerência Comercial (Meta SAP) x Agrupador Produto com Meta Cobertura e Meta Volume;
+  `metas_b2b_AAAA-MM-DD.csv` = Meta B2B e Meta B2B Faturamento por gerência): CSV com aspas, vírgula e apêndice,
+  lidos pelo MESMO `ler_export_sac_metas` (as medidas vêm depois da célula "Measures"; só linhas 'Gc. *' são dado) —
+  **nunca mexer no `itens_*.csv`, que é o formato digitado à mão**. Por gerência x item: Σ da meta das rotas do
+  payload daquela gerência x a meta do SAC do agrupador, tolerância 0,5 cx no volume, 0 cliente na cobertura e R$ 1
+  no faturamento; grade OK/DIVERGE por gerência x item, total e detalhe das divergências; gerência fora do export =
+  "sem SAC", nunca erro; **E15 (payload)** a chave gravada x a consulta direta da E15e (resíduo), rotas com `null`, tamanho e o
   fim das duas chaves do Caderno. Grava `e15_caderno_itens.json` (`ARQ_E15`) ao lado do relatório, para a parte sem
   rede. Só contagens, totais e códigos de rota. Testes: `test_caderno_itens.py`.
 - Front local: `cd frontend && python -m http.server 8765`.
@@ -315,18 +324,41 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   índice como `SEGS` e `DIAS` (**só acrescentar no fim**) e `ROTAS` traz todas as rotas do payload, na ordem dele
   (Neutraliza, virtuais e as ocultas das EV* inclusive), como a `MES_ANTERIOR`. `null` = a rota não tem o item (sem
   meta e sem dado); com o item e sem venda, 0.
-  **Os itens** (decisões da Karen de 26 e 27/11/2026, descobertos na E15): volume SABORES TT (`Sabores Tt`), REFRI
-  ZERO (`Refri Zero`) e APERITIVO (`Aperitivo`); cobertura SPRITE INDIVIDUAL (`Sprite Individual`), FINI (`Fini`) e
-  B2B; faturamento B2B. **Regra de casamento**: o item só entra com UM candidato (agrupador cuja `chave_texto` contém
-  a do item) e casamento EXATO; com variantes ou sem exato fica FORA, com os candidatos na E15 — **nunca o "mais
-  parecido"**. Ficaram fora SPRITE, SUCOS, POWERADE, KAPO, ARTD KO, EISENBAHN, MONSTER, REFRI SABORES ZERO e SKYY
-  (variantes) e REFRI SS (`Refrigerantes Ss`), REFRI SABORES, REFRI RETORNÁVEIS (`Refrigerantes Retornavel`), SOL
-  (`Sol Premiun`), EISENBAHN ESTILOS (`Eisenbahn Est`) e ARTD 3 SKUS (`Artd 5 Skus`). CERVEJA TOTAL = `Cervejas` (o
-  CERVEJAS do ICS/Todos a Bordo e o macro VOL CERVEJAS) e EISENBAHN 600ML = o `Eisenbahn - 600ml` do Todos a Bordo:
-  não entram como item novo; Venda Zero fora.
+  **Os itens: LISTA FECHADA desde 30/11/2026** (decisões da Karen; tabela ÚNICA `M.ITENS_CADERNO` = item, medida,
+  agrupador EXATO, macro). A regra de DESCOBERTA de 27/11/2026 (o item só entrava com UM candidato cuja `chave_texto`
+  contivesse a do item E casamento exato) **SAIU**: ela deixava fora itens cujo nome exato EXISTE na fonte, só com
+  variantes ao lado (Powerade, Kapo, Monster, Sucos, Sprite...). A Karen mandou do SAC o nome exato de cada
+  agrupador. Casamento = igualdade EXATA depois de `normalizar`, **nunca "contém"**; agrupador da lista que não
+  exista na fonte deixa o item `null` em todas as rotas, com aviso no log, e aparece na E15 — **nunca outro
+  agrupador no lugar**. A E15 não descobre mais nada: ela CONFERE a tabela contra a fonte.
+  `IND_VOL` (16): SABORES TT (`Sabores Tt`), REFRI ZERO (`Refri Zero`), APERITIVO (`Aperitivo`) — os de 27/11, nas
+  posições de sempre — e, no FIM, REFRI SS (`Refrigerantes Individual`), REFRI SABORES ZERO (`Refri Sabores Zero`),
+  REFRI RETORNAVEIS (`Refrigerantes Retornavel`), SPRITE (`Sprite`), SUCOS (`Sucos`), POWERADE (`Powerade`), KAPO
+  (`Kapo`), ARTD KO (`Artd Ko`), MONSTER (`Monster`), SOL (`Sol Premiun`, a grafia da fonte), EISENBAHN
+  (`Eisenbahn`, volume total), EISENBAHN ESTILOS (`Eisenbahn Est`) e DEL VALLE FRUT (`Del Valle Frut`).
+  `IND_COB` (5): SPRITE INDIVIDUAL, FINI, **B2B (índice 2: não mover)** e, atrás dele, ARTD 3 SKUS (`Artd 5 Skus`; a
+  planilha diz 3 SKUs, o agrupador é este) e SKYY (`Skyy`, pilar do Campari Club). `IND_FAT`: B2B.
+  **POWERADE, KAPO e ARTD KO repetem o agrupador de um item de COBERTURA do painel** (ICS GC / Novos Negócios) e
+  REFRI SABORES ZERO e EISENBAHN também: aqui é a medida de VOLUME, na `IND_VOL`, e a cobertura deles no painel não
+  é tocada. Os nomes vivem em tabelas diferentes, então não há colisão DENTRO de uma tabela de índice — mas, na
+  `PRE_VENDA`/`MES_ANT_CHEIO`, o MESMO nome existe em `IND_VOL` e em `IND_COB`: quem buscar por nome tem de usar a
+  tabela da medida certa, e os itens estão sempre no FIM (`validacao` usa a ÚLTIMA ocorrência).
+  **DEL VALLE FRUT vale em TODAS as gerências** (decisão da Karen: o SAC tem meta nas 16), ao contrário do extra
+  `VOL DEL VALLE FRUT` do painel, que no painel segue só na G2 (`M.VOLUME_EXTRA`; a Karen ajusta o painel em PR
+  próprio). Na G2 os dois dão o MESMO número rota a rota — conferido em 30/11/2026 com dado real: 18 de 18 rotas
+  iguais em meta, Real, Neg Restante, meta do dia e tendência (o item sai em 223 rotas das 16 gerências).
+  "Dv Frut" tem os mesmos números mas NÃO é o agrupador oficial: não usar.
+  **Nomes da planilha que são o MESMO item já listado** (`M.EQUIVALENCIAS_CADERNO_ITENS`; não criam entrada nova):
+  REFRI SABORES = **SABORES TT** (decisão da Karen, 30/11/2026), CERVEJA TOTAL = `Cervejas` (o CERVEJAS do
+  ICS/Todos a Bordo e o macro VOL CERVEJAS) e EISENBAHN 600ML = a chave INC EISENBAHN 600ML do Todos a Bordo. Com
+  isso nenhum item da planilha fica sem agrupador; Venda Zero fora.
   **Cada item de volume é RECORTE contido em UM macro** (`M.MACRO_DO_ITEM_CADERNO`; conferido produto a produto na
-  E15c): Sabores Tt e Refri Zero em Refrigerantes, Aperitivo em Dest+Art+Cnd. **Nunca somar um item a um macro nem a
-  outro item** (R-VOL-01/02); a validação avisa se o Real do item passar o do macro.
+  E15c em 30/11/2026, `CD_PRODUTO_Produto` do item ⊆ do macro): em **Refrigerantes** Sabores Tt, Refri Zero,
+  Refrigerantes Individual, Refri Sabores Zero, Refrigerantes Retornavel e Sprite; em **Still** Sucos, Powerade,
+  Kapo, Monster e **Del Valle Frut** (achado da E15c: os 8 produtos de 'Del Valle Frut' são subconjunto dos 82 de
+  'Still', então o macro do item é VOL STILL, não o extra VOL DEL VALLE FRUT, que só existe na G2); em
+  **Dest+Art+Cnd** Aperitivo e Artd Ko; em **Cervejas** Sol Premiun, Eisenbahn e Eisenbahn Est. **Nunca somar um
+  item a um macro nem a outro item** (R-VOL-01/02); a validação avisa se o Real do item passar o do macro.
   **Contas, sem fórmula nova**: volume = as regras dos macros, com o Real pela rota do CLIENTE (`CD_ROTA_Clien`,
   decisão de 27/11/2026, para o item ficar comparável ao macro rota por rota), EV* na oculta `"{GC}-EV"` só com rota
   da meta, Meta = `META_VOLUME` da rota da meta (sem ela Σ `META_NEG`; sem nenhuma e com Real, meta 0 e tendência =

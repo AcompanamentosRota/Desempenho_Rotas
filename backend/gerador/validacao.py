@@ -200,7 +200,11 @@ def _caderno_uma(p: dict, chave: str) -> tuple[list[str], list[str]]:
     # contam na rota da venda, então a do dia é subconjunto da do mês)
     por_gc = _rotas_por_gc(p)
     acima = []
-    no_painel = _indicadores_do_payload(p)
+    # Só as posições do PAINEL de IND_VOL (os 5 macros + Del Valle Frut) são comparadas aqui; os itens da planilha,
+    # que vêm no fim, são comparados em _caderno_itens contra o macro que contém cada um. O teste NÃO pode ser
+    # "o nome existe como indicador no payload": desde 30/11/2026 os itens POWERADE, KAPO e ARTD KO têm o nome de um
+    # indicador de COBERTURA do painel, e a comparação sairia contra o nº de clientes dele, não contra um volume.
+    no_painel = set(M.INDICADORES_CADERNO_VOL_PAINEL) & _indicadores_do_payload(p)
     for gc, rotas_gc in list(por_gc.items()) + [("BAND", _rotas(p))]:
         for k in ind_vol:
             if k not in no_painel:
@@ -215,8 +219,11 @@ def _caderno_uma(p: dict, chave: str) -> tuple[list[str], list[str]]:
                       f"(dia x mês): {', '.join(acima[:20])}")
     rotas = _rotas(p)
     cob_acima = []
+    no_painel_cob = set(M.INDICADORES_CADERNO_COB_PAINEL)
     for r, ks in por_rota_cob.items():
         for k, n in ks.items():
+            if k not in no_painel_cob:
+                continue   # item da planilha (fim de IND_COB): a comparação é em _caderno_itens
             mes = ((rotas.get(r, {}).get("indicators") or {}).get(k) or {}).get("real")
             if mes is not None and n > mes:
                 cob_acima.append(f"{r}/{M.LABELS.get(k, k)} ({n} x {mes})")
@@ -318,7 +325,10 @@ def _caderno_itens(p: dict) -> tuple[list[str], list[str]]:
         for k in ks:
             if k not in pos:
                 continue
-            i = pos.index(k)
+            # os itens da planilha estão no FIM de IND_VOL/IND_COB da PRE_VENDA, então vale a ÚLTIMA ocorrência do
+            # nome: POWERADE, KAPO e ARTD KO também são nomes de indicador do painel (cobertura), e a primeira
+            # ocorrência poderia ser a do painel
+            i = len(pos) - 1 - pos[::-1].index(k)
             dia = sum((((pre.get("ROTAS") or {}).get(r) or {}).get(campo) or [None] * (i + 1))[i] or 0.0
                       for r in _rotas(p))
             mes = _soma_item(d, _rotas(p), campo, ks)[k]
