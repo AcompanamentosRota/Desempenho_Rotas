@@ -37,6 +37,8 @@ function montaTrapCaderno(p){
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const FRONT = path.join(RAIZ, 'frontend');
+// pasta dos js do front: a conferência do Caderno lê daí o `caderno_planilha.js` (R-BO-08), o mesmo arquivo que o navegador lê
+const DIR_JS = path.join(FRONT, 'js');
 
 function carregaPlaywright(){
   try { return require('playwright'); } catch(e) { /* tenta o global */ }
@@ -1444,9 +1446,12 @@ describe('Parte S — SEM_COMPRA_MES (chave nova e opcional do payload)', {skip:
 
   test('o sintético traz a lista: tamanho = semCompra e contém o SEM_COMPRA_HOJE', () => {
     const p = JSON.parse(fs.readFileSync(path.join(DADOS.normal, 'payload.json'), 'utf-8'));
-    // a última, antes só das opcionais que vieram depois e o front não lê: MES_ANTERIOR (Etapa 8b) e as duas do
-    // Caderno de Vendas (PRE_VENDA e MES_ANT_CHEIO, Frente 2)
-    const DEPOIS = ['MES_ANTERIOR', 'PRE_VENDA', 'MES_ANT_CHEIO'];
+    /* a última, antes só das opcionais que vieram DEPOIS dela: MES_ANTERIOR (Etapa 8b), as duas do Caderno de
+       Vendas (PRE_VENDA e MES_ANT_CHEIO, Frente 2) e a CADERNO_ITENS (os itens da planilha, 27/11/2026). Esta
+       lista tem de crescer junto com o fim do payload: a CADERNO_ITENS ficou faltando nela e este teste falhava na
+       própria main desde 27/11 — o CI não pegou porque só roda a suíte do front em PR que toca `frontend/**`, e
+       aquela etapa era só de back-end. */
+    const DEPOIS = ['MES_ANTERIOR', 'PRE_VENDA', 'MES_ANT_CHEIO', 'CADERNO_ITENS'];
     assert.equal(Object.keys(p).filter(k => !DEPOIS.includes(k)).at(-1), 'SEM_COMPRA_MES');
     assert.deepEqual(Object.keys(p.SEM_COMPRA_MES), Object.keys(p.SEM_COMPRA_HOJE));
     for(const svs of Object.values(p.DATA)) for(const rotas of Object.values(svs)) for(const [r, d] of Object.entries(rotas)){
@@ -12092,19 +12097,26 @@ function vigiaCad(o){
   }});
 }
 // `js` opcional = o caderno.js de outro commit (o antes x depois do teste (25))
-function contextoCad(js){
+function contextoCad(js, pl){
   const vm = require('node:vm');
   const ctx = vm.createContext({console});
   for(const k of ['ONLINE', 'puxaOnline', 'REVERTIDO_HOJE', 'OPORTUNIDADE_HOJE', 'SEM_COMPRA_HOJE', 'document',
                   'window', 'sel', 'ACESSO', 'DATA', 'Date'])
     Object.defineProperty(ctx, k, {get(){ throw new Error(`Caderno leu ${k}`); }});
-  const base = ['config.js', 'nucleo.js'].map(f => fs.readFileSync(path.join(FRONT, 'js', f), 'utf-8')).join('\n;\n');
+  /* `caderno_planilha.js` (gerado da planilha de segmentacao, R-BO-08) entra no contexto como entra no
+     navegador: e dele que sai QUAIS cartoes cada folha tem. `pl` troca o arquivo por uma planilha de teste. */
+  const base = ['config.js', 'nucleo.js', 'caderno_planilha.js']
+    .map(f => pl != null && f === 'caderno_planilha.js' ? pl : fs.readFileSync(path.join(FRONT, 'js', f), 'utf-8'))
+    .join('\n;\n');
   const cad = js == null ? fs.readFileSync(path.join(FRONT, 'js', 'caderno.js'), 'utf-8') : js;
   vm.runInContext(base + '\n;\n' + cad +
     '\n;globalThis.montaCaderno = montaCaderno; globalThis.NUCLEO = NUCLEO;' +
     '\n;globalThis.cadernoCompleto = cadernoCompleto;' +
     '\n;globalThis.cadAlturaCartao = typeof cadAlturaCartao === "function" ? cadAlturaCartao : null;' +
-    '\n;globalThis.CAD_PAG = typeof CAD_PAG !== "undefined" ? CAD_PAG : null;', ctx);
+    '\n;globalThis.CAD_PAG = typeof CAD_PAG !== "undefined" ? CAD_PAG : null;' +
+    '\n;globalThis.CAD_PLANILHA = typeof CAD_PLANILHA !== "undefined" ? CAD_PLANILHA : null;' +
+    '\n;globalThis.cadCartoesPlanilha = typeof cadCartoesPlanilha === "function" ? cadCartoesPlanilha : null;' +
+    '\n;globalThis.cadSegmento = typeof cadSegmento === "function" ? cadSegmento : null;', ctx);
   return ctx;
 }
 const payloadCad = nome => JSON.parse(fs.readFileSync(path.join(DADOS[nome], 'payload.json'), 'utf-8'));
@@ -12181,34 +12193,175 @@ describe('Parte AR — Caderno de Vendas: montaCaderno (função pura, sem naveg
     assert.ok(pesoUn(m) >= maior, `peso da Unid. (${pesoUn(m)}) >= maior rótulo (${maior})`);
   });
 
-  test('(4) um cartão por item, com rótulo, selo e tag de segmento; CERV uma vez só; DV FRUT só na G2', () => {
+  /* (4) Quem decide os cartões é a PLANILHA DE SEGMENTAÇÃO (R-BO-08, decisões da Karen de 30/11/2026), não mais uma
+     lista fixa no código: um cartão por par fonte+chave, com TODOS os programas daquele escopo como selos, na ordem
+     dos programas, e os 5 macros de volume sempre na frente (R-VOL-04). */
+  test('(4) a planilha decide os cartões: um por fonte+chave, selos somados, macros na frente', () => {
     const p = payloadCad('normal');
-    const g2 = monta(p, {nivel: 'gc', gc: 'G2'}), g1 = monta(p, {nivel: 'gc', gc: 'G1'});
+    const g2 = monta(p, {nivel: 'gc', gc: 'G2'}), at = monta(p, {nivel: 'gc', gc: 'AT'});
+    assert.equal(g2.segmento, 'MISTA');
+    assert.equal(at.segmento, 'SEGMENTADA');
+    // GC MISTA: os 5 macros (FOCO) e, atrás, os itens da planilha pela ordem dos programas
     assert.deepEqual(cartoesDe(g2, 'vol').map(c => [c.rotulo, c.selo]),
-      [['REFRI', 'Volume'], ['CERV', 'Volume'], ['STILL', 'Volume'], ['AGUA', 'Volume'],
-       ['NOVOS NEGÓCIOS', 'Volume · Dest+Art+Cnd'], ['DV FRUT', 'Volume · só G2']]);
-    // Del Valle Frut só na gerência que tem o indicador (R-VOL-14)
-    assert.deepEqual(cartoesDe(g1, 'vol').map(c => c.rotulo),
-      ['REFRI', 'CERV', 'STILL', 'AGUA', 'NOVOS NEGÓCIOS']);
+      [['REFRI', 'Foco'], ['CERV', 'Foco'], ['STILL', 'Foco'], ['AGUA', 'Foco'], ['NOVOS NEGÓCIOS', 'Foco'],
+       ['SABORES TT', 'Foco'], ['SUCOS', 'ICS GC'], ['APERITIVO', 'Campari Club']]);
     const cob = cartoesDe(g2, 'cob');
     assert.deepEqual(cob.map(c => c.rotulo),
       ['CCTM 2L PET', 'KS TT', 'REF. SAB ZERO', 'CERV 600', 'CERV', 'EISENBAHN', 'KAPO', 'POWERADE', 'ARTD KO',
-       'CAMPARI', 'DREHER', 'PERFETTI TT', 'APEROL', 'HEINEKEN', 'EISENBAHN 600', 'HEINEKEN 600']);
-    assert.equal(new Set(cob.map(c => c.rotulo)).size, cob.length, 'nenhum item repetido');
-    const selo = r => (cob.find(c => c.rotulo === r) || {}).selo;
-    assert.equal(selo('CERV'), 'ICS GC · Todos a Bordo');
-    assert.equal(selo('ARTD KO'), 'ICS GC · Novos Neg.');
-    assert.equal(selo('CAMPARI'), 'Novos Negócios');
+       'HEINEKEN', 'HEINEKEN 600', 'PERFETTI TT', 'DREHER', 'CAMPARI', 'APEROL', 'SKYY']);
+    // um cartão por par fonte+chave: nada repetido na folha
+    for(const tipo of ['vol', 'cob']){
+      const cs = cartoesDe(g2, tipo);
+      assert.equal(new Set(cs.map(c => c.fonte + '|' + c.k)).size, cs.length, `${tipo}: nenhum par repetido`);
+    }
+    // selos: o nome do programa como já aparecia, e os novos com o rótulo curto da decisão de 30/11
+    const selo = (m, tipo, r) => (cartoesDe(m, tipo).find(c => c.rotulo === r) || {}).selo;
+    assert.equal(selo(g2, 'cob', 'CERV'), 'ICS GC · Todos a Bordo');
+    assert.equal(selo(g2, 'cob', 'ARTD KO'), 'ICS GC · Novos Neg.');
+    assert.equal(selo(g2, 'cob', 'CAMPARI'), 'Novos Neg.');
+    assert.equal(selo(g2, 'cob', 'SKYY'), 'Campari Club');
+    assert.equal(selo(g2, 'vol', 'APERITIVO'), 'Campari Club');
+    // a folha da GC segmentada é OUTRA: volume cheio de itens, cobertura só com os de Novos Negócios e Campari Club
+    assert.deepEqual(cartoesDe(at, 'cob').map(c => c.rotulo),
+      ['CAMPARI', 'APEROL', 'DREHER', 'ARTD 3 SKUS', 'SKYY']);
+    assert.equal(selo(at, 'vol', 'CERV'), 'Foco · Todos a Bordo', 'CERVEJA TOTAL de volume = o macro + Todos a Bordo');
+    assert.equal(selo(at, 'vol', 'SABORES TT'), 'Foco · ICS GC', 'REFRI SABORES e SABORES TT = UM cartão');
     assert.ok(!cob.some(c => /IMPERDO|VENDA ?ZERO/i.test(c.rotulo)), 'Imperdoáveis e Venda Zero fora');
-    // (d do pedido) a tag de segmento: FOCO só no KS TT e FOCO 600 só na Cervejas 600ml Retornável
+    // Imperdoáveis/Venda Zero não entram nem como programa: a planilha não tem tipo REVERSÃO na folha
+    assert.ok(![...cartoesDe(at, 'vol'), ...cartoesDe(at, 'cob')].some(c => /VENDA ?ZERO/i.test(c.k)));
+    // a tag de segmento não mudou: FOCO só no KS TT, FOCO 600 só na Cervejas 600ml Retornável
     assert.equal(cob.find(c => c.k === 'KS TT').tag, 'FOCO');
     assert.equal(cob.find(c => c.k === 'CERVEJAS 600ML RETORNAVEL').tag, 'FOCO 600');
     assert.deepEqual([...cartoesDe(g2, 'vol'), ...cob].filter(c => c.tag).map(c => c.k),
       ['KS TT', 'CERVEJAS 600ML RETORNAVEL'], 'nenhum outro cartão tem tag');
-    // a legenda das tags do rodapé sai da mesma tabela, só com as tags que aparecem na folha
-    assert.deepEqual(g2.folhas[1].legendas.map(l => l.tag), ['FOCO', 'FOCO 600']);
-    assert.deepEqual(g2.folhas[0].legendas, [], 'a folha de Volume não tem item com tag');
+    const folhaCob = g2.folhas.find(f => f.tipo === 'cob');
+    assert.deepEqual(folhaCob.legendas.map(l => l.tag), ['FOCO', 'FOCO 600']);
+    assert.deepEqual(g2.folhas.find(f => f.tipo === 'vol').legendas, [], 'a folha de Volume não tem item com tag');
   });
+
+  /* (4b) O cartão fixo "Del Valle Frut" de hoje (só na G2, pelo indicador do painel) SAIU: quem o traz agora é a
+     planilha, pela chave `itv` DEL VALLE FRUT, nas unidades SEGMENTADAS — e o número é o MESMO (PR #70). */
+  test('(4b) DEL VALLE FRUT vem da planilha (segmentada) e dá o mesmo cartão do indicador do painel', () => {
+    const p = payloadCad('normal');
+    // na G2 (mista) não há mais cartão de Del Valle Frut; na AT (segmentada) há, e é o item, não o extra do painel
+    const g2 = cartoesDe(monta(p, {nivel: 'gc', gc: 'G2'}), 'vol');
+    assert.ok(!g2.some(c => c.k === 'VOL DEL VALLE FRUT'), 'o cartão fixo do extra do painel saiu');
+    assert.ok(!g2.some(c => c.k === 'DEL VALLE FRUT'), 'a G2 é mista: o item não entra nela');
+    const at = cartoesDe(monta(p, {nivel: 'gc', gc: 'AT'}), 'vol').find(c => c.k === 'DEL VALLE FRUT');
+    assert.ok(at, 'a AT é segmentada: o item entra');
+    assert.equal(at.fonte, 'itv');
+    /* a prova de que as duas fontes dão o mesmo cartão: uma planilha de teste que pede, no MESMO escopo, o item
+       (itv DEL VALLE FRUT) e o indicador do painel (ind VOL DEL VALLE FRUT) — célula a célula, nas duas visões */
+    const pl = "const CAD_PLANILHA = Object.freeze({ordemProgramas:['ICS GC'],escopos:{G2:'MISTA'},itens:[" +
+      "{item:'DV FRUT',tipo:'VOLUME',fonte:'itv',chave:'DEL VALLE FRUT',programa:'ICS GC',cargo:'TODOS'," +
+      "segmento:'TODOS'},{item:'DV FRUT',tipo:'VOLUME',fonte:'ind',chave:'VOL DEL VALLE FRUT'," +
+      "programa:'ICS GC',cargo:'TODOS',segmento:'TODOS'}]});";
+    const ctx = contextoCad(null, pl);
+    let comparadas = 0;
+    for(const e of [{nivel: 'gc', gc: 'G2'}, {nivel: 'sv', gc: 'G2', sv: 'SV.G2.1'}]){
+      const cs = monta(p, e, ctx).folhas.flatMap(f => f.cartoes);
+      const item = cs.find(c => c.k === 'DEL VALLE FRUT'), painel = cs.find(c => c.k === 'VOL DEL VALLE FRUT');
+      assert.ok(item && painel, `${e.sv || e.gc}: os dois cartões`);
+      assert.deepEqual(celsPorUn(item), celsPorUn(painel), `${e.sv || e.gc}: cada célula igual`);
+      assert.equal(item.pct, painel.pct, `${e.sv || e.gc}: o % do título`);
+      assert.equal(item.situacao, painel.situacao, `${e.sv || e.gc}: a caixa de situação`);
+      comparadas += item.linhas.length * 8;
+    }
+    console.log(`# DEL VALLE FRUT: ${comparadas} células do item = as do indicador do painel, em 2 escopos da G2`);
+  });
+
+  /* (4c) Os números dos itens da chave CADERNO_ITENS: Meta/Real/Dif/%/Tend.-Ritmo/Meta dia, o faturamento em R$
+     inteiro, e `null` na rota que não tem o item (não soma, não vira 0). */
+  test('(4c) itens da CADERNO_ITENS: soma por rota ignorando null, faturamento em R$ e Ritmo da cobertura', () => {
+    const p = payloadCad('normal');
+    const C = p.CADERNO_ITENS;
+    const sv = {nivel: 'sv', gc: 'G2', sv: 'SV.G2.1'};
+    const m = monta(p, sv);
+    const rotas = Object.keys(p.DATA.G2['SV.G2.1']);
+    // recontagem direta da chave, pelo NOME (nunca por posição fixa)
+    const somaItem = (campo, tab, chave, pos) => {
+      const i = C[tab].indexOf(chave);
+      let s = 0, n = 0;
+      for(const r of rotas){
+        const par = ((C.ROTAS[r] || {})[campo] || [])[i];
+        if(par == null) continue;
+        s += par[pos] || 0; n++;
+      }
+      return n ? s : null;
+    };
+    const cel = (tipo, rot) => celsPorUn(cartoesDe(m, tipo).find(c => c.rotulo === rot));
+    const fmt = (n, c) => n.toLocaleString('pt-BR', {minimumFractionDigits: c, maximumFractionDigits: c});
+    // volume (itv): Meta, Real e Dif dos valores crus
+    const metaV = somaItem('v', 'IND_VOL', 'SUCOS', 0), realV = somaItem('v', 'IND_VOL', 'SUCOS', 1);
+    const linhaV = cel('vol', 'SUCOS').TOTAL;
+    assert.equal(linhaV[1], fmt(Math.round(metaV * 10) / 10, 1), 'Meta do item de volume');
+    assert.equal(linhaV[2], fmt(Math.round(realV * 10) / 10, 1), 'Real do item de volume');
+    assert.equal(linhaV[3], fmt(Math.round((realV - metaV) * 10) / 10, 1), 'Dif dos valores crus');
+    /* o sintético do back-end só traz dado dos agrupadores que ele simula (aqui, SUCOS e DEL VALLE FRUT), então a
+       cobertura e o faturamento dos itens recebem valores INJETADOS, determinísticos, só para travar o formato:
+       cobertura inteira com Ritmo, faturamento em R$ inteiro e sem R. M.A / Pré-v. / Meta dia. */
+    const q = JSON.parse(JSON.stringify(p));
+    const iFini = q.CADERNO_ITENS.IND_COB.indexOf('FINI'), iB2b = q.CADERNO_ITENS.IND_FAT.indexOf('B2B');
+    rotas.forEach((r, n) => {
+      const v = q.CADERNO_ITENS.ROTAS[r];
+      v.c[iFini] = [10 + n, 6 + n];                       // meta e Real de clientes
+      v.f[iB2b] = [1000.4 + n, 1500.6 + n];               // meta e Real em R$
+    });
+    const m2 = monta(q, sv);
+    const cel2 = (tipo, rot) => celsPorUn(cartoesDe(m2, tipo).find(c => c.rotulo === rot));
+    const n = rotas.length;
+    const metaC = rotas.reduce((a2, _r, i) => a2 + 10 + i, 0), realC = rotas.reduce((a2, _r, i) => a2 + 6 + i, 0);
+    const linhaC = cel2('cob', 'FINI').TOTAL;
+    assert.equal(linhaC[1], fmt(metaC, 0), 'Meta da cobertura inteira');
+    assert.equal(linhaC[2], fmt(realC, 0), 'Real da cobertura inteiro');
+    assert.equal(linhaC[5], Math.round(realC / metaC / (q.PACE_ONTEM_PCT / 100) * 100) + '%', 'Ritmo');
+    // Meta dia da cobertura: a conta da caixa dos cards (gap, ou teto(Meta / dias úteis)) — nenhuma fórmula nova
+    const gap = Math.max(0, Math.ceil(metaC * q.DIA_HOJE / q.TOTAL_DIAS_UTEIS) - realC);
+    assert.equal(linhaC[7], fmt(gap > 0 ? gap : Math.ceil(metaC / q.TOTAL_DIAS_UTEIS), 0), 'Meta dia da cobertura');
+    // faturamento (itf): R$ INTEIRO, sem R. M.A, sem Pré-v. e sem Meta dia (o B2B não está nas duas chaves)
+    const metaF = rotas.reduce((a2, _r, i) => a2 + 1000.4 + i, 0);
+    const realF = rotas.reduce((a2, _r, i) => a2 + 1500.6 + i, 0);
+    const fatTot = cartoesDe(m2, 'vol').find(c => c.k === 'B2B' && c.fonte === 'itf');
+    assert.ok(fatTot, 'o B2B de faturamento sai no FIM da folha de Volume (R-BO-12 g)');
+    assert.equal(cartoesDe(m2, 'vol').at(-1).fonte, 'itf', 'o faturamento é o último cartão do Volume');
+    const lf = celsPorUn(fatTot).TOTAL;
+    assert.equal(lf[1], 'R$ ' + fmt(Math.round(metaF), 0), 'Meta em R$ inteiro');
+    assert.equal(lf[2], 'R$ ' + fmt(Math.round(realF), 0), 'Real em R$ inteiro');
+    assert.equal(lf[3], 'R$ ' + fmt(Math.round(realF - metaF), 0), 'Dif em R$ inteiro, dos valores crus');
+    assert.equal(lf[0], '', 'o faturamento não tem R. M.A');
+    assert.equal(lf[6], '', 'o faturamento não tem Pré-v.');
+    assert.equal(lf[7], '', 'o faturamento não tem Meta dia');
+    assert.ok(n > 0);
+  });
+
+  /* (4d) Payload sem a chave CADERNO_ITENS (o publicado antes de 30/11/2026, ou uma consulta que falhou): os
+     cartões dos itens aparecem com as células vazias e "sem dado" no lugar do %, sem erro e sem quebrar a folha. */
+  test('(4d) payload sem CADERNO_ITENS: cartões dos itens com "sem dado", os do painel inteiros', () => {
+    const p = payloadCad('normal');
+    const sem = JSON.parse(JSON.stringify(p));
+    delete sem.CADERNO_ITENS;
+    const m = monta(sem, {nivel: 'gc', gc: 'AT'});
+    const vol = cartoesDe(m, 'vol');
+    assert.equal(vol.length, cartoesDe(monta(p, {nivel: 'gc', gc: 'AT'}), 'vol').length,
+      'a folha tem os MESMOS cartões: só os números somem');
+    const itens = vol.filter(c => c.fonte !== 'ind'), painel = vol.filter(c => c.fonte === 'ind');
+    assert.ok(itens.length >= 13, `itens na folha da AT (${itens.length})`);
+    for(const c of itens){
+      assert.equal(c.pct, 'sem dado', `${c.k}: "sem dado" no lugar do %`);
+      assert.equal(c.situacao, '', `${c.k}: sem caixa de situação`);
+      for(const l of c.linhas){
+        assert.equal(l.semDado, true, `${c.k}/${l.cod}: linha sem dado`);
+        // as cinco do meio e a Meta dia ficam vazias; R. M.A e Pré-v. não dependem desta chave
+        assert.deepEqual([1, 2, 3, 4, 5, 7].map(i => l.cels[i].txt), ['', '', '', '', '', ''], `${c.k}/${l.cod}`);
+      }
+    }
+    /* o cartão do PAINEL nunca vira "sem dado" (ele pode estar "sem meta" naquele escopo, que é outra coisa:
+       o sintético não tem Cervejas na AT). Pelo menos um macro continua com números. */
+    for(const c of painel) for(const l of c.linhas)
+      assert.equal(!!l.semDado, false, `${c.k}/${l.cod}: o cartão do painel não é "sem dado"`);
+    assert.ok(painel.some(c => c.linhas[0].cels[1].txt !== ''), 'algum macro do painel segue com números');
+  });
+
 
   test('(5) formato: volume com uma casa, cobertura inteira, e a ordem do arredondamento (R-QLD-15)', () => {
     const p = payloadCad('cadtrap');
@@ -12351,16 +12504,25 @@ describe('Parte AR — Caderno de Vendas: montaCaderno (função pura, sem naveg
     }
   });
 
-  test('(11) 17 itens: a 1ª folha é preenchida até o limite e só o que passa vai para a 2ª', () => {
-    const m = monta(payloadCad('cad17'), {nivel: 'gc', gc: 'G2'});
+  /* (11) A quebra em folhas é a de hoje (`cadLinhasGrade`, R-BO-07): só o NÚMERO de cartões mudou. A folha de
+     Cobertura de uma supervisão mista tem 19 cartões, então ela enche a 1ª folha e leva 3 para a 2ª. */
+  test('(11) a 1ª folha é preenchida até o limite e só o que passa vai para a 2ª', () => {
+    const m = monta(payloadCad('normal'), {nivel: 'sv', gc: 'G2', sv: 'SV.G2.1'});
     const cob = m.folhas.filter(f => f.tipo === 'cob');
+    const n = cartoesDe(m, 'cob').length;
+    assert.equal(n, 19, 'a Cobertura da supervisão mista tem 19 cartões');
     assert.equal(m.grade.porFolha, 16);
-    assert.deepEqual(cob.map(f => f.cartoes.length), [16, 1], 'folha 1 com 16 cartões e folha 2 com 1');
-    assert.equal(cartoesDe(m, 'cob').length, 17);
+    assert.deepEqual(cob.map(f => f.cartoes.length), [16, 3], 'folha 1 com 16 cartões e folha 2 com 3');
     assert.deepEqual(cob.map(f => f.grade.linhas), [8, 8], 'o cartão tem a mesma altura nas duas folhas');
     assert.deepEqual(cob.map(f => f.altura), [1123, 1123], 'as duas folhas são A4');
-    // a última é a única com a nota do resíduo, e a numeração é 1/2 e 2/2
     assert.deepEqual(cob.map(f => [f.parte, f.partes]), [[1, 2], [2, 2]]);
+    // a nota do resíduo sai só na ÚLTIMA folha daquele tipo
+    assert.deepEqual(cob[0].notas, [], 'a 1ª folha não leva a nota do resíduo');
+    /* quem decide os cartões é a PLANILHA, não mais o GROUPS do payload: a variante 'cad17', que acrescenta um
+       17º item de cobertura ao GROUPS, não muda mais a folha (antes de 30/11/2026 ela virava 16 + 1) */
+    const m17 = monta(payloadCad('cad17'), {nivel: 'gc', gc: 'G2'});
+    assert.equal(cartoesDe(m17, 'cob').length, cartoesDe(monta(payloadCad('normal'), {nivel: 'gc', gc: 'G2'}), 'cob')
+      .length, 'item a mais no GROUPS não entra na folha: a lista vem da planilha');
   });
 
   test('(12) caso-limite: um cartão mais alto que a A4 faz a folha crescer, nunca cortar linha', () => {
@@ -12384,9 +12546,15 @@ describe('Parte AR — Caderno de Vendas: montaCaderno (função pura, sem naveg
     // a SV.G2.5 é a linha "Neutraliza · 251" da folha da gerência e NÃO tem folha própria (R-BO-12, teste (30))
     const comFolha = CAD_INV.svsComFolha(p, 'G2');
     assert.deepEqual(comFolha, ['SV.G2.1', 'SV.G2.2'], 'as supervisões com folha própria');
-    const esperado = [['gc', '', 'vol', 1], ['gc', '', 'cob', 1]];
-    for(const sv of comFolha) esperado.push(['sv', sv, 'vol', 1], ['sv', sv, 'cob', 1]);
+    /* a ORDEM e a composição são as de sempre (Gerência e depois cada supervisão com folha, Volume e Cobertura);
+       quantas FOLHAS cada conjunto tem sai do próprio montaCaderno — com a planilha, a Cobertura de uma supervisão
+       mista tem 19 cartões e vira 2 folhas (R-BO-07: a quebra é a de hoje, só o nº de cartões mudou) */
+    const partes = e => puro(ctx.montaCaderno(vigiaCad(p), e).folhas).map(f => [f.tipo, f.parte]);
+    const esperado = partes({nivel: 'gc', gc: 'G2'}).map(([t, i]) => ['gc', '', t, i]);
+    for(const sv of comFolha)
+      for(const [t, i] of partes({nivel: 'sv', gc: 'G2', sv})) esperado.push(['sv', sv, t, i]);
     assert.deepEqual(lista(), esperado, 'Gerência (Volume, Cobertura) e, depois, cada supervisão com folha');
+    assert.equal(esperado.filter(x => x[0] === 'gc').length, 2, 'a gerência: uma folha de Volume e uma de Cobertura');
     // a folha do PDF é a MESMA que a tela desenha para aquele escopo (um montaCaderno por escopo)
     const naTela = puro(ctx.montaCaderno(vigiaCad(p), {nivel: 'sv', gc: 'G2', sv: 'SV.G2.1'}).folhas);
     const noPdf = puro(ctx.cadernoCompleto(vigiaCad(p), 'G2').slice(2, 2 + naTela.length).map(f => f.folha));
@@ -12412,49 +12580,57 @@ describe('Parte AR — Caderno de Vendas: montaCaderno (função pura, sem naveg
       {cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 32 * 1024 * 1024}).toString(); }
     catch(e) { return null; }
   })();
-  test('(14) antes x depois: cada célula do cartão é a mesma célula da folha em tabelas (só a Plan. Dia saiu)',
+  /* Desde 30/11/2026 quem decide os cartões é a planilha de segmentação (R-BO-08): a LISTA de cartões de cada
+     folha muda de propósito, e com ela a posição e os selos. O que NÃO pode mudar é o número dentro de um cartão
+     que continua existindo. Estes dois "antes x depois" passam a comparar a INTERSEÇÃO: os cartões que vêm do
+     painel (fonte 'ind') e estão nos dois lados, célula a célula, sem exigir a mesma ordem. Eles também listam o
+     que saiu de cada folha, que é o que o PR relata. */
+  const soInd = cs => cs.filter(c => c.fonte === 'ind' || c.fonte == null);
+  const porK = cs => Object.fromEntries(cs.map(c => [c.k, c]));
+
+  test('(14) antes x depois: cada célula dos cartões que continuam é a mesma da folha em tabelas',
     {skip: !CAD_PRE_CARTOES && `sem o commit ${REF_PRE_CARTOES}`}, () => {
     const novo = contextoCad(), velho = contextoCad(CAD_PRE_CARTOES);
     const puro = x => JSON.parse(JSON.stringify(x));
     let celulas = 0, unidades = 0;
+    const sairam = new Set();
     for(const nome of ['normal', 'fech', 'cadtrap', 'semcad', 'grupo']){
       const p = payloadCad(nome);
       const escopos = [{nivel: 'gc', gc: 'G2'}, {nivel: 'gc', gc: 'G3'}, {nivel: 'gc', gc: 'AT'},
         {nivel: 'sv', gc: 'G2', sv: 'SV.G2.1'}, {nivel: 'sv', gc: 'G2', sv: 'SV.G2.5'}];
       for(const e of escopos){
         const a = puro(velho.montaCaderno(vigiaCad(p), e)), b = puro(novo.montaCaderno(vigiaCad(p), e));
+        const onde = `${nome}/${e.gc}${e.sv ? '/' + e.sv : ''}`;
         for(const tipo of ['vol', 'cob']){
           const antes = a.folhas.find(f => f.tipo === tipo);
-          const depois = b.folhas.filter(f => f.tipo === tipo).flatMap(f => f.cartoes);
-          assert.deepEqual(depois.map(c => c.k), antes.blocos.map(x => x.k),
-            `${nome}/${e.gc}${e.sv ? '/' + e.sv : ''}/${tipo}: os mesmos itens, na mesma ordem`);
-          antes.blocos.forEach((bl, i) => {
+          const depois = porK(soInd(b.folhas.filter(f => f.tipo === tipo).flatMap(f => f.cartoes)));
+          const comuns = antes.blocos.filter(bl => depois[bl.k]);
+          assert.ok(comuns.length, `${onde}/${tipo}: algum cartão do painel continua`);
+          for(const bl of antes.blocos) if(!depois[bl.k]) sairam.add(`${tipo}/${bl.k}`);
+          for(const bl of comuns){
             const linhasAntes = [...bl.linhas, bl.total];     // antes: unidades e, no fim, o TOTAL
-            const linhasDepois = depois[i].linhas;            // depois: o TOTAL primeiro
-            const porCod = Object.fromEntries(linhasDepois.map(l => [l.cod, l.cels.map(c => c.txt)]));
+            const porCod = Object.fromEntries(depois[bl.k].linhas.map(l => [l.cod, l.cels.map(c => c.txt)]));
             assert.deepEqual(Object.keys(porCod).sort(), linhasAntes.map(l => l.cod).sort(),
-              `${nome}/${tipo}/${bl.rotulo}: as mesmas unidades`);
+              `${onde}/${tipo}/${bl.rotulo}: as mesmas unidades`);
             for(const l of linhasAntes){
               // a 9ª célula do antes é a Plan. Dia, que saiu; as 8 primeiras têm de bater uma a uma
-              assert.equal(l.cels[8].txt, '', `${nome}/${tipo}/${bl.rotulo}/${l.cod}: a Plan. Dia era vazia`);
+              assert.equal(l.cels[8].txt, '', `${onde}/${tipo}/${bl.rotulo}/${l.cod}: a Plan. Dia era vazia`);
               assert.deepEqual(porCod[l.cod], l.cels.slice(0, 8).map(c => c.txt),
-                `${nome}/${tipo}/${bl.rotulo}/${l.cod}: as 8 colunas de número`);
+                `${onde}/${tipo}/${bl.rotulo}/${l.cod}: as 8 colunas de número`);
               celulas += 8; unidades++;
             }
-          });
-          // o resíduo do rodapé não mudou
-          assert.deepEqual(b.folhas.filter(f => f.tipo === tipo).flatMap(f => f.notas), antes.notas,
-            `${nome}/${tipo}: a nota do resíduo`);
+          }
         }
         // as unidades (os códigos) e o exercício não mudaram; o rótulo delas mudou de propósito
         assert.deepEqual(b.unidades.slice().sort(), a.unidades.slice().sort(),
-          `${nome}/${e.gc}: as mesmas unidades no escopo`);
+          `${onde}: as mesmas unidades no escopo`);
         assert.equal(b.exercicio, a.exercicio);
       }
     }
-    assert.ok(celulas > 5000, `células comparadas: ${celulas} em ${unidades} linhas`);
+    assert.ok(celulas > 3000, `células comparadas: ${celulas} em ${unidades} linhas`);
     console.log(`# Caderno em cartões: ${celulas} células comparadas com a main (${REF_PRE_CARTOES}) em ` +
-      `${unidades} linhas — todas idênticas (só a Plan. Dia saiu).`);
+      `${unidades} linhas — todas idênticas. Cartões do painel que a planilha tirou: ` +
+      `${[...sairam].sort().join(', ') || 'nenhum'}.`);
   });
 
   /* (b) e (c) do pedido — R-BO-12: a supervisão só de rotas Neutraliza NÃO tem folha própria no PDF, mas CONTINUA
@@ -12512,53 +12688,67 @@ describe('Parte AR — Caderno de Vendas: montaCaderno (função pura, sem naveg
       {cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 32 * 1024 * 1024}).toString(); }
     catch(e) { return null; }
   })();
-  test('(31) antes x depois (cd15079): toda célula igual; muda só o rótulo da coluna da meta do dia',
+  test('(31) antes x depois (cd15079): cada cartão que continua, célula a célula, nas duas visões',
     {skip: !CAD_PRE_NEU && `sem o commit ${REF_PRE_NEU}`}, () => {
     const novo = contextoCad(), velho = contextoCad(CAD_PRE_NEU);
     const puro = x => JSON.parse(JSON.stringify(x));
-    let celulas = 0, escopos = 0;
+    let celulas = 0, escopos = 0, comparados = 0;
+    const sairam = new Set(), entraram = new Set();
     for(const nome of ['normal', 'fech', 'cadtrap', 'semcad', 'cadrotas']){
       const p = payloadCad(nome);
       for(const gc of Object.keys(p.DATA)){
-        // a folha da GC e as folhas de SV que CONTINUAM (as só-Neutraliza não têm mais folha, item 1)
+        // a folha da GC e as folhas de SV que CONTINUAM (as só-Neutraliza não têm folha, R-BO-12)
         const alvos = [{nivel: 'gc', gc}, ...CAD_INV.svsComFolha(p, gc).map(sv => ({nivel: 'sv', gc, sv}))];
         for(const e of alvos){
           escopos++;
           const a = puro(velho.montaCaderno(vigiaCad(p), e)), b = puro(novo.montaCaderno(vigiaCad(p), e));
           const onde = `${nome}/${e.gc}${e.sv ? '/' + e.sv : ''}`;
+          // o escopo, as unidades e o cabeçalho não mudaram: a planilha só decide QUAIS cartões a folha tem
           assert.deepEqual(b.unidades, a.unidades, `${onde}: as unidades`);
           assert.deepEqual(b.rotulosUnidades, a.rotulosUnidades, `${onde}: os rótulos das unidades`);
-          assert.deepEqual(b.grade, a.grade, `${onde}: a grade (linhas, cartões por folha, altura)`);
-          assert.equal(b.folhas.length, a.folhas.length, `${onde}: o nº de folhas`);
-          a.folhas.forEach((fa, i) => {
-            const fb = b.folhas[i], q = `${onde}/${fa.tipo}${fa.parte}`;
-            assert.deepEqual(fb.cab, fa.cab, `${q}: o cabeçalho`);
-            assert.deepEqual(fb.notas, fa.notas, `${q}: as notas do rodapé`);
-            assert.deepEqual(fb.legendas, fa.legendas, `${q}: a legenda das tags`);
-            // as colunas: a mesma lista, com 'Dia' -> 'Meta dia' (o peso muda com o rótulo, de propósito)
-            assert.deepEqual(fb.colunas.map(c => [c.chave, c.rotulo]),
-              fa.colunas.map(c => [c.chave, c.rotulo === 'Dia' ? 'Meta dia' : c.rotulo]), `${q}: as colunas`);
-            assert.deepEqual(fb.cartoes.map(c => c.k), fa.cartoes.map(c => c.k), `${q}: os itens`);
-            fa.cartoes.forEach((ca, j) => {
-              const cb = fb.cartoes[j];
-              assert.deepEqual([cb.rotulo, cb.selo, cb.tag, cb.pct, cb.situacao],
-                [ca.rotulo, ca.selo, ca.tag, ca.pct, ca.situacao], `${q}/${ca.k}: o título e a situação`);
+          assert.equal(b.grade.linhasTabela, a.grade.linhasTabela, `${onde}: as linhas da tabela do cartão`);
+          assert.deepEqual([...new Set(b.folhas.map(f => f.tipo))], ['vol', 'cob'], `${onde}: Volume e Cobertura`);
+          for(const tipo of ['vol', 'cob']){
+            const q = `${onde}/${tipo}`;
+            const fa = a.folhas.filter(f => f.tipo === tipo), fb = b.folhas.filter(f => f.tipo === tipo);
+            // o cabeçalho e a legenda das tags da 1ª folha do tipo continuam os mesmos
+            assert.deepEqual(fb[0].cab, fa[0].cab, `${q}: o cabeçalho`);
+            const todosB = fb.flatMap(f => f.cartoes);
+            const antes = porK(soInd(fa.flatMap(f => f.cartoes)));
+            const depois = porK(soInd(todosB));
+            for(const k in antes) if(!depois[k]) sairam.add(`${tipo}/${k}`);
+            // os que ENTRARAM são os itens da planilha (fonte itv/itc/itf): não existiam antes desta etapa
+            for(const c of todosB) if(c.fonte && c.fonte !== 'ind') entraram.add(`${tipo}/${c.fonte}/${c.k}`);
+            const comuns = Object.keys(antes).filter(k => depois[k]);
+            assert.ok(comuns.length, `${q}: algum cartão do painel continua`);
+            for(const k of comuns){
+              const ca = antes[k], cb = depois[k];
+              comparados++;
+              // o rótulo, a tag, o % e a situação são os mesmos; o SELO mudou de propósito (agora é o programa)
+              assert.deepEqual([cb.rotulo, cb.tag, cb.pct, cb.situacao], [ca.rotulo, ca.tag, ca.pct, ca.situacao],
+                `${q}/${k}: o título e a situação`);
+              assert.deepEqual(cb.linhas.map(l => l.cod), ca.linhas.map(l => l.cod), `${q}/${k}: as unidades`);
               ca.linhas.forEach((la, z) => {
                 const lb = cb.linhas[z];
                 assert.deepEqual([lb.cod, lb.rotulo, lb.tot, lb.neutraliza, lb.semMeta, lb.atras, lb.pct],
                   [la.cod, la.rotulo, la.tot, la.neutraliza, la.semMeta, la.atras, la.pct],
-                  `${q}/${ca.k}/${la.cod}: a linha`);
-                assert.deepEqual(lb.cels, la.cels, `${q}/${ca.k}/${la.cod}: as células`);
+                  `${q}/${k}/${la.cod}: a linha`);
+                assert.deepEqual(lb.cels, la.cels, `${q}/${k}/${la.cod}: as células`);
                 celulas += la.cels.length;
               });
-            });
-          });
+              // a nota do resíduo daquele cartão continua, com o mesmo texto
+              const notasB = fb.flatMap(f => f.notas);
+              for(const nt of fa.flatMap(f => f.notas))
+                if(nt.startsWith(ca.rotulo + ' · ')) assert.ok(notasB.includes(nt), `${q}/${k}: a nota "${nt}"`);
+            }
+          }
         }
       }
     }
     assert.ok(celulas > 10000, `células comparadas: ${celulas}`);
-    console.log(`# Caderno (R-BO-12): ${celulas} células comparadas com a main (${REF_PRE_NEU}) em ${escopos} ` +
-      `escopos — todas idênticas; mudou só o rótulo "Dia" -> "Meta dia".`);
+    console.log(`# Caderno pela planilha: ${celulas} células de ${comparados} cartões comparadas com a main ` +
+      `(${REF_PRE_NEU}) em ${escopos} escopos — todas idênticas. Saíram: ${[...sairam].sort().join(', ') ||
+      'nenhum'}. Entraram (itens da planilha): ${entraram.size}.`);
   });
 });
 
@@ -12658,11 +12848,11 @@ describe('Parte AR — Caderno de Vendas no navegador', {skip: pular}, () => {
     for(const gc of ['G1', 'G2', 'SL', 'AN']){
       await escolhe(page, 'cadNivel', 'gc');
       await escolhe(page, 'cadGc', gc);
-      const r = await CAD_INV.confereCaderno(page, P, {nivel: 'gc', gc}, `GC.${gc}`);
+      const r = await CAD_INV.confereCaderno(page, P, {nivel: 'gc', gc}, `GC.${gc}`, DIR_JS);
       assert.ok(r.celulas > 100, `${gc}: células conferidas`);
       await escolhe(page, 'cadNivel', 'sv');
       const sv = await page.inputValue('#cadSv');
-      await CAD_INV.confereCaderno(page, P, {nivel: 'sv', gc, sv}, sv);
+      await CAD_INV.confereCaderno(page, P, {nivel: 'sv', gc, sv}, sv, DIR_JS);
     }
     // (g) Neutraliza: na G2 a linha é "Neutraliza · 251", a ÚLTIMA, e tem os números da rota 251
     await escolhe(page, 'cadNivel', 'gc');
@@ -12758,7 +12948,7 @@ describe('Parte AR — Caderno de Vendas no navegador', {skip: pular}, () => {
     await escolhe(page, 'cadNivel', 'sv');
     for(const sv of ['SV.G2.1', 'SV.G2.2']){
       await escolhe(page, 'cadSv', sv);
-      const r = await CAD_INV.confereCaderno(page, P, {nivel: 'sv', gc: 'G2', sv}, sv);
+      const r = await CAD_INV.confereCaderno(page, P, {nivel: 'sv', gc: 'G2', sv}, sv, DIR_JS);
       const g = await page.evaluate(CAD_INV.LE_CAD);
       assert.ok(Number(g[0].linhasGrade) < 8, `${sv}: a grade perdeu linhas (${g[0].linhasGrade})`);
       medidas.push({sv, unidades: r.unidades, linhas: g[0].linhasGrade, alt: r.altCartao, folhas: g.length});
@@ -12857,10 +13047,18 @@ describe('Parte AR — Caderno de Vendas no navegador', {skip: pular}, () => {
     const svs = CAD_INV.svsComFolha(payloadCad('normal'), 'G2');
     assert.deepEqual(svs, ['SV.G2.1', 'SV.G2.2'], 'a SV.G2.5 (só Neutraliza) não tem folha');
     // a ordem das PÁGINAS: Gerência (Volume, Cobertura) e, depois, cada supervisão (Volume, Cobertura)
-    const esperado = [['gc', '', 'vol', 1], ['gc', '', 'cob', 1],
-      ...svs.flatMap(sv => [['sv', sv, 'vol', 1], ['sv', sv, 'cob', 1]])];
+    /* quantas FOLHAS cada escopo tem sai do montaCaderno (com a planilha, a Cobertura de uma supervisão mista
+       vira 2 folhas): o que este teste trava é a ORDEM e a composição — Gerência e depois cada supervisão com
+       folha, Volume antes de Cobertura, as partes numeradas de 1 a n dentro de cada tipo. */
+    const ctxCad = contextoCad(), pay = payloadCad('normal');
+    const partes = e => ctxCad.montaCaderno(vigiaCad(pay), e).folhas.map(f => [f.tipo, f.parte]);
+    const esperado = [...partes({nivel: 'gc', gc: 'G2'}).map(([t, i]) => ['gc', '', t, i]),
+      ...svs.flatMap(sv => partes({nivel: 'sv', gc: 'G2', sv}).map(([t, i]) => ['sv', sv, t, i]))];
     const antes = await folhas();
     assert.deepEqual(antes, esperado, 'a composição do caderno');
+    // os conjuntos, na ordem: a gerência e depois cada supervisão com folha
+    const grupos = [...new Set(antes.map(x => x[0] + '|' + x[1]))];
+    assert.deepEqual(grupos, ['gc|', ...svs.map(sv => 'sv|' + sv)], 'os conjuntos de folhas, na ordem');
     // mudar os dois seletores da tela não muda NADA da lista de páginas (eles governam só a tela)
     await escolhe(page, 'cadNivel', 'sv');
     await escolhe(page, 'cadSv', svs[svs.length - 1]);
@@ -13292,8 +13490,12 @@ describe('Parte AR — Caderno de Vendas: PDF real (html2canvas + jsPDF)',
     const n = await page.evaluate(() => CAD.paginas().pags.length);
     // a G2 do sintético: as duas folhas da gerência e as das 2 supervisões COM FOLHA (a SV.G2.5, só de Neutraliza,
     // não tem folha própria desde a R-BO-12) — cada uma numa página A4
-    assert.equal(n, 2 + 2 * CAD_INV.svsComFolha(payloadCad('normal'), 'G2').length,
-      `o caderno da G2 tem ${n} páginas`);
+    /* uma página A4 por FOLHA: são 2 + 2 x (supervisões com folha) CONJUNTOS (R-BO-12), e cada conjunto pode ter
+       mais de uma folha desde que a planilha decide os cartões (a Cobertura de uma supervisão mista tem 19) */
+    const esperaN = contextoCad().cadernoCompleto(vigiaCad(payloadCad('normal')), 'G2').length;
+    assert.equal(n, esperaN, `o caderno da G2 tem ${n} páginas (esperado ${esperaN})`);
+    assert.ok(n >= 2 + 2 * CAD_INV.svsComFolha(payloadCad('normal'), 'G2').length,
+      'pelo menos um conjunto de folhas por escopo');
     page.on('dialog', d => d.accept());      // só pergunta acima de 12 páginas
     const [baixado] = await Promise.all([page.waitForEvent('download', {timeout: 600000}), page.click('#cadPdf')]);
     const arq = await baixado.path(), bytes = fs.readFileSync(arq).toString('latin1');

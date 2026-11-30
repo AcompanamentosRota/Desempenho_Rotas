@@ -32,31 +32,41 @@
 
 /* ---------- parte pura ---------- */
 
-// rótulo curto e selo (grupo de acompanhamento) de cada indicador do Caderno: tabela de constantes, num lugar só
+/* Rótulo curto de cada cartão, pela CHAVE do indicador (fonte 'ind') ou do item (fonte 'itv'/'itc'/'itf'): tabela de
+   constantes, num lugar só. Desde 30/11/2026 o SELO não vem mais daqui — ele é o(s) PROGRAMA(s) que a planilha de
+   segmentação atribui ao cartão naquele escopo (CAD_PROGRAMAS, abaixo), que é a informação que o campo usa.
+   Cinco chaves servem às DUAS fontes de propósito (REFRI SABORES ZERO, EISENBAHN, KAPO, POWERADE e ARTD KO são
+   cobertura no painel e VOLUME na planilha, R-BO-08): o rótulo é o mesmo nas duas, então uma entrada basta. */
 const CAD_ROTULOS = {
-  'VOL REFRIGERANTES':         ['REFRI', 'Volume'],
-  'VOL CERVEJAS':              ['CERV', 'Volume'],
-  'VOL STILL':                 ['STILL', 'Volume'],
-  'VOL AGUA MINERAL':          ['AGUA', 'Volume'],
-  'VOL DEST+ART+CND':          ['NOVOS NEGÓCIOS', 'Volume · Dest+Art+Cnd'],
-  'VOL DEL VALLE FRUT':        ['DV FRUT', 'Volume · só G2'],
-  'CCTM 2L PET':               ['CCTM 2L PET', 'ICS GC'],
-  'KS TT':                     ['KS TT', 'ICS GC'],
-  'REFRI SABORES ZERO':        ['REF. SAB ZERO', 'ICS GC'],
-  'CERVEJAS 600ML RETORNAVEL': ['CERV 600', 'ICS GC · Todos a Bordo'],
-  'CERVEJAS':                  ['CERV', 'ICS GC · Todos a Bordo'],
-  'EISENBAHN':                 ['EISENBAHN', 'ICS GC'],
-  'KAPO':                      ['KAPO', 'ICS GC'],
-  'POWERADE':                  ['POWERADE', 'ICS GC'],
-  'ARTD KO':                   ['ARTD KO', 'ICS GC · Novos Neg.'],
-  'CAMPARI':                   ['CAMPARI', 'Novos Negócios'],
-  'DREHER':                    ['DREHER', 'Novos Negócios'],
-  'PERFETTI TT':               ['PERFETTI TT', 'Novos Negócios'],
-  'APEROL':                    ['APEROL', 'Novos Negócios'],
-  'INC HEINEKEN':              ['HEINEKEN', 'Todos a Bordo'],
-  'INC EISENBAHN 600ML':       ['EISENBAHN 600', 'Todos a Bordo'],
-  'INC HEINEKEN 600ML':        ['HEINEKEN 600', 'Todos a Bordo'],
+  // macros de volume do painel (fonte 'ind')
+  'VOL REFRIGERANTES': 'REFRI', 'VOL CERVEJAS': 'CERV', 'VOL STILL': 'STILL', 'VOL AGUA MINERAL': 'AGUA',
+  'VOL DEST+ART+CND': 'NOVOS NEGÓCIOS', 'VOL DEL VALLE FRUT': 'DV FRUT',
+  // coberturas do painel (fonte 'ind')
+  'CCTM 2L PET': 'CCTM 2L PET', 'KS TT': 'KS TT', 'REFRI SABORES ZERO': 'REF. SAB ZERO',
+  'CERVEJAS 600ML RETORNAVEL': 'CERV 600', 'CERVEJAS': 'CERV', 'EISENBAHN': 'EISENBAHN', 'KAPO': 'KAPO',
+  'POWERADE': 'POWERADE', 'ARTD KO': 'ARTD KO', 'CAMPARI': 'CAMPARI', 'DREHER': 'DREHER',
+  'PERFETTI TT': 'PERFETTI TT', 'APEROL': 'APEROL', 'INC HEINEKEN': 'HEINEKEN',
+  'INC EISENBAHN 600ML': 'EISENBAHN 600', 'INC HEINEKEN 600ML': 'HEINEKEN 600',
+  // itens da planilha de segmentação (chave CADERNO_ITENS; fontes 'itv', 'itc' e 'itf')
+  'SABORES TT': 'SABORES TT', 'REFRI ZERO': 'REFRI ZERO', 'APERITIVO': 'APERITIVO', 'REFRI SS': 'REFRI SS',
+  'REFRI RETORNAVEIS': 'REFRI RETORN', 'SPRITE': 'SPRITE', 'SUCOS': 'SUCOS', 'MONSTER': 'MONSTER', 'SOL': 'SOL',
+  'EISENBAHN ESTILOS': 'EISENBAHN EST', 'DEL VALLE FRUT': 'DV FRUT',
+  'SPRITE INDIVIDUAL': 'SPRITE IND', 'FINI': 'FINI', 'ARTD 3 SKUS': 'ARTD 3 SKUS', 'SKYY': 'SKYY', 'B2B': 'B2B',
 };
+/* Rótulo curto de cada PROGRAMA de acompanhamento (o selo do cartão). Os nomes dos que já apareciam no cartão não
+   mudam ('ICS GC', 'Novos Neg.', 'Todos a Bordo'); os novos vêm da decisão da Karen de 30/11/2026. A chave é a
+   grafia que a planilha usa (CAD_PLANILHA.ordemProgramas). */
+const CAD_PROGRAMAS = {
+  'FOCO': 'Foco', 'ICS GC': 'ICS GC', 'PERFORMANCE': 'Performance', 'TODOS A BORDO': 'Todos a Bordo',
+  'NOVOS NEGÓCIOS': 'Novos Neg.', 'PREMIA BAND': 'Prêmia Band', 'PLUS': 'Plus', 'DESAFIO Q4': 'Desafio Q4',
+  'CAMPARI CLUB': 'Campari Club',
+};
+// campo de CADERNO_ITENS e tabela de índice de cada fonte da planilha ('ind' não está aqui: vem do NUCLEO.agrega)
+const CAD_FONTES = {itv: {campo: 'v', tab: 'IND_VOL'}, itc: {campo: 'c', tab: 'IND_COB'},
+                    itf: {campo: 'f', tab: 'IND_FAT'}};
+// o que aparece no lugar do % quando o item não tem dado nenhum naquele escopo (payload antigo, item fora da
+// tabela de índice, ou todas as rotas com null): nunca um número simulado
+const CAD_SEM_DADO = 'sem dado';
 /* Tag do SEGMENTO DE CLIENTE que o item atende (decisão da Karen, 27/11/2026). Só estes dois itens têm segmento
    próprio (R-COB-04, R-COB-11); todos os demais valem para todos os segmentos e ficam SEM tag. A legenda do rodapé
    sai desta mesma tabela — a informação mora num lugar só. */
@@ -113,6 +123,53 @@ function cadSoNeutraliza(P, gc, sv){
   const neutras = new Set((P && P.NEUTRALIZA_ROTAS) || []);
   const rs = cadRotasSv(P, gc, sv).filter(r => !NUCLEO.ehVirtual(P, r));
   return rs.length > 0 && rs.every(r => neutras.has(r));
+}
+
+/* ---------- a planilha de segmentação decide QUAIS cartões a folha tem (R-BO-08, R-BO-12) ----------
+   `CAD_PLANILHA` (frontend/js/caderno_planilha.js, gerado da planilha da Karen e congelado) traz, para cada
+   unidade, o SEGMENTO da folha dela e, para cada item, em que programa / cargo / segmento ele entra. Até
+   30/11/2026 a lista de cartões era fixa no código (os 5 macros + Del Valle Frut no Volume; os 13 do ICS GC / Novos
+   Negócios + as 3 INC na Cobertura); agora ela sai da planilha, e com ela os itens novos da chave CADERNO_ITENS. */
+
+/* Segmento da folha: o da unidade DONA dela (a gerência na folha da gerência, a supervisão na folha da supervisão —
+   os dois níveis são independentes, R-BO-08).
+   PREMISSA DECLARADA (decisão da Karen, 30/11/2026): supervisão que TEM folha mas está com segmento `null` na
+   planilha usa o segmento da GERÊNCIA dela. Hoje isso vale para a SV.G3.3 e a SV.PA.4, que têm rotas sem página na
+   planilha mas não são só de Neutraliza (essas continuam sem folha nenhuma, R-BO-12). Sem a planilha, null. */
+function cadSegmento(gc, sv){
+  const esc = (typeof CAD_PLANILHA !== 'undefined' && CAD_PLANILHA && CAD_PLANILHA.escopos) || {};
+  return (sv ? esc[sv] : null) || esc[gc] || null;
+}
+/* Os cartões de uma folha, em ordem: {fonte, chave, tipo, progs} (um cartão por par fonte+chave, com TODOS os
+   programas daquele escopo como selos — item em mais de um programa é UM cartão só, R-BO-07).
+   Filtro: cargo (GERENTE COMERCIAL na folha da gerência, SUPERVISOR na da supervisão, `TODOS` nas duas) e segmento
+   (o da folha ou `TODOS`). Ordem: pelo PRIMEIRO programa do cartão em `ordemProgramas`, empate pela ordem em que a
+   linha aparece na planilha; os 5 macros de volume vêm sempre primeiro, na ordem do payload (R-VOL-04).
+   `macros` = P.GROUPS.VOLUME (a ordem vem do payload, não daqui). Sem a planilha, devolve null. */
+function cadCartoesPlanilha(gc, sv, macros){
+  const PL = typeof CAD_PLANILHA !== 'undefined' ? CAD_PLANILHA : null;
+  if(!PL || !Array.isArray(PL.itens) || !Array.isArray(PL.ordemProgramas)) return null;
+  const cargo = sv ? 'SUPERVISOR' : 'GERENTE COMERCIAL', seg = cadSegmento(gc, sv);
+  const ordem = p => { const i = PL.ordemProgramas.indexOf(p); return i < 0 ? PL.ordemProgramas.length : i; };
+  const mapa = new Map();
+  PL.itens.forEach((l, i) => {
+    if(l.cargo !== cargo && l.cargo !== 'TODOS') return;
+    if(l.segmento !== seg && l.segmento !== 'TODOS') return;
+    const id = l.fonte + '|' + l.chave;
+    if(!mapa.has(id)) mapa.set(id, {fonte: l.fonte, chave: l.chave, tipo: l.tipo, i, progs: []});
+    const c = mapa.get(id);
+    if(!c.progs.includes(l.programa)) c.progs.push(l.programa);
+  });
+  const todos = [...mapa.values()];
+  for(const c of todos) c.progs.sort((a, b) => ordem(a) - ordem(b));
+  // macro de volume do painel: posição fixa na frente; o resto, pelo 1º programa e depois pela ordem da planilha
+  // -1 (nunca `false`: `false >= 0` é true em JS e jogaria todo item da planilha para a frente da folha)
+  const mac = c => c.fonte === 'ind' ? (macros || []).indexOf(c.chave) : -1;
+  const peso = c => mac(c) >= 0 ? mac(c) : (macros || []).length + ordem(c.progs[0]);
+  const ord = (a, b) => peso(a) - peso(b) || a.i - b.i;
+  const dos = t => todos.filter(c => c.tipo === t).sort(ord);
+  // folha de Volume = VOLUME e, no fim, FATURAMENTO (R-BO-12 g); folha de Cobertura = COBERTURA
+  return {segmento: seg, vol: [...dos('VOLUME'), ...dos('FATURAMENTO')], cob: dos('COBERTURA')};
 }
 
 /* MES_LABEL ('Novembro/26') -> 'AAAAMM' do exercício. Vem do PAYLOAD, nunca do relógio; sem conseguir ler o rótulo,
@@ -218,65 +275,126 @@ function montaCaderno(P, escopo){
     return r == null ? null : r < 100;
   }
 
+  /* ---- o bloco de um ITEM da planilha (chave CADERNO_ITENS) ----
+     Soma as rotas da linha, ignorando `null` (a rota não tem o item: não soma e NÃO vira 0). O índice sai do NOME
+     na tabela de índice da própria chave (IND_VOL / IND_COB / IND_FAT), nunca de uma posição fixa: são tabelas que
+     só crescem no fim. Devolve `null` quando não há dado nenhum (payload antigo, item fora da tabela, ou todas as
+     rotas com null) — aí o cartão sai com as células vazias e "sem dado" no lugar do %.
+     Volume: [meta, real, negRestante, metaDia, tendencia]; cobertura e faturamento: [meta, real]. A forma do bloco é
+     a do NUCLEO.agrega (meta, real, pctTendencia, tendencia, metaDia, gap), para as células e a situação serem
+     calculadas pelo MESMO caminho dos indicadores do painel — nenhuma fórmula nova. */
+  function blocoItem(fonte, chave, rotas){
+    const f = CAD_FONTES[fonte], C = P.CADERNO_ITENS;
+    if(!f || !C || !C.ROTAS) return null;
+    const tab = C[f.tab];
+    if(!Array.isArray(tab)) return null;
+    const i = tab.indexOf(chave);
+    if(i < 0) return null;
+    const vol = fonte === 'itv';
+    let meta = 0, real = 0, dia = 0, tend = 0, n = 0, temDia = false, temTend = false;
+    for(const r of rotas){
+      const x = (C.ROTAS[r] || {})[f.campo];
+      const par = Array.isArray(x) ? x[i] : undefined;
+      if(par == null) continue;
+      n++;
+      meta += par[0] || 0;
+      real += par[1] || 0;
+      if(vol){
+        if(par[3] != null){ dia += par[3]; temDia = true; }
+        if(par[4] != null){ tend += par[4]; temTend = true; }
+      }
+    }
+    if(!n) return null;
+    const b = {meta, real, unavailable: false};
+    if(vol){
+      // Tend. % do agregado = Σtendência ÷ Σmeta, como o agrega faz com os macros (nunca a média dos %)
+      b.tendencia = temTend ? tend : null;
+      b.pctTendencia = (temTend && meta) ? Math.round(tend / meta * 100) : null;
+      b.metaDia = temDia ? dia : null;
+    } else {
+      /* gap da cobertura: a MESMA conta do NUCLEO.agrega (teto(Meta x dia de hoje / dias úteis) - Real, nunca
+         negativo), para a `metaDiaCobertura` devolver aqui o que devolve num indicador do painel. Nenhum item da
+         planilha é invertido (INVERTIDOS = VENDAZERO), então vale só este ramo. */
+      b.gap = Math.max(0, Math.ceil(meta * P.DIA_HOJE / T) - real);
+    }
+    return b;
+  }
+
   /* ---- células de uma linha ----
-     `b` = o bloco de NUCLEO.agrega do indicador nas rotas da linha. Indicador indisponível em todas elas = linha
-     "sem meta" (as cinco células Meta…Tend. viram uma só; R. M.A e Pré-v., que vêm das chaves do mês anterior e do
-     último dia útil fechado, continuam com o número que tinham). */
-  function celulas(tipo, k, rotas){
-    const vol = tipo === 'vol', casas = vol ? 1 : 0, campo = vol ? 'v' : 'c';
-    const b = indDe(rotas)[k];
-    const ma = somaChave('MES_ANT_CHEIO', campo, k, rotas), pv = somaChave('PRE_VENDA', campo, k, rotas);
+     `cart` = {fonte, chave, tipo} do cartão. O bloco vem do NUCLEO.agrega (fonte 'ind', os indicadores do painel) ou
+     da chave CADERNO_ITENS (fontes 'itv'/'itc'/'itf', os itens da planilha) — daí para baixo a conta é a mesma.
+     Indicador indisponível em todas as rotas = linha "sem meta"; item sem dado nenhum = linha "sem dado" (nos dois
+     casos as cinco células Meta…Tend. viram uma só; R. M.A e Pré-v., que vêm das chaves do mês anterior e do último
+     dia útil fechado, continuam com o número que tinham). */
+  function celulas(cart, rotas){
+    const k = cart.chave, item = cart.fonte !== 'ind';
+    const vol = cart.tipo === 'VOLUME';                    // só o volume tem tendência e meta do dia própria
+    const fat = cart.tipo === 'FATURAMENTO';               // R$ inteiro; o ritmo é o da cobertura (premissa)
+    const conta = vol ? 'vol' : 'cob', casas = vol ? 1 : 0;
+    // a chave do mês anterior inteiro e a da pré-venda são indexadas por VOLUME/COBERTURA; o B2B não está nelas
+    const campo = fat ? null : (vol ? 'v' : 'c');
+    const b = item ? blocoItem(cart.fonte, k, rotas) : indDe(rotas)[k];
+    const ma = campo && somaChave('MES_ANT_CHEIO', campo, k, rotas);
+    const pv = campo && somaChave('PRE_VENDA', campo, k, rotas);
+    const dinheiro = n => 'R$ ' + br(arred(n, 0), 0);
+    const nm = n => fat ? dinheiro(n) : num(n, casas);
     const cel = (txt, cls) => ({txt, cls: cls || ''});
     const vazio = cel('');
+    const fora = (ma == null ? '' : num(ma, casas));       // R. M.A e Pré-v. nunca são do faturamento
+    const foraPv = (pv == null ? '' : num(pv, casas));
     if(!b || b.unavailable)
-      return {semMeta: true, atras: null, pct: '—',
-        cels: [cel(ma == null ? '' : num(ma, casas)), vazio, vazio, vazio, vazio, vazio,
-               cel(pv == null ? '' : num(pv, casas)), vazio]};
+      return {semMeta: true, semDado: !!item, atras: null, pct: item ? CAD_SEM_DADO : '—',
+        cels: [cel(fora), vazio, vazio, vazio, vazio, vazio, cel(foraPv), vazio]};
     const dif = arred(b.real - b.meta, casas);                 // arredondado SÓ no fim (R-QLD-15)
-    const md = vol ? b.metaDia : (fech ? null : N.metaDiaCobertura(b, T));
-    // Tend. % (volume) e Ritmo (cobertura): no fechamento não há tendência nem meta do dia (R-MES-08)
+    const md = fat ? null : (vol ? b.metaDia : (fech ? null : N.metaDiaCobertura(b, T)));
+    // Tend. % (volume) e Ritmo (cobertura e faturamento): no fechamento não há tendência nem meta do dia (R-MES-08)
     const tend = fech || b.pctTendencia == null ? '—' : b.pctTendencia + '%';
     const r = ritmoCru(b);
     const ritmo = fech || r == null ? '—' : num(r, 0) + '%';
     const pc = pct(b.real, b.meta, 1);
-    return {semMeta: false, atras: atrasDe(tipo, b), pct: pc, cels: [
-      cel(ma == null ? '' : num(ma, casas)),
-      cel(num(b.meta, casas)),
-      cel(num(b.real, casas)),
-      cel(br(dif, casas), dif < 0 ? 'neg' : ''),
+    return {semMeta: false, semDado: false, atras: atrasDe(conta, b), pct: pc, cels: [
+      cel(fora),
+      cel(nm(b.meta)),
+      cel(nm(b.real)),
+      cel(fat ? dinheiro(dif) : br(dif, casas), dif < 0 ? 'neg' : ''),
       cel(pc),
       cel(vol ? tend : ritmo),
-      cel(pv == null ? '' : num(pv, casas)),
-      cel(md == null ? '—' : num(md, casas)),
+      cel(foraPv),
+      cel(md == null ? (fat ? '' : '—') : num(md, casas)),
     ]};
   }
 
   /* ---- itens (um cartão cada) ----
-     Volume: os 5 macros do payload e, depois, os extras (Del Valle Frut) só na gerência que tem o indicador
-     (R-VOL-14). Cobertura: os itens do ICS GC (sem Imperdoáveis e Venda Zero), de Novos Negócios e do Todos a Bordo,
-     cada um UMA vez só — o selo diz a que grupos ele pertence (ARTD KO, CERVEJAS e CERVEJAS 600ML RETORNAVEL estão
-     em dois). */
+     Quem decide é a PLANILHA DE SEGMENTAÇÃO (R-BO-08): `cadCartoesPlanilha` devolve, para o escopo desta folha, um
+     cartão por par fonte+chave, com os programas como selos e na ordem dos programas. Sem o arquivo da planilha
+     (`CAD_PLANILHA` ausente), o Caderno volta à lista fixa de antes de 30/11/2026 — a folha continua saindo, com os
+     cartões do painel, em vez de a página ficar em branco. */
   const G = (P.GROUPS) || {};
   const incentivo = CONFIG.INCENTIVO_ATIVO !== false && !!G.INCENTIVO;
-  function itens(tipo){
+  const daPlanilha = cadCartoesPlanilha(gc, nivel === 'sv' ? sv : '', G.VOLUME || []);
+  function itensFixos(tipo){
     if(tipo === 'vol') return [...(G.VOLUME || []),
-      ...Object.keys(P.VOLUME_EXTRA || {}).filter(k => indEscopo[k] && !indEscopo[k].unavailable)];
+      ...Object.keys(P.VOLUME_EXTRA || {}).filter(k => indEscopo[k] && !indEscopo[k].unavailable)]
+      .map(k => ({fonte: 'ind', chave: k, tipo: 'VOLUME', progs: []}));
     const cob = [...(G.ICS_GC || []), ...(G.NOVOS_NEG || []), ...(incentivo ? G.INCENTIVO : [])];
-    return [...new Set(cob)].filter(k => !CAD_FORA_COB.includes(k));
+    return [...new Set(cob)].filter(k => !CAD_FORA_COB.includes(k))
+      .map(k => ({fonte: 'ind', chave: k, tipo: 'COBERTURA', progs: []}));
   }
+  const itens = tipo => daPlanilha ? daPlanilha[tipo] : itensFixos(tipo);
   /* Um cartão: o título (tag de segmento, nome, selos), a situação do TOTAL e a tabela, com o TOTAL na PRIMEIRA
      linha e as unidades (a de Neutraliza por último) depois. */
-  function cartao(tipo, k){
-    const [rot, selo] = CAD_ROTULOS[k] || [k, ''];
+  function cartao(cart){
+    const k = cart.chave;
+    const rot = CAD_ROTULOS[k] || k;
+    const selo = cart.progs.map(p => CAD_PROGRAMAS[p] || p).join(' · ');
     const seg = CAD_TAG_SEGMENTO[k] || null;
-    const tot = celulas(tipo, k, rotasEscopo);
+    const tot = celulas(cart, rotasEscopo);
     const linhas = [{cod: 'TOTAL', rotulo: 'TOTAL', tot: true, ...tot},
       ...unidades.map(u => ({cod: u.cod, rotulo: u.rotulo, tot: false, neutraliza: !!u.neutraliza,
-        ...celulas(tipo, k, u.rotas)}))];
-    return {k, rotulo: rot, selo, tag: seg ? seg.tag : '', pct: tot.pct,
+        ...celulas(cart, u.rotas)}))];
+    return {k, fonte: cart.fonte, rotulo: rot, selo, programas: cart.progs, tag: seg ? seg.tag : '', pct: tot.pct,
       situacao: tot.atras == null ? '' : tot.atras ? 'atras' : 'ritmo', linhas};
   }
-
   /* ---- larguras das colunas ----
      `table-layout:fixed` com as larguras em %, calculadas pelo MAIOR texto da folha em cada coluna (a Unid. alarga
      com o rótulo, as de número com o maior número): nada é cortado e nada vira reticências. São larguras RELATIVAS,
@@ -301,18 +419,22 @@ function montaCaderno(P, escopo){
   /* ---- rodapé: o resíduo das rotas que não viraram linha ----
      O MESMO texto da notaVirtuais do painel, por indicador (é por indicador que o resíduo existe), com o rótulo curto
      na frente para o valor ser atribuível. Sem resíduo, sem nota. */
-  function notas(tipo, ks){
-    const casas = tipo === 'vol' ? 1 : 0, out = [];
-    for(const k of ks){
-      const [rot] = CAD_ROTULOS[k] || [k, ''];
+  function notas(tipo, carts){
+    const out = [];
+    for(const cart of carts){
+      const k = cart.chave, rot = CAD_ROTULOS[k] || k;
+      // o faturamento é em R$: o resíduo dele sai no mesmo formato do cartão
+      const fat = cart.tipo === 'FATURAMENTO', casas = cart.tipo === 'VOLUME' ? 1 : 0;
+      const val = n => fat ? 'R$ ' + br(arred(n, 0), 0) : num(n, casas);
       const nota = (rs, texto) => {
         if(!rs.length) return;
-        const b = indDe(rs)[k];
+        // o resíduo de um item da planilha vem da própria chave CADERNO_ITENS, pelo mesmo caminho do cartão
+        const b = cart.fonte === 'ind' ? indDe(rs)[k] : blocoItem(cart.fonte, k, rs);
         if(!b || b.unavailable) return;
         out.push(`${rot} · ${texto(b)}`);
       };
-      nota(foraVirt, b => `Inclui rotas virtuais: Meta ${num(b.meta, casas)} · Real ${num(b.real, casas)}`);
-      nota(foraEv, b => `Inclui clientes de rotas eventuais (EV*): Real ${num(b.real, casas)}`);
+      nota(foraVirt, b => `Inclui rotas virtuais: Meta ${val(b.meta)} · Real ${val(b.real)}`);
+      nota(foraEv, b => `Inclui clientes de rotas eventuais (EV*): Real ${val(b.real)}`);
     }
     return out;
   }
@@ -354,7 +476,7 @@ function montaCaderno(P, escopo){
     Math.ceil(CAD_PAG.alt + cadAlturaCartao(linhasTab) - cadAlturaLinha(linhasGrade)));
 
   function folhasDe(tipo){
-    const ks = itens(tipo), cartoes = ks.map(k => cartao(tipo, k));
+    const ks = itens(tipo), cartoes = ks.map(cartao);
     const cols = colunas(tipo, cartoes), nts = notas(tipo, ks), leg = legendaTags(cartoes);
     const partes = Math.max(1, Math.ceil(cartoes.length / porFolha));
     const out = [];
@@ -366,6 +488,8 @@ function montaCaderno(P, escopo){
     return out;
   }
   return {escopo: {nivel, gc, sv}, rotulo: rotuloEscopo, exercicio, nivel,
+    // segmento da folha (MISTA / SEGMENTADA da planilha; null sem a planilha): é ele que decide os cartões
+    segmento: daPlanilha ? daPlanilha.segmento : null,
     unidades: unidades.map(u => u.cod), rotulosUnidades: unidades.map(u => u.rotulo),
     grade: {linhas: linhasGrade, porFolha, linhasTabela: linhasTab, altura},
     folhas: [...folhasDe('vol'), ...folhasDe('cob')]};
@@ -499,10 +623,13 @@ const CAD = (()=>{
     const cls = [l.tot ? 'tot' : '', l.neutraliza ? 'neu' : ''].filter(Boolean).join(' ');
     const un = `<th scope="row" class="cadUn">${esc(l.rotulo)}</th>`;
     if(l.semMeta){
-      // R. M.A e Pré-v. continuam (não dependem do mês); as cinco do meio viram uma célula só, e a Dia fica vazia
+      // R. M.A e Pré-v. continuam (não dependem do mês); as cinco do meio viram uma célula só, e a Dia fica vazia.
+      // "sem dado" = item da planilha sem nenhuma rota com valor (payload antigo, item fora da tabela de índice):
+      // é diferente de "sem meta", que é o indicador do painel indisponível naquele escopo.
       const c = l.cels;
       return `<tr${cls ? ` class="${cls}"` : ''}>${un}<td class="ma">${esc(c[0].txt)}</td>` +
-        `<td class="cadSemMeta" colspan="5">sem meta</td><td class="pv">${esc(c[6].txt)}</td><td class="dia"></td></tr>`;
+        `<td class="cadSemMeta" colspan="5">${l.semDado ? CAD_SEM_DADO : 'sem meta'}</td>` +
+        `<td class="pv">${esc(c[6].txt)}</td><td class="dia"></td></tr>`;
     }
     const cels = l.cels.map((c, i) => {
       const col = cols[i + 1];

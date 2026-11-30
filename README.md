@@ -394,12 +394,68 @@ direita, o **ritmo esperado da meta hoje** (o mesmo `PACE_ONTEM_PCT` do painel),
 linha. Embaixo vem a faixa **Dias úteis · Corridos · Restantes · Pré-venda** (a data do último dia útil fechado, de
 onde vem a coluna Pré-v.). No fechamento do mês, "Corridos" e "Restantes" saem e entra `Fechamento <mês>`.
 
-**Um cartão por item.** Cada indicador — os 5 macros de Volume (mais o Del Valle Frut na gerência que o tem) e os 16
-itens de Cobertura — ganha um cartão próprio, **dois por linha** e até **16 por folha**. O cartão tem:
+#### De onde vêm os cartões: a planilha de segmentação (30/11/2026)
 
-- **à esquerda**, o nome do item e, abaixo, menor, o(s) **selo(s)** do(s) painel(éis) de onde ele vem (`ICS GC`,
-  `Novos Negócios`, `ICS GC · Todos a Bordo`…). Item que está em dois grupos aparece **uma vez só**, com os dois
-  selos;
+Até 30/11/2026 a lista de cartões era **fixa no código**: os 5 macros de Volume (mais o Del Valle Frut na gerência
+que o tinha) e os 16 itens de Cobertura. Agora ela vem da **planilha de segmentação da Karen** (R-BO-08, R-BO-12),
+exportada para `frontend/js/caderno_planilha.js` — uma constante congelada, **gerada: não editar à mão** (para
+mudar a lista, regenerar o arquivo da planilha). O arquivo traz três coisas:
+
+- **`escopos`**: o **segmento** da unidade dona de cada folha — `MISTA` ou `SEGMENTADA` (e `null` quando a planilha
+  diz "sem página"). Hoje 15 gerências são MISTA e a **AT** é SEGMENTADA; entre as supervisões há 6 segmentadas.
+- **`itens`**: uma linha por item × programa × **cargo** × **segmento**. O campo `fonte` diz de onde sai o número:
+  `ind` = indicador do painel (o mesmo `NUCLEO.agrega` dos cards) e `itv`/`itc`/`itf` = a chave `CADERNO_ITENS` do
+  payload (volume, cobertura e faturamento), sempre pela **posição do NOME** na tabela de índice.
+- **`ordemProgramas`**: FOCO, ICS GC, PERFORMANCE, TODOS A BORDO, NOVOS NEGÓCIOS, PREMIA BAND, PLUS, DESAFIO Q4,
+  CAMPARI CLUB.
+
+**Quais cartões cada folha tem.** A folha da **Gerência** leva as linhas de cargo `GERENTE COMERCIAL`, a da
+**Supervisão** as de `SUPERVISOR`, e as de cargo `TODOS` valem nas duas. O **segmento** é o da unidade **dona** da
+folha (os dois níveis são independentes: a folha da GC usa o segmento da GC, a da SV o da SV), e as linhas de
+segmento `TODOS` valem nos dois. Supervisão que **tem** folha mas está com segmento `null` na planilha usa o
+segmento da **gerência** dela — hoje só a **SV.G3.3** e a **SV.PA.4**, que têm rotas sem página mas não são só de
+Neutraliza (a só-Neutraliza continua sem folha própria, R-BO-12).
+
+Por isso a folha de uma unidade **segmentada** é bem diferente da de uma **mista**. No payload de 30/11/2026:
+
+| folha | Volume | Cobertura |
+|---|---|---|
+| Gerência **mista** (15 das 16) | 8 cartões | 16 cartões |
+| Gerência **segmentada** (AT) | 19 cartões (2 folhas) | 5 cartões |
+| Supervisão **mista** | 11 cartões | 19 cartões (2 folhas) |
+| Supervisão **segmentada** | 20 cartões (2 folhas) | 5 cartões |
+
+A quebra em folhas é a de sempre (até 16 cartões, pela grade do `cadLinhasGrade`): só o **número** de cartões
+mudou. O PDF das 16 gerências passou de **123** para **144** páginas.
+
+**Um cartão por par (fonte, chave).** Item que aparece em mais de um programa é **um cartão só**, com todos os
+programas como selos: "REFRI SABORES" e "SABORES TT" são o mesmo cartão (o item `SABORES TT`), e "CERVEJA TOTAL" é
+o cartão **CERVEJAS** na folha de Cobertura e o macro **VOL CERVEJAS** na de Volume. A folha de **Volume** leva os
+tipos VOLUME e, no fim, o FATURAMENTO (o B2B em R$); a de **Cobertura**, o tipo COBERTURA. A **Venda Zero** não
+entra (R-ESC-08). A **ordem** é: os 5 macros na frente (R-VOL-04) e, depois, pelo primeiro programa do cartão na
+`ordemProgramas`, com empate pela ordem da planilha.
+
+**Números dos itens da chave.** Meta, Real, Dif, % e Meta dia saem da chave `CADERNO_ITENS` somando as rotas da
+linha e **ignorando a rota que não tem o item** (`null` não soma e não vira 0). A Tend. % é Σtendência ÷ Σmeta e o
+Ritmo da cobertura usa a mesma conta da caixa dos cards — nenhuma fórmula nova. O **faturamento (B2B)** sai em
+**R$ inteiro**, com Ritmo como a cobertura, e sem R. M.A, Pré-v. nem Meta dia (o B2B não está nas duas chaves do
+mês anterior e da pré-venda). No fechamento, Tend., Ritmo e Meta dia ficam em `—`.
+
+**Sem dado.** Payload sem a chave `CADERNO_ITENS` (o publicado antes de 30/11/2026, ou uma consulta que falhou),
+item fora da tabela de índice, ou todas as rotas com `null`: o cartão **aparece** com as células vazias e
+**"sem dado"** no lugar do %, sem erro e sem quebrar a folha. Nunca um valor simulado. É diferente de **"sem
+meta"**, que é o indicador do **painel** indisponível naquele escopo.
+
+**Del Valle Frut.** O cartão fixo de antes (só na G2, pelo extra do painel) **saiu**: quem o traz agora é a
+planilha, pela chave `DEL VALLE FRUT`, nas unidades **segmentadas**. O número é o mesmo — provado célula a célula,
+e na G2 as 18 rotas dão exatamente os valores do `VOL DEL VALLE FRUT` do painel.
+
+**Um cartão por item.** Cada item da planilha ganha um cartão próprio, **dois por linha** e até **16 por folha**.
+O cartão tem:
+
+- **à esquerda**, o nome do item e, abaixo, menor, o(s) **selo(s)** — agora o(s) **programa(s)** de onde ele vem
+  (`Foco`, `ICS GC`, `Performance`, `Todos a Bordo`, `Novos Neg.`, `Prêmia Band`, `Plus`, `Desafio Q4`,
+  `Campari Club`). Item em mais de um programa aparece **uma vez só**, com todos os selos;
 - **a tag cinza do segmento de cliente**, quando o item atende um segmento específico: **`FOCO`** no **KS TT**
   (Boteco, Padarias, Restaurante e Lanchonete) e **`FOCO 600`** na **Cervejas 600ml Retornável** (Bar/Boteco,
   Lanchonete, Restaurante, Adegas e Outros canais). Os demais itens valem para todos os segmentos e ficam sem tag —

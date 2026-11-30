@@ -46,15 +46,63 @@ function indices(P){
 const bloco = (nodo, r, k) => ((nodo[r] || {}).indicators || {})[k];
 const ehVirtual = (P, r) => (P.VIRTUAIS_ROTAS || []).includes(r) || (P.EVENTUAIS_ROTAS || []).includes(r);
 
-// itens de cada folha, na ordem em que o Caderno os desenha
-function itensFolha(P, tipo, rotasEscopo, nodo){
-  if(tipo === 'vol'){
-    const disp = k => rotasEscopo.some(r => { const b = bloco(nodo, r, k); return b && !b.unavailable; });
-    return [...(P.GROUPS.VOLUME || []), ...Object.keys(P.VOLUME_EXTRA || {}).filter(disp)];
-  }
-  const cob = [...(P.GROUPS.ICS_GC || []), ...(P.GROUPS.NOVOS_NEG || []), ...(P.GROUPS.INCENTIVO || [])];
-  return [...new Set(cob)].filter(k => !FORA_COB.includes(k));
+/* ---------- a planilha de segmentação, lida aqui por fora do front ----------
+   Desde 30/11/2026 quem decide os cartões de cada folha é a planilha (R-BO-08). A conferência continua
+   INDEPENDENTE: ela lê o MESMO arquivo de dados que o navegador lê (`frontend/js/caderno_planilha.js`, que é só uma
+   constante congelada) e reimplementa as regras aqui — não importa nada do caderno.js. */
+function lePlanilha(dir){
+  const vm = require('node:vm'), fsx = require('node:fs'), px = require('node:path');
+  const ctx = vm.createContext({});
+  vm.runInContext(fsx.readFileSync(px.join(dir, 'caderno_planilha.js'), 'utf-8')
+    + ';globalThis.__PL = CAD_PLANILHA;', ctx);
+  return ctx.__PL;
 }
+// rótulo de cada programa (o selo), recriado aqui como as TAGS
+const PROGRAMAS = {'FOCO': 'Foco', 'ICS GC': 'ICS GC', 'PERFORMANCE': 'Performance', 'TODOS A BORDO': 'Todos a Bordo',
+  'NOVOS NEGÓCIOS': 'Novos Neg.', 'PREMIA BAND': 'Prêmia Band', 'PLUS': 'Plus', 'DESAFIO Q4': 'Desafio Q4',
+  'CAMPARI CLUB': 'Campari Club'};
+// campo e tabela de índice de cada fonte de item da chave CADERNO_ITENS
+const FONTES = {itv: {campo: 'v', tab: 'IND_VOL'}, itc: {campo: 'c', tab: 'IND_COB'},
+                itf: {campo: 'f', tab: 'IND_FAT'}};
+// segmento da folha: o da unidade dona dela; supervisão com null na planilha herda o da gerência (premissa de 30/11)
+const segmentoDe = (PL, gc, sv) => ((sv ? PL.escopos[sv] : null) || PL.escopos[gc] || null);
+
+/* itens de cada folha, na ordem em que o Caderno os desenha: um cartão por par fonte+chave, com os programas do
+   escopo como selos, os 5 macros de volume na frente (R-VOL-04) e o resto pelo 1º programa e pela ordem da planilha.
+   Sem a planilha, a lista fixa de antes de 30/11/2026 (é o que o caderno.js também faz). */
+function itensFolha(P, tipo, rotasEscopo, nodo, PL, gc, sv){
+  if(!PL){
+    if(tipo === 'vol'){
+      const disp = k => rotasEscopo.some(r => { const b = bloco(nodo, r, k); return b && !b.unavailable; });
+      return [...(P.GROUPS.VOLUME || []), ...Object.keys(P.VOLUME_EXTRA || {}).filter(disp)]
+        .map(k => ({fonte: 'ind', chave: k, tipo: 'VOLUME', progs: []}));
+    }
+    const cob = [...(P.GROUPS.ICS_GC || []), ...(P.GROUPS.NOVOS_NEG || []), ...(P.GROUPS.INCENTIVO || [])];
+    return [...new Set(cob)].filter(k => !FORA_COB.includes(k))
+      .map(k => ({fonte: 'ind', chave: k, tipo: 'COBERTURA', progs: []}));
+  }
+  const cargo = sv ? 'SUPERVISOR' : 'GERENTE COMERCIAL', seg = segmentoDe(PL, gc, sv);
+  const pos = p => { const i = PL.ordemProgramas.indexOf(p); return i < 0 ? PL.ordemProgramas.length : i; };
+  const mapa = new Map();
+  PL.itens.forEach((l, i) => {
+    if(l.cargo !== cargo && l.cargo !== 'TODOS') return;
+    if(l.segmento !== seg && l.segmento !== 'TODOS') return;
+    const id = l.fonte + '|' + l.chave;
+    if(!mapa.has(id)) mapa.set(id, {fonte: l.fonte, chave: l.chave, tipo: l.tipo, i, progs: []});
+    const c = mapa.get(id);
+    if(!c.progs.includes(l.programa)) c.progs.push(l.programa);
+  });
+  const todos = [...mapa.values()];
+  for(const c of todos) c.progs.sort((a, b) => pos(a) - pos(b));
+  const macros = P.GROUPS.VOLUME || [];
+  const mac = c => c.fonte === 'ind' ? macros.indexOf(c.chave) : -1;
+  const peso = c => mac(c) >= 0 ? mac(c) : macros.length + pos(c.progs[0]);
+  const ord = (a, b) => peso(a) - peso(b) || a.i - b.i;
+  const dos = t => todos.filter(c => c.tipo === t).sort(ord);
+  return tipo === 'vol' ? [...dos('VOLUME'), ...dos('FATURAMENTO')] : dos('COBERTURA');
+}
+// selo esperado de um cartão: os programas do escopo, na ordem, com o rótulo curto
+const seloDe = cart => cart.progs.map(p => PROGRAMAS[p] || p).join(' · ');
 
 /* unidades e rotas do escopo, pela regra do item 8 e pelos rótulos da R-BO-07: no nível Gerência, todas as
    supervisões do payload (inclusive a oculta SV.G3.3), menos a das rotas ocultas das EV*, com o código e o primeiro
@@ -116,6 +164,39 @@ function soma(P, nodo, k, rotas){
     // meta do dia: volume = soma das rotas; cobertura = a conta da caixa dos cards (gap, ou teto(Meta / dias úteis))
     mdia: fech ? null : vol ? mdia : (gap > 0 ? gap : (meta ? Math.ceil(meta / T) : 0))};
 }
+/* soma de um ITEM da planilha (chave CADERNO_ITENS) num conjunto de rotas, recontada aqui: índice pelo NOME na
+   tabela da própria chave, `null` na rota não soma e não vira 0, e nenhuma rota com valor = null ("sem dado").
+   A forma devolvida é a do `soma` acima, para a conferência das células ser a mesma. */
+function somaItem(P, cart, rotas){
+  const f = FONTES[cart.fonte], C = P.CADERNO_ITENS;
+  if(!f || !C || !C.ROTAS || !Array.isArray(C[f.tab])) return null;
+  const i = C[f.tab].indexOf(cart.chave);
+  if(i < 0) return null;
+  const fech = !!P.FECHAMENTO, T = P.TOTAL_DIAS_UTEIS, vol = cart.tipo === 'VOLUME';
+  let meta = 0, real = 0, tend = 0, mdia = null, n = 0;
+  for(const r of rotas){
+    const x = (C.ROTAS[r] || {})[f.campo];
+    const par = Array.isArray(x) ? x[i] : undefined;
+    if(par == null) continue;
+    n++; meta += par[0] || 0; real += par[1] || 0;
+    if(vol){
+      if(par[4] != null) tend += par[4];
+      if(par[3] != null) mdia = (mdia || 0) + par[3];
+    }
+  }
+  if(!n) return null;
+  const gap = Math.max(0, Math.ceil(meta * P.DIA_HOJE / T) - real);
+  return {meta, real, n,
+    tend: fech || !vol ? null : tend,
+    pctTend: (!fech && vol && meta) ? Math.round(tend / meta * 100) : null,
+    // volume: soma das rotas; cobertura e faturamento: a conta da caixa dos cards; faturamento não tem meta do dia
+    mdia: fech || cart.tipo === 'FATURAMENTO' ? null
+      : vol ? mdia : (gap > 0 ? gap : (meta ? Math.ceil(meta / T) : 0))};
+}
+// a soma de um cartão, venha ele do painel ('ind') ou da chave CADERNO_ITENS
+const somaCart = (P, nodo, cart, rotas) =>
+  cart.fonte === 'ind' ? soma(P, nodo, cart.chave, rotas) : somaItem(P, cart, rotas);
+
 /* Pré-v. / R. M.A: índice pelo NOME do indicador na tabela de índice da própria chave. null na rota não soma;
    nenhuma rota com valor = null (célula vazia). */
 function somaChave(P, chave, campo, k, rotas){
@@ -168,6 +249,8 @@ const LE_CAD = () => [...document.querySelectorAll('#cadFolhas .cadFolha')].map(
       tot: tr.classList.contains('tot'),
       neutraliza: tr.classList.contains('neu'),
       semMeta: !!tr.querySelector('td.cadSemMeta'),
+      // "sem dado" (item da planilha sem nenhuma rota com valor) x "sem meta" (indicador do painel indisponível)
+      semDado: (tr.querySelector('td.cadSemMeta') || {}).textContent === 'sem dado',
       atras: !!tr.querySelector('td.pct.atras'),
       cels: [...tr.querySelectorAll('td')].map(td => ({txt: td.textContent, cls: td.className})),
     })),
@@ -245,7 +328,9 @@ async function confereComposicaoPdf(page, P, gc, onde){
 
 /* ---------- conferência de um escopo ---------- */
 /* Devolve uma linha de resumo (só contagens e códigos) e falha em qualquer divergência. */
-async function confereCaderno(page, P, escopo, onde){
+async function confereCaderno(page, P, escopo, onde, dirJs){
+  // a planilha de segmentacao (R-BO-08) e lida do MESMO arquivo que o navegador le; sem `dirJs`, a lista fixa
+  const PL = dirJs ? lePlanilha(dirJs) : null;
   const folhas = await page.evaluate(LE_CAD);
   const geo = await page.evaluate(LE_GEO);
   assert.ok(folhas.length >= 2, `${onde}: pelo menos a folha de Volume e a de Cobertura (${folhas.length})`);
@@ -268,8 +353,8 @@ async function confereCaderno(page, P, escopo, onde){
 
   for(const tipo of tipos){
     const minhas = folhas.filter(f => f.tipo === tipo);
-    const vol = tipo === 'vol', casas = vol ? 1 : 0, campo = vol ? 'v' : 'c';
-    const ks = itensFolha(P, tipo, rotasEscopo, nodo);
+    const vol = tipo === 'vol';
+    const ks = itensFolha(P, tipo, rotasEscopo, nodo, PL, escopo.gc, escopo.nivel === 'sv' ? escopo.sv : '');
     // (quebra) a 1ª folha é preenchida até o limite e só o que passa vai para a seguinte
     const porFolha = minhas[0].linhasGrade * 2;
     assert.deepEqual(minhas.map(f => f.parte), minhas.map((f, i) => i + 1), `${onde}/${tipo}: as partes em ordem`);
@@ -283,7 +368,10 @@ async function confereCaderno(page, P, escopo, onde){
       assert.ok(f.pagina.startsWith(escopo.nivel === 'gc' ? 'GC ' : 'SV '), `${onde}/${tipo}: sigla "${f.pagina}"`);
     });
     const cartoes = minhas.flatMap(f => f.cartoes);
-    assert.deepEqual(cartoes.map(c => c.k), ks, `${onde}/${tipo}: um cartão por indicador, na ordem`);
+    assert.deepEqual(cartoes.map(c => c.k), ks.map(x => x.chave),
+      `${onde}/${tipo}: um cartão por par fonte+chave, na ordem dos programas`);
+    if(PL) assert.deepEqual(cartoes.map(c => c.selo), ks.map(seloDe),
+      `${onde}/${tipo}: o selo de cada cartão = os programas da planilha naquele escopo`);
     res.cartoes += cartoes.length;
     // (i) tags de segmento: só os dois itens da tabela
     for(const c of cartoes) assert.equal(c.tag, TAGS[c.k] || '', `${onde}/${tipo}/${c.k}: tag de segmento`);
@@ -294,7 +382,11 @@ async function confereCaderno(page, P, escopo, onde){
     res.notas += notas.length;
 
     cartoes.forEach((c, i) => {
-      const k = ks[i];
+      const cart = ks[i], k = cart.chave;
+      // o faturamento (B2B em R$) sai na folha de Volume, inteiro, e nao esta na PRE_VENDA/MES_ANT_CHEIO
+      const fat = cart.tipo === 'FATURAMENTO', ehVol = cart.tipo === 'VOLUME';
+      const casas = ehVol ? 1 : 0, campo = fat ? null : (ehVol ? 'v' : 'c');
+      const valor = n => fat ? 'R$ ' + br(arred(n, 0), 0) : num(n, casas);
       // (a)/(f)/(g): o TOTAL é a PRIMEIRA linha e as unidades vêm depois, na ordem, com os rótulos da R-BO-07
       assert.deepEqual(c.linhas.map(l => l.cod), ['TOTAL', ...unidades.map(u => u.rotulo)],
         `${onde}/${tipo}/${k}: TOTAL primeiro e as unidades na ordem`);
@@ -303,13 +395,16 @@ async function confereCaderno(page, P, escopo, onde){
         `${onde}/${tipo}/${k}: a linha Neutraliza`);
 
       const confere = (l, rotas, quem) => {
-        const s = soma(P, nodo, k, rotas);
-        const ma = somaChave(P, 'MES_ANT_CHEIO', campo, k, rotas), pv = somaChave(P, 'PRE_VENDA', campo, k, rotas);
+        const s = somaCart(P, nodo, cart, rotas);
+        const ma = campo && somaChave(P, 'MES_ANT_CHEIO', campo, k, rotas);
+        const pv = campo && somaChave(P, 'PRE_VENDA', campo, k, rotas);
         const c2 = l.cels;
         // (d) Pré-v. e R. M.A: soma pelo índice do nome, mesmo na linha sem o indicador
         if(l.semMeta){
           // sem o indicador: R. M.A | "sem meta" (cinco colunas) | Pré-v. | Dia vazia
-          assert.equal(s, null, `${onde}/${tipo}/${k}/${quem}: "sem meta" só sem o indicador`);
+          assert.equal(s, null, `${onde}/${tipo}/${k}/${quem}: "sem meta"/"sem dado" só sem o dado`);
+          // item da planilha sem nenhuma rota com valor = "sem dado" (nunca "sem meta", que é do painel)
+          assert.equal(!!l.semDado, cart.fonte !== 'ind', `${onde}/${tipo}/${k}/${quem}: "sem dado" é dos itens`);
           assert.equal(c2.length, 4, `${onde}/${tipo}/${k}/${quem}: 4 células na linha sem meta`);
           assert.equal(c2[0].txt, ma == null ? '' : num(ma, casas), `${onde}/${tipo}/${k}/${quem}: R. M.A`);
           assert.equal(c2[2].txt, pv == null ? '' : num(pv, casas), `${onde}/${tipo}/${k}/${quem}: Pré-v.`);
@@ -358,12 +453,14 @@ async function confereCaderno(page, P, escopo, onde){
       // (h) a caixa de situação e o % em destaque do título = os do TOTAL
       const esperaSit = !tot || tot.atras == null ? '' : tot.atras ? 'atras' : 'ritmo';
       assert.equal(c.situacao, esperaSit, `${onde}/${tipo}/${k}: caixa de situação do cartão`);
-      assert.equal(c.pct, tot && tot.s ? pctTxt(tot.s.real, tot.s.meta, 1) : '—',
-        `${onde}/${tipo}/${k}: % do cartão`);
+      /* o % do título: indicador do painel indisponível = "—"; item da planilha sem nenhuma rota com valor =
+         "sem dado" (R-BO-08: nunca um número simulado) */
+      assert.equal(c.pct, tot && tot.s ? pctTxt(tot.s.real, tot.s.meta, 1)
+        : (cart.fonte === 'ind' ? '—' : 'sem dado'), `${onde}/${tipo}/${k}: % do cartão`);
 
       // (b) Σ das linhas + as rotas de fora = TOTAL
-      const soLinhas = unidades.map(u => soma(P, nodo, k, u.rotas)).filter(Boolean);
-      const sFora = fora.length ? soma(P, nodo, k, fora) : null;
+      const soLinhas = unidades.map(u => somaCart(P, nodo, cart, u.rotas)).filter(Boolean);
+      const sFora = fora.length ? somaCart(P, nodo, cart, fora) : null;
       if(tot && tot.s){
         const tol = vol ? 0.05 : 0;
         const sr = soLinhas.reduce((a, x) => a + x.real, 0) + (sFora ? sFora.real : 0);
@@ -373,11 +470,11 @@ async function confereCaderno(page, P, escopo, onde){
       }
       // a nota do resíduo, com o valor certo (o mesmo texto da notaVirtuais do painel)
       const rotCurto = c.rotulo;
-      const sv = foraVirt.length ? soma(P, nodo, k, foraVirt) : null;
-      const se = foraEv.length ? soma(P, nodo, k, foraEv) : null;
-      if(sv) assert.ok(notas.includes(`${rotCurto} · Inclui rotas virtuais: Meta ${num(sv.meta, casas)} · Real ${num(sv.real, casas)}`),
+      const sv = foraVirt.length ? somaCart(P, nodo, cart, foraVirt) : null;
+      const se = foraEv.length ? somaCart(P, nodo, cart, foraEv) : null;
+      if(sv) assert.ok(notas.includes(`${rotCurto} · Inclui rotas virtuais: Meta ${valor(sv.meta)} · Real ${valor(sv.real)}`),
         `${onde}/${tipo}/${k}: nota das rotas virtuais`);
-      if(se) assert.ok(notas.includes(`${rotCurto} · Inclui clientes de rotas eventuais (EV*): Real ${num(se.real, casas)}`),
+      if(se) assert.ok(notas.includes(`${rotCurto} · Inclui clientes de rotas eventuais (EV*): Real ${valor(se.real)}`),
         `${onde}/${tipo}/${k}: nota das rotas eventuais`);
     });
   }
@@ -403,5 +500,6 @@ async function confereCaderno(page, P, escopo, onde){
 }
 
 module.exports = {confereCaderno, confereComposicaoPdf, LE_CAD, LE_GEO, escopoDe, soma, somaChave, itensFolha,
+  lePlanilha, somaItem, somaCart, seloDe, segmentoDe, PROGRAMAS,
   indices, num, br, arred, pctTxt, ordemNatural, ehVirtual, primeiroNome, TAGS,
   svsComFolha, svsSoNeutraliza, soNeutraliza, soEventual};
