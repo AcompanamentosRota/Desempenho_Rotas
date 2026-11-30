@@ -1,7 +1,16 @@
 /* Gerado da planilha de segmentação da Karen (R-BO-08). NÃO editar à mão: regenerar da planilha.
    escopos: segmento da unidade dona da folha (null = sem página / só Neutraliza).
    itens: uma linha por item x programa x cargo x segmento; fonte 'ind' = indicador do painel (NUCLEO.agrega),
-   'itv'/'itc'/'itf' = CADERNO_ITENS (IND_VOL / IND_COB / IND_FAT) do payload. */
+   'itv'/'itc'/'itf' = CADERNO_ITENS (IND_VOL / IND_COB / IND_FAT) do payload.
+
+   ATENÇÃO — DUAS LINHAS ACRESCENTADAS À MÃO em 30/11/2026, por decisão da Karen ("o item eisenbahn 600ml deve
+   aparecer"): `EISENBAHN 600ML` -> chave `INC EISENBAHN 600ML`, COBERTURA, TODOS A BORDO, segmento MISTA, nos
+   cargos GERENTE COMERCIAL e SUPERVISOR (espelhando como o `HEINEKEN 600ML` já estava). O arquivo gerado não as
+   tinha: no bloco Todos a Bordo havia só uma linha `EISENBAHN` apontando para a chave `EISENBAHN`, que é a
+   cobertura do ICS GC — então o Eisenbahn 600ml do Todos a Bordo não aparecia em folha nenhuma.
+   **A MESMA LINHA PRECISA ENTRAR NA PLANILHA DE ORIGEM**, senão a próxima regeneração deste arquivo derruba o
+   cartão de novo. (Dúvida em aberto para a Karen: a linha `EISENBAHN` do bloco Todos a Bordo deveria apontar para
+   a chave do 600ml em vez da do ICS GC? Hoje ela faz o cartão EISENBAHN do ICS carregar os dois selos.) */
 const CAD_PLANILHA = Object.freeze({
  "versao": "Segmentacao_e_Itens_atualizada_26-11.xlsx (aba Itens e Escopos), gerado em 30/11/2026",
  "ordemProgramas": [
@@ -505,6 +514,15 @@ const CAD_PLANILHA = Object.freeze({
    "segmento": "MISTA"
   },
   {
+   "item": "EISENBAHN 600ML",
+   "tipo": "COBERTURA",
+   "fonte": "ind",
+   "chave": "INC EISENBAHN 600ML",
+   "programa": "TODOS A BORDO",
+   "cargo": "GERENTE COMERCIAL",
+   "segmento": "MISTA"
+  },
+  {
    "item": "EISENBAHN",
    "tipo": "COBERTURA",
    "fonte": "ind",
@@ -545,6 +563,15 @@ const CAD_PLANILHA = Object.freeze({
    "tipo": "COBERTURA",
    "fonte": "ind",
    "chave": "INC HEINEKEN 600ML",
+   "programa": "TODOS A BORDO",
+   "cargo": "SUPERVISOR",
+   "segmento": "MISTA"
+  },
+  {
+   "item": "EISENBAHN 600ML",
+   "tipo": "COBERTURA",
+   "fonte": "ind",
+   "chave": "INC EISENBAHN 600ML",
    "programa": "TODOS A BORDO",
    "cargo": "SUPERVISOR",
    "segmento": "MISTA"

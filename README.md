@@ -420,13 +420,14 @@ Por isso a folha de uma unidade **segmentada** é bem diferente da de uma **mist
 
 | folha | Volume | Cobertura |
 |---|---|---|
-| Gerência **mista** (15 das 16) | 8 cartões | 16 cartões |
+| Gerência **mista** (15 das 16) | 8 cartões | 17 cartões (2 folhas) |
 | Gerência **segmentada** (AT) | 19 cartões (2 folhas) | 5 cartões |
-| Supervisão **mista** | 11 cartões | 19 cartões (2 folhas) |
+| Supervisão **mista** | 11 cartões | 20 cartões (2 folhas) |
 | Supervisão **segmentada** | 20 cartões (2 folhas) | 5 cartões |
 
 A quebra em folhas é a de sempre (até 16 cartões, pela grade do `cadLinhasGrade`): só o **número** de cartões
-mudou. O PDF das 16 gerências passou de **123** para **144** páginas.
+mudou. O PDF das 16 gerências passou de **123** para **159** páginas — a cobertura da gerência mista tinha
+exatamente 16 cartões (uma folha cheia) e, com o 17º, quebra em duas, deixando a segunda com um cartão só.
 
 **Um cartão por par (fonte, chave).** Item que aparece em mais de um programa é **um cartão só**, com todos os
 programas como selos: "REFRI SABORES" e "SABORES TT" são o mesmo cartão (o item `SABORES TT`), e "CERVEJA TOTAL" é
@@ -449,6 +450,13 @@ meta"**, que é o indicador do **painel** indisponível naquele escopo.
 **Del Valle Frut.** O cartão fixo de antes (só na G2, pelo extra do painel) **saiu**: quem o traz agora é a
 planilha, pela chave `DEL VALLE FRUT`, nas unidades **segmentadas**. O número é o mesmo — provado célula a célula,
 e na G2 as 18 rotas dão exatamente os valores do `VOL DEL VALLE FRUT` do painel.
+
+**Eisenbahn 600ml.** O arquivo gerado em 30/11/2026 não trazia o item: no bloco Todos a Bordo havia só uma linha
+`EISENBAHN` apontando para a cobertura do **ICS GC**, e o Eisenbahn 600ml do Todos a Bordo não aparecia em folha
+nenhuma. Por decisão da Karen ("o item eisenbahn 600ml deve aparecer"), **duas linhas foram acrescentadas à mão** ao
+`caderno_planilha.js` (uma para cada cargo, segmento MISTA, espelhando o `HEINEKEN 600ML`), com o aviso no
+cabeçalho do arquivo. **A mesma linha tem de entrar na planilha de origem**, senão a próxima regeneração derruba o
+cartão de novo.
 
 **Um cartão por item.** Cada item da planilha ganha um cartão próprio, **dois por linha** e até **16 por folha**.
 O cartão tem:

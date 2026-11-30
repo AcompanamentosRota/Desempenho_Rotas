@@ -2487,6 +2487,21 @@ describe('Caderno de Vendas com dado real (Frente 2)', {skip: pular}, () => {
     {cwd: path.resolve(FRONT, '..'), stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024}).toString(); }
     catch(e) { return null; } };
 
+  /* PDF de verdade: html2canvas e jsPDF (as versões do CONFIG.CDN) vindos dos pacotes npm, servidos no lugar do
+     cdnjs — o mesmo jeito do front.test.js. Sem os pacotes, a parte do PDF é pulada (as capturas continuam). */
+  const LIBS_PDF = (() => {
+    const busca = [path.resolve(FRONT, '..'), ...(process.env.NODE_PATH || '').split(path.delimiter).filter(Boolean)];
+    try {
+      return {html2canvas: require.resolve('html2canvas/dist/html2canvas.min.js', {paths: busca}),
+              jspdf: require.resolve('jspdf/dist/jspdf.umd.min.js', {paths: busca})};
+    } catch(e) { return null; }
+  })();
+  const serveLibs = async page => page.route(/cdnjs\.cloudflare\.com/, r => {
+    const arq = /html2canvas/.test(r.request().url()) ? LIBS_PDF.html2canvas : LIBS_PDF.jspdf;
+    r.fulfill({status: 200, contentType: 'text/javascript', body: fs.readFileSync(arq),
+               headers: {'access-control-allow-origin': '*'}});
+  });
+
   const vaiCaderno = async page => {
     await page.click('#boAba-caderno');
     await page.waitForFunction(() => !document.getElementById('cad').hidden &&
@@ -2700,10 +2715,11 @@ describe('Caderno de Vendas com dado real (Frente 2)', {skip: pular}, () => {
       assert.deepEqual(erros, [], `erros no console em ${larg}px`);
       await ctx.close();
     }
-    // os PDFs da G2 e da AT, do mesmo jeito que o botão gera
+    // os PDFs da G2 e da AT, do mesmo jeito que o botão gera (só com os pacotes npm das versões do CONFIG.CDN)
     const pdfs = [];
-    for(const gc of ['G2', 'AT'].filter(g => GCS.includes(g))){
+    for(const gc of (LIBS_PDF ? ['G2', 'AT'] : []).filter(g => GCS.includes(g))){
       const {page, ctx, erros} = await abre(1440);
+      await serveLibs(page);
       await entra(page, {perfil: 'bo', gc: GCS[0]});
       await vaiCaderno(page);
       await escolhe(page, 'cadGc', gc);
@@ -2719,7 +2735,7 @@ describe('Caderno de Vendas com dado real (Frente 2)', {skip: pular}, () => {
       await ctx.close();
     }
     console.log(`# Caderno pela planilha — capturas em ${destino}: ${feitas.length} imagens ` +
-      `(${feitas.join(', ')}); PDFs: ${pdfs.join('; ')}.`);
+      `(${feitas.join(', ')}); PDFs: ${LIBS_PDF ? pdfs.join('; ') : 'pulados (html2canvas/jspdf não instalados)'}.`);
   });
 
   test('(i) antes x depois: painel, Resumo, Painel de Ritmo e a aba "Tabela" do Back Office iguais à main', async () => {
@@ -2801,8 +2817,12 @@ describe('Caderno de Vendas com dado real (Frente 2)', {skip: pular}, () => {
     const troca = Object.fromEntries(Object.entries(velhos).map(([k, v]) => [k, () => v]));
     const novo = await abre(1440), velho = await abre(1440, undefined, troca);
     for(const {page} of [novo, velho]){ await entra(page, {perfil: 'bo', gc: GCS[0]}); await vaiCaderno(page); }
-    const leDef = pg => pg.evaluate(() => [...document.querySelectorAll('.cadFolha .cadDef span:first-child')]
-      .map(x => x.textContent));
+    /* As DEFINIÇÕES do rodapé (a frase fixa), sem as notas do resíduo que vêm concatenadas depois dela: as notas
+       são comparadas cartão por cartão acima, e a ORDEM delas segue a ordem dos cartões, que a planilha mudou de
+       propósito. Também dedupe: a frase se repete em cada folha, e o nº de folhas mudou. */
+    const leDef = async pg => [...new Set((await pg.evaluate(() =>
+      [...document.querySelectorAll('.cadFolha .cadDef span:first-child')].map(x => x.textContent)))
+      .map(t => t.split('todos os selos.')[0] + 'todos os selos.'))];
     let celulas = 0, escopos = 0, folhasSaem = [];
     const linhas = [], saiuCartao = new Set();
     /* chaves que a planilha traz como ITEM (fonte itv/itc/itf) e chaves que ela traz do PAINEL: um mesmo
@@ -2873,6 +2893,8 @@ describe('Caderno de Vendas com dado real (Frente 2)', {skip: pular}, () => {
           }
         }
         // o rodapé: só saiu a definição da coluna da meta do dia
+        /* o rodapé repete as MESMAS definições em cada folha, e o nº de folhas mudou (a Cobertura da mista tem
+           17 cartões = 2 folhas): a comparação é do CONJUNTO de definições, não da lista posicional */
         const [da, db] = [await leDef(velho.page), await leDef(novo.page)];
         assert.deepEqual(db, da.map(t => t.replace('Dia = meta do dia · ', '')), `${onde}: as definições do rodapé`);
         for(const t of db) assert.ok(!/Dia = meta do dia/.test(t), `${onde}: o rodapé ainda define a Dia`);

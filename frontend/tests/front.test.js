@@ -12131,7 +12131,10 @@ describe('Parte AR — Caderno de Vendas: montaCaderno (função pura, sem naveg
   test('(1) não lê ONLINE, os campos de hoje nem o Date (getters que lançam) e não usa o DOM', () => {
     const p = payloadCad('normal');
     const m = monta(p, {nivel: 'gc', gc: 'G2'});
-    assert.equal(m.folhas.length, 2, 'uma folha de Volume e uma de Cobertura');
+    /* pelo menos uma folha de cada tipo: desde que a planilha decide os cartões, a Cobertura de uma gerência
+       mista tem 17 cartões e quebra em 2 folhas (R-BO-07: até 16 por folha) */
+    assert.deepEqual([...new Set(m.folhas.map(f => f.tipo))], ['vol', 'cob'], 'Volume e depois Cobertura');
+    assert.ok(m.folhas.length >= 2, `pelo menos uma folha de cada tipo (${m.folhas.length})`);
     assert.ok(m.folhas[0].cartoes.length > 0);
     // controle: o vigia e o contexto de fato lançam
     assert.throws(() => vigiaCad(p).SEM_COMPRA_HOJE, /leu SEM_COMPRA_HOJE/);
@@ -12208,7 +12211,22 @@ describe('Parte AR — Caderno de Vendas: montaCaderno (função pura, sem naveg
     const cob = cartoesDe(g2, 'cob');
     assert.deepEqual(cob.map(c => c.rotulo),
       ['CCTM 2L PET', 'KS TT', 'REF. SAB ZERO', 'CERV 600', 'CERV', 'EISENBAHN', 'KAPO', 'POWERADE', 'ARTD KO',
-       'HEINEKEN', 'HEINEKEN 600', 'PERFETTI TT', 'DREHER', 'CAMPARI', 'APEROL', 'SKYY']);
+       'HEINEKEN', 'HEINEKEN 600', 'EISENBAHN 600', 'PERFETTI TT', 'DREHER', 'CAMPARI', 'APEROL', 'SKYY']);
+    /* o EISENBAHN 600 (chave INC EISENBAHN 600ML, o Eisenbahn 600ml do Todos a Bordo) tem cartão PRÓPRIO, com os
+       números dele — não é o EISENBAHN do ICS GC, que é outro cartão e outro número (decisão da Karen,
+       30/11/2026: "o item eisenbahn 600ml deve aparecer") */
+    const e600 = cob.find(c => c.k === 'INC EISENBAHN 600ML'), eIcs = cob.find(c => c.k === 'EISENBAHN');
+    assert.ok(e600 && eIcs, 'os dois cartões de Eisenbahn de cobertura');
+    assert.equal(e600.selo, 'Todos a Bordo');
+    assert.equal(eIcs.selo, 'ICS GC · Todos a Bordo');
+    assert.notEqual(e600.k, eIcs.k, 'são dois cartões, de dois indicadores');
+    // o número do cartão novo sai do indicador INC EISENBAHN 600ML do payload, não do EISENBAHN do ICS
+    const rotasG2 = Object.keys(p.DATA.G2).flatMap(sv => Object.keys(p.DATA.G2[sv]));
+    const metaInc = rotasG2.reduce((a, r) => {
+      const b = ((p.DATA.G2[Object.keys(p.DATA.G2).find(sv => p.DATA.G2[sv][r])][r].indicators) || {})['INC EISENBAHN 600ML'];
+      return a + (b && !b.unavailable ? (b.meta || 0) : 0);
+    }, 0);
+    assert.equal(e600.linhas[0].cels[1].txt, String(Math.round(metaInc)), 'a Meta do cartão = a do indicador INC');
     // um cartão por par fonte+chave: nada repetido na folha
     for(const tipo of ['vol', 'cob']){
       const cs = cartoesDe(g2, tipo);
@@ -12482,7 +12500,9 @@ describe('Parte AR — Caderno de Vendas: montaCaderno (função pura, sem naveg
     const g = monta(p, {nivel: 'gc', gc: 'G2'}, ctx);
     assert.equal(g.grade.linhas, 8, 'a gerência do sintético cabe com 8 linhas de cartões');
     assert.equal(g.grade.porFolha, 16, 'até 16 cartões por folha');
-    assert.equal(g.folhas.filter(f => f.tipo === 'cob').length, 1, '16 itens de cobertura numa folha só');
+    // 17 itens de cobertura na gerência mista (o EISENBAHN 600 entrou em 30/11): 16 na 1ª folha e 1 na 2ª
+    assert.deepEqual(g.folhas.filter(f => f.tipo === 'cob').map(f => f.cartoes.length), [16, 1],
+      '17 itens de cobertura em duas folhas');
     // a altura planejada do cartão nunca passa a altura que ele ganha na folha
     const cabe = m => { const L = m.grade.linhas;
       return ctx.cadAlturaCartao(m.grade.linhasTabela) <= (ctx.CAD_PAG.altGrade - (L - 1) * ctx.CAD_PAG.gap) / L; };
@@ -12510,9 +12530,9 @@ describe('Parte AR — Caderno de Vendas: montaCaderno (função pura, sem naveg
     const m = monta(payloadCad('normal'), {nivel: 'sv', gc: 'G2', sv: 'SV.G2.1'});
     const cob = m.folhas.filter(f => f.tipo === 'cob');
     const n = cartoesDe(m, 'cob').length;
-    assert.equal(n, 19, 'a Cobertura da supervisão mista tem 19 cartões');
+    assert.equal(n, 20, 'a Cobertura da supervisão mista tem 20 cartões');
     assert.equal(m.grade.porFolha, 16);
-    assert.deepEqual(cob.map(f => f.cartoes.length), [16, 3], 'folha 1 com 16 cartões e folha 2 com 3');
+    assert.deepEqual(cob.map(f => f.cartoes.length), [16, 4], 'folha 1 com 16 cartões e folha 2 com 4');
     assert.deepEqual(cob.map(f => f.grade.linhas), [8, 8], 'o cartão tem a mesma altura nas duas folhas');
     assert.deepEqual(cob.map(f => f.altura), [1123, 1123], 'as duas folhas são A4');
     assert.deepEqual(cob.map(f => [f.parte, f.partes]), [[1, 2], [2, 2]]);
@@ -12554,10 +12574,12 @@ describe('Parte AR — Caderno de Vendas: montaCaderno (função pura, sem naveg
     for(const sv of comFolha)
       for(const [t, i] of partes({nivel: 'sv', gc: 'G2', sv})) esperado.push(['sv', sv, t, i]);
     assert.deepEqual(lista(), esperado, 'Gerência (Volume, Cobertura) e, depois, cada supervisão com folha');
-    assert.equal(esperado.filter(x => x[0] === 'gc').length, 2, 'a gerência: uma folha de Volume e uma de Cobertura');
+    assert.ok(esperado.filter(x => x[0] === 'gc').length >= 2, 'a gerência: Volume e Cobertura');
     // a folha do PDF é a MESMA que a tela desenha para aquele escopo (um montaCaderno por escopo)
     const naTela = puro(ctx.montaCaderno(vigiaCad(p), {nivel: 'sv', gc: 'G2', sv: 'SV.G2.1'}).folhas);
-    const noPdf = puro(ctx.cadernoCompleto(vigiaCad(p), 'G2').slice(2, 2 + naTela.length).map(f => f.folha));
+    const todasG2 = puro(ctx.cadernoCompleto(vigiaCad(p), 'G2'));
+    const nGc = todasG2.filter(f => f.nivel === 'gc').length;     // a gerência pode ter mais de 2 folhas
+    const noPdf = todasG2.slice(nGc, nGc + naTela.length).map(f => f.folha);
     assert.deepEqual(noPdf, naTela, 'a folha do PDF é a mesma da tela');
     // no fechamento o caderno continua saindo (o botão não é desabilitado, ao contrário do Painel de Ritmo)
     const f = payloadCad('fech');
@@ -12671,8 +12693,10 @@ describe('Parte AR — Caderno de Vendas: montaCaderno (função pura, sem naveg
     const pn = payloadCad('cadneu');
     assert.deepEqual(Object.keys(pn.DATA.G1), ['SV.G1.5'], 'a variante deixou só a SV.G1.5 na G1');
     const so = puro(ctx.cadernoCompleto(vigiaCad(pn), 'G1'));
-    assert.deepEqual(so.map(f => [f.nivel, f.sv, f.tipo]), [['gc', '', 'vol'], ['gc', '', 'cob']],
-      'o PDF sai só com as duas folhas da gerência');
+    // só as folhas da GERÊNCIA, nenhuma de supervisão (a Cobertura da mista tem 17 cartões = 2 folhas)
+    assert.ok(so.every(f => f.nivel === 'gc' && f.sv === ''),
+      `o PDF sai só com as folhas da gerência: ${JSON.stringify(so.map(f => [f.nivel, f.sv, f.tipo]))}`);
+    assert.deepEqual([...new Set(so.map(f => f.tipo))], ['vol', 'cob'], 'Volume e Cobertura');
     assert.deepEqual(CAD_INV.svsComFolha(pn, 'G1'), [], 'nenhuma supervisão com folha');
     const mn = puro(ctx.montaCaderno(vigiaCad(pn), {nivel: 'gc', gc: 'G1'}));
     assert.deepEqual(mn.unidades, ['SV.G1.5'], 'a folha da gerência continua com a linha dela');
@@ -12907,7 +12931,7 @@ describe('Parte AR — Caderno de Vendas no navegador', {skip: pular}, () => {
   test('(20) payload sem as duas chaves novas: desenha sem erro no console e com as colunas vazias', async () => {
     const {page, ctx, erros} = await abreCaderno('semcad');
     const f = await page.evaluate(CAD_INV.LE_CAD);
-    assert.equal(f.length, 2);
+    assert.ok(f.length >= 2, `pelo menos a folha de Volume e a de Cobertura (${f.length})`);
     for(const folha of f){
       assert.deepEqual([folha.colunas[1], folha.colunas[7]], ['R. M.A', 'Pré-v.'], 'as colunas não somem');
       for(const c of folha.cartoes) for(const l of c.linhas){
@@ -13269,7 +13293,8 @@ describe('Parte AR — Caderno de Vendas no navegador', {skip: pular}, () => {
       'o seletor Supervisão fica vazio');
     assert.equal(await r.page.inputValue('#cadSv'), '', 'nenhuma supervisão escolhida');
     assert.deepEqual(await r.page.evaluate(() => CAD.paginas().pags.map(x => [x.nivel, x.sv, x.tipo])),
-      [['gc', '', 'vol'], ['gc', '', 'cob']], 'o PDF sai só com as duas folhas da gerência');
+      [['gc', '', 'vol'], ['gc', '', 'cob'], ['gc', '', 'cob']],
+      'o PDF sai só com as folhas da gerência (a Cobertura mista tem 2), nenhuma de supervisão');
     await CAD_INV.confereComposicaoPdf(r.page, Pn, 'G1', 'GC.G1 (só Neutraliza)');
     // e a folha da gerência continua com a linha "Neutraliza · 151"
     await escolhe(r.page, 'cadNivel', 'gc');

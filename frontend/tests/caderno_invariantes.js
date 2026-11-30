@@ -353,7 +353,6 @@ async function confereCaderno(page, P, escopo, onde, dirJs){
 
   for(const tipo of tipos){
     const minhas = folhas.filter(f => f.tipo === tipo);
-    const vol = tipo === 'vol';
     const ks = itensFolha(P, tipo, rotasEscopo, nodo, PL, escopo.gc, escopo.nivel === 'sv' ? escopo.sv : '');
     // (quebra) a 1ª folha é preenchida até o limite e só o que passa vai para a seguinte
     const porFolha = minhas[0].linhasGrade * 2;
@@ -417,11 +416,11 @@ async function confereCaderno(page, P, escopo, onde, dirJs){
         res.celulas += 8;
         assert.equal(c2[0].txt, ma == null ? '' : num(ma, casas), `${onde}/${tipo}/${k}/${quem}: R. M.A`);
         assert.equal(c2[6].txt, pv == null ? '' : num(pv, casas), `${onde}/${tipo}/${k}/${quem}: Pré-v.`);
-        assert.equal(c2[1].txt, num(s.meta, casas), `${onde}/${tipo}/${k}/${quem}: Meta`);
-        assert.equal(c2[2].txt, num(s.real, casas), `${onde}/${tipo}/${k}/${quem}: Real`);
+        assert.equal(c2[1].txt, valor(s.meta), `${onde}/${tipo}/${k}/${quem}: Meta`);
+        assert.equal(c2[2].txt, valor(s.real), `${onde}/${tipo}/${k}/${quem}: Real`);
         // (c) Dif e %: dos valores CRUS, arredondados só no fim
         const dif = arred(s.real - s.meta, casas);
-        assert.equal(c2[3].txt, br(dif, casas), `${onde}/${tipo}/${k}/${quem}: Dif`);
+        assert.equal(c2[3].txt, fat ? valor(dif) : br(dif, casas), `${onde}/${tipo}/${k}/${quem}: Dif`);
         assert.equal(/\bneg\b/.test(c2[3].cls), dif < 0, `${onde}/${tipo}/${k}/${quem}: classe neg`);
         assert.equal(c2[4].txt, pctTxt(s.real, s.meta, 1), `${onde}/${tipo}/${k}/${quem}: %`);
         // quantas células a conta ERRADA mudaria (prova de que a ordem do arredondamento importa)
@@ -430,11 +429,11 @@ async function confereCaderno(page, P, escopo, onde, dirJs){
         // (h) ATRÁS pelos valores CRUS: Tend. % no volume, Ritmo na cobertura
         const ritmoCru = (!s.meta || !P.PACE_ONTEM_PCT) ? null : s.real / s.meta / (P.PACE_ONTEM_PCT / 100) * 100;
         const atras = P.FECHAMENTO || !s.meta ? null
-          : vol ? (s.tend == null ? null : s.tend / s.meta * 100 < 100)
+          : ehVol ? (s.tend == null ? null : s.tend / s.meta * 100 < 100)
           : (ritmoCru == null ? null : ritmoCru < 100);
         assert.equal(l.atras, atras === true, `${onde}/${tipo}/${k}/${quem}: % em fundo preto`);
         if(l.atras) res.atras++;
-        if(vol){
+        if(ehVol){
           assert.equal(c2[5].txt, P.FECHAMENTO || s.pctTend == null ? '—' : s.pctTend + '%',
             `${onde}/${tipo}/${k}/${quem}: Tend. %`);
         } else {
@@ -444,7 +443,9 @@ async function confereCaderno(page, P, escopo, onde, dirJs){
           if(s.meta && P.PACE_ONTEM_PCT && !P.FECHAMENTO &&
              esperado !== num(Math.round(s.real / s.meta * 100) / (P.PACE_ONTEM_PCT / 100), 0) + '%') res.trapRitmo++;
         }
-        assert.equal(c2[7].txt, s.mdia == null ? '—' : num(s.mdia, casas), `${onde}/${tipo}/${k}/${quem}: Dia`);
+        // o faturamento (B2B em R$) não tem meta do dia: a célula fica VAZIA, não '—'
+        assert.equal(c2[7].txt, fat ? '' : (s.mdia == null ? '—' : num(s.mdia, casas)),
+          `${onde}/${tipo}/${k}/${quem}: Dia`);
         return {s, atras};
       };
 
@@ -462,7 +463,7 @@ async function confereCaderno(page, P, escopo, onde, dirJs){
       const soLinhas = unidades.map(u => somaCart(P, nodo, cart, u.rotas)).filter(Boolean);
       const sFora = fora.length ? somaCart(P, nodo, cart, fora) : null;
       if(tot && tot.s){
-        const tol = vol ? 0.05 : 0;
+        const tol = (ehVol || fat) ? 0.05 : 0;
         const sr = soLinhas.reduce((a, x) => a + x.real, 0) + (sFora ? sFora.real : 0);
         const sm = soLinhas.reduce((a, x) => a + x.meta, 0) + (sFora ? sFora.meta : 0);
         assert.ok(Math.abs(sr - tot.s.real) <= tol, `${onde}/${tipo}/${k}: Σ linhas + fora = TOTAL (Real)`);

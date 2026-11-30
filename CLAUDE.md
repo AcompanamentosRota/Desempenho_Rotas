@@ -770,9 +770,20 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   **DEL VALLE FRUT**: o cartão fixo de hoje (só G2, pelo extra do painel) SAIU; quem o traz é a planilha, pela chave
   `itv` DEL VALLE FRUT, nas unidades SEGMENTADAS — e o cartão é o MESMO (provado célula a célula; na G2 as 18 rotas
   dão os mesmos números, PR #70). Sem a planilha (`CAD_PLANILHA` ausente), o Caderno volta à lista fixa de antes.
-  Medido no payload de 30/11/2026: GC mista Volume 8 / Cobertura 16; GC.AT (segmentada) 19 / 5; SV mista 11 / 19;
-  SV segmentada 20 / 5. O `INC EISENBAHN 600ML` saiu de todas as folhas (a planilha não o lista) e as folhas do PDF
-  das 16 gerências foram de 123 para 144. A quebra em folhas é a de hoje (`cadLinhasGrade`): só o nº de cartões muda.
+  **Eisenbahn 600ml (decisão da Karen, 30/11/2026: "o item eisenbahn 600ml deve aparecer")**: o arquivo gerado NÃO
+  trazia o item — no bloco Todos a Bordo havia só uma linha `EISENBAHN` apontando para a chave `EISENBAHN`, que é a
+  cobertura do ICS GC, e o `INC EISENBAHN 600ML` não aparecia em folha nenhuma. Foram ACRESCENTADAS À MÃO duas
+  linhas (`EISENBAHN 600ML` -> `INC EISENBAHN 600ML`, COBERTURA, TODOS A BORDO, MISTA, nos cargos GERENTE COMERCIAL
+  e SUPERVISOR, espelhando o `HEINEKEN 600ML`), com o aviso no cabeçalho do arquivo: **a mesma linha precisa entrar
+  na planilha de origem**, senão a próxima regeneração derruba o cartão. Fica em aberto para a Karen se a linha
+  `EISENBAHN` do bloco Todos a Bordo deveria apontar para a chave do 600ml em vez da do ICS GC (hoje ela faz o
+  cartão EISENBAHN do ICS carregar os dois selos; medido: nos dois caminhos dá 17 cartões e 159 páginas, muda só o
+  selo daquele cartão).
+  Medido no payload de 30/11/2026: GC mista Volume 8 / Cobertura **17**; GC.AT (segmentada) 19 / 5; SV mista 11 /
+  **20**; SV segmentada 20 / 5. As folhas do PDF das 16 gerências foram de 123 para **159**: a cobertura da mista
+  tinha EXATAMENTE 16 cartões (uma folha cheia) e com o 17º quebra em duas, deixando a 2ª folha com um cartão só —
+  consequência conhecida e aceita do item novo, não da forma de declará-lo. A quebra em folhas é a de hoje
+  (`cadLinhasGrade`): só o nº de cartões muda.
   Testes: Parte AR ((4), (4b), (4c), (4d), (11), (14), (31)) e `caderno_invariantes.js` (que lê o MESMO
   `caderno_planilha.js`, por fora do front); com dado real, os blocos (a)-(l) do `conferencia_real.test.js`.
   **Grade e quebra em folhas (a parte nova do layout)**: a `.cadFolha` é um grid de três faixas —
@@ -825,7 +836,7 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   **Com o layout em cartões, cada folha JÁ é uma página A4**: a quebra é a cada `porFolha` cartões (acima), então
   **não há mais passada de medição nem paginação por bloco** — `cadernoPaginas` e o uso do `RS.paginas` SAÍRAM do
   caderno.js (o `RS.paginas` em si não mudou: o Resumo continua com ele). Com os cartões pela planilha (30/11/2026)
-  a G2 tem **11** páginas e as 16 gerências somam **144** (eram 10 e 123 com a lista fixa; 12 e 145 antes da
+  a G2 tem **12** páginas e as 16 gerências somam **159** (eram 10 e 123 com a lista fixa; 12 e 145 antes da
   R-BO-12). A folha segmentada é a que mais cresce: a GC.AT foi de 6 para 9 páginas.
   **Geração** (molde do `exporta()` do `ritmo.js`): guarda `ocupado`; o `confirm("Exportar N páginas?")` só acima de
   12 páginas, ANTES de carregar as bibliotecas; `document.fonts.ready` antes de fotografar; palco `div.cad-palco`
