@@ -12,21 +12,35 @@ listas de agrupadores das consultas de hoje:
     `M.INDICE_VOLUME` e `M.INDICE_COBERTURA`. Se entrassem lá, `M.indicador_volume('Sabores Tt')` passaria a
     responder dentro de `fontes.carregar_volume_real` e o item viraria um nó de indicador no payload — também
     na rota oculta das EV*, via `fontes.volume_eventuais`;
-  - nenhum `$select`/`$filter` existente muda, então o cache de respostas do Datasphere
-    (`gerar.py --gravar-cache`) desta versão é um SUPERCONJUNTO do da versão anterior: o `--replay` da versão
-    de antes acha todas as respostas dela e o "antes x depois" do payload é exato, byte a byte.
+  - nenhum `$select`/`$filter` do PAINEL muda, então o `--replay` da versão anterior acha, no cache
+    (`gerar.py --gravar-cache`) desta versão, todas as respostas das consultas do painel, e o "antes x depois"
+    do payload sai exato, byte a byte, em todas as chaves existentes.
 
-Os itens (decisões da Karen de 26 e 27/11/2026; a Fase 1 da etapa descobriu a grafia na fonte):
+    ATENÇÃO (medido em 30/11/2026): isso vale para as consultas do PAINEL, não para as DOS ITENS. Quando a lista
+    de itens muda, a lista de agrupadores destas consultas muda com ela, e com ela a chave de cache: o cache da
+    versão nova NÃO contém as consultas (mais estreitas) da versão antiga, e o `--replay` da antiga sai SEM a
+    CADERNO_ITENS (a Carga falha, com aviso — exatamente o que deve acontecer). Para o "antes x depois" da
+    própria CADERNO_ITENS, grave o cache nas DUAS versões e dê `--replay` na UNIÃO das duas pastas: as consultas
+    compartilhadas (todas as do painel) vêm das mesmas respostas, e cada versão acha as suas dos itens.
 
-  volume (Cx Unitária, recorte contido em UM macro)   SABORES TT, REFRI ZERO, APERITIVO
-  cobertura (clientes)                                SPRITE INDIVIDUAL, FINI, B2B
+Os itens são uma LISTA FECHADA desde 30/11/2026 (decisões da Karen), declarada numa tabela única em
+`M.ITENS_CADERNO` (item, medida, agrupador EXATO da fonte, macro que o contém). A regra de DESCOBERTA de
+27/11/2026 — o item só entrava com UM candidato e casamento exato — SAIU: ela deixava fora itens cujo nome
+exato existe na fonte, só com variantes ao lado (Powerade, Kapo, Monster, Sucos, Sprite...). O casamento é
+igualdade EXATA depois de `normalizar`, NUNCA "contém", e agrupador da lista que não exista na fonte deixa o
+item `null` em todas as rotas, com aviso, e aparece na E15 — nunca outro agrupador no lugar.
+
+  volume (Cx Unitária, recorte contido em UM macro)   16 itens: SABORES TT, REFRI ZERO, APERITIVO (27/11) +
+                                                      REFRI SS, REFRI SABORES ZERO, REFRI RETORNAVEIS, SPRITE,
+                                                      SUCOS, POWERADE, KAPO, ARTD KO, MONSTER, SOL, EISENBAHN,
+                                                      EISENBAHN ESTILOS, DEL VALLE FRUT (30/11)
+  cobertura (clientes)                                SPRITE INDIVIDUAL, FINI, B2B (27/11) + ARTD 3 SKUS, SKYY
   faturamento (R$)                                    B2B
 
-Regra de casamento item -> agrupador (decisão da Karen de 27/11/2026): só entra o item cujo nome casa EXATO
-com UM ÚNICO agrupador da fonte. Havendo variantes ('Sprite' x 'Sprite - 2000ml'), o item fica fora desta
-etapa, com os candidatos na E15 — nunca o "mais parecido". Ficaram fora: SPRITE, SUCOS, POWERADE, KAPO,
-ARTD KO, EISENBAHN, MONSTER, REFRI SABORES ZERO, SKYY (variantes) e REFRI SS, REFRI SABORES,
-REFRI RETORNÁVEIS, SOL, EISENBAHN ESTILOS, ARTD 3 SKUS (nenhum casamento exato).
+POWERADE, KAPO e ARTD KO também são itens de COBERTURA do painel, com o mesmo agrupador: aqui é a medida de
+VOLUME, na tabela IND_VOL, e a cobertura deles no painel não é tocada. DEL VALLE FRUT entra em TODAS as
+gerências (decisão da Karen: o SAC tem meta nas 16), ao contrário do extra VOL DEL VALLE FRUT do painel, que
+só aparece na G2 — na G2 os dois têm de dar o mesmo número rota a rota, porque a conta é a mesma.
 
 As contas são as de hoje, sem nenhuma fórmula nova:
 
@@ -86,10 +100,10 @@ log = logging.getLogger(__name__)
 SIMULTANEAS = 3
 
 CM = M.ColMeta
-VOL = M.INDICADORES_CADERNO_ITENS_VOL      # 3 itens de volume
-COB = M.INDICADORES_CADERNO_ITENS_COB      # 2 itens de agrupador + B2B
+VOL = M.INDICADORES_CADERNO_ITENS_VOL      # itens de volume, na ordem do payload
+COB = M.INDICADORES_CADERNO_ITENS_COB      # itens de cobertura, COM o B2B no índice 2 (posição publicada)
 FAT = M.INDICADORES_CADERNO_ITENS_FAT      # B2B
-COB_AG = list(M.ITENS_CADERNO_COB)         # os de cobertura que têm agrupador (sem o B2B)
+COB_AG = list(M.ITENS_CADERNO_COB)         # os de cobertura que têm agrupador (sem o B2B), p/ PRE_VENDA/MES_ANT_CHEIO
 B2B = M.ITEM_CADERNO_B2B
 CHAVE = M.CHAVE_CADERNO_ITENS
 
@@ -488,15 +502,18 @@ def _vals(d: Dados, cal: Calendario, r: str, gc_ev: str | None, dias_restantes: 
         v = [_volume_da_rota(d, cal, r, k, dias_restantes) for k in VOL]
         cru = d.cob.get(r, {})
     cob = filtra_cob(r, cru, d.segmentos)
-    c = [_cobertura(d.meta_cob.get(r, {}).get(k), len(cob.get(k, ())), bool(gc_ev)) for k in COB_AG]
+    # O B2B tem conta própria e NÃO é o último da cobertura: ele é o índice 2 de IND_COB no payload publicado, e
+    # os itens que entraram depois (ARTD 3 SKUS, SKYY) vêm atrás dele. Por isso `c` é montado na ordem de COB,
+    # com o B2B despachado pelo nome — nunca "os com agrupador e o B2B no fim".
     if not d.com_b2b:
-        c.append(None)
-        f = [None for _ in FAT]
+        b2b_cob, f = None, [None for _ in FAT]
     else:
         pvs = d.b2b_cob_ev.get(gc_ev, set()) if gc_ev else d.b2b_cob.get(r, set())
         fat = d.b2b_fat_ev.get(gc_ev, 0.0) if gc_ev else d.b2b_fat.get(r, 0.0)
-        c.append(_cobertura(d.meta_b2b.get(r), len(pvs), bool(gc_ev)))
+        b2b_cob = _cobertura(d.meta_b2b.get(r), len(pvs), bool(gc_ev))
         f = [_faturamento(d.meta_b2b_fat.get(r), fat, bool(gc_ev))]
+    c = [b2b_cob if k == B2B else _cobertura(d.meta_cob.get(r, {}).get(k), len(cob.get(k, ())), bool(gc_ev))
+         for k in COB]
     return v, c, f
 
 
@@ -506,7 +523,7 @@ def disponiveis(chave: dict | None) -> dict[str, set[str]]:
     out: dict[str, set[str]] = {}
     for r, vals in ((chave or {}).get("ROTAS") or {}).items():
         ks = {k for k, x in zip(VOL, vals.get("v") or []) if x is not None}
-        ks |= {k for k, x in zip(COB_AG, vals.get("c") or []) if x is not None}
+        ks |= {k for k, x in zip(COB, vals.get("c") or []) if x is not None}   # COB, não COB_AG: o B2B está no meio
         out[r] = ks
     return out
 

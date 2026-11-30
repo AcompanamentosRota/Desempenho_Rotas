@@ -2697,26 +2697,18 @@ E15_MAX_CANDIDATOS = 12
 E15_MAX_ROTAS = 40
 TOL_E15 = 0.1               # caixas: arredondamento de 1 casa, como a TOL_CADERNO da validação
 COLUNAS_SAC_ITENS = ["GC", "Item", "Meta", "Real"]
-# Os 22 itens pedidos pela Karen (26 e 27/11/2026), na ordem da planilha. O nome é o do item; o agrupador exato sai da
-# fonte. "fat" = faturamento em R$ (vai na folha de Volume do Caderno).
-ITENS_E15 = [
-    ("SABORES TT", "vol"), ("REFRI SS", "vol"), ("REFRI ZERO", "vol"), ("REFRI SABORES", "vol"),
-    ("REFRI SABORES ZERO", "vol"), ("REFRI RETORNÁVEIS", "vol"), ("SPRITE", "vol"), ("SUCOS", "vol"),
-    ("POWERADE", "vol"), ("KAPO", "vol"), ("ARTD KO", "vol"), ("SOL", "vol"), ("EISENBAHN", "vol"),
-    ("EISENBAHN ESTILOS", "vol"), ("MONSTER", "vol"), ("APERITIVO", "vol"),
-    ("SPRITE INDIVIDUAL", "cob"), ("FINI", "cob"), ("ARTD 3 SKUS", "cob"), ("SKYY", "cob"),
-    ("B2B", "cob"), ("B2B", "fat"),
-]
 E15_TIPOS = {"vol": "volume", "cob": "cobertura", "fat": "faturamento"}
+# A lista de itens é FECHADA desde 30/11/2026 e mora em `M.ITENS_CADERNO` (item, medida, agrupador EXATO, macro):
+# a E15 CONFERE essa tabela contra a fonte, não descobre mais nada. A regra de descoberta de 27/11/2026 (um
+# candidato só + casamento exato) saiu porque deixava fora itens cujo nome exato existe na fonte, só com variantes
+# ao lado (Powerade, Kapo, Monster, Sucos, Sprite...).
 
 
-def casa_item(item: str, agrupadores: list[str]) -> dict:
-    """{candidatos, exato, entra} de um item pela regra da Karen (27/11/2026): candidatos = agrupadores cuja
-    `chave_texto` CONTÉM a do item; o item só entra com UM candidato e casamento EXATO. Nunca o "mais parecido"."""
+def variantes_do_item(item: str, agrupador: str | None, agrupadores: list[str]) -> list[str]:
+    """Os OUTROS agrupadores da fonte cuja `chave_texto` contém a do item (contexto da E15a: é o que a regra antiga
+    chamava de "candidatos" e o que a tornava frágil). Nunca escolhe nada: a lista fechada já decidiu."""
     chave = chave_texto(item)
-    cands = sorted({a for a in agrupadores if chave in chave_texto(a)}, key=chave_texto)
-    exato = next((a for a in cands if chave_texto(a) == chave), None)
-    return {"candidatos": cands, "exato": exato, "entra": bool(exato) and len(cands) == 1}
+    return sorted({a for a in agrupadores if chave in chave_texto(a) and a != agrupador}, key=chave_texto)
 
 
 def ler_tela_sac_itens(caminho: Path) -> tuple[str, dict[tuple[str, str], dict[str, float | None]]]:
@@ -2759,6 +2751,77 @@ def arquivo_sac_itens(hoje: date, pasta: Path = PASTA_SAC) -> Path:
     return pasta / f"itens_{hoje:%Y-%m-%d}.csv"
 
 
+# ---- export do SAC como ele sai (metas_itens_*.csv e metas_b2b_*.csv) -------------------------------------------
+# Formato do próprio SAP Analytics Cloud, sem edição: CSV com aspas e vírgula, 1ª linha com as medidas, 2ª com os
+# nomes das dimensões e, no fim, um apêndice ("Informações técnicas", filtros) que não é dado. Duas formas:
+#
+#   metas_itens  "","Measures","Meta Cobertura","Meta Volume"          -> 2 dimensões (gerência, agrupador)
+#                "Gerência Comercial (Meta SAP)","Agrupador Produto ","",""
+#                "Gc. An","Agua Mineral","1880","421399.99"
+#   metas_b2b    "Measures","Meta B2B","Meta B2B Faturamento"          -> 1 dimensão (gerência)
+#                "Gerência Comercial (Meta SAP)","",""
+#                "Gc. An","776","1960899.22"
+#
+# As duas são lidas pela mesma função: as medidas começam depois da célula "Measures" e o que sobra à esquerda são as
+# dimensões. Só linhas cujo 1º campo é uma gerência 'Gc. *' são dado; o resto (vazias e o apêndice) é ignorado.
+# NUNCA mexer no `itens_AAAA-MM-DD.csv` (ler_tela_sac_itens), que é o formato digitado à mão e segue valendo.
+ARQS_SAC_METAS = {"itens": "metas_itens_{d:%Y-%m-%d}.csv", "b2b": "metas_b2b_{d:%Y-%m-%d}.csv"}
+MEDIDA_SAC = {"vol": "Meta Volume", "cob": "Meta Cobertura"}          # metas_itens_*.csv, por agrupador
+MEDIDA_SAC_B2B = {"cob": "Meta B2B", "fat": "Meta B2B Faturamento"}   # metas_b2b_*.csv, por gerência
+# tolerâncias do aceite das metas (decisão da Karen, 30/11/2026)
+TOL_SAC_VOL, TOL_SAC_COB, TOL_SAC_FAT = 0.5, 0.0, 1.0
+
+
+def _numero_export_sac(txt: str, onde: str) -> float | None:
+    """Número do export do SAC: ponto é separador DECIMAL ('421399.99'), vazio = sem o dado."""
+    t = txt.strip().replace(" ", "").replace(" ", "")
+    if not t:
+        return None
+    try:
+        return float(t)
+    except ValueError:
+        raise ErroTelaSac(f"{onde}: {txt.strip()!r} não é número (o export do SAC usa ponto decimal)") from None
+
+
+def ler_export_sac_metas(caminho: Path) -> tuple[list[str], dict[tuple[str, str], dict[str, float | None]]]:
+    """(medidas, {(sigla da gerência, chave_texto da 2ª dimensão): {medida: valor}}) de um export do SAC.
+
+    Sem 2ª dimensão (metas_b2b), a chave é (sigla, ''). Gerência fora das 16 do painel = erro (o arquivo é o export
+    de "Gerência Comercial (Meta SAP)"); linha que não começa com uma gerência é ignorada (apêndice e vazias).
+    """
+    import csv
+    bruto = caminho.read_bytes()
+    try:
+        texto = bruto.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        texto = bruto.decode("cp1252")
+    linhas = list(csv.reader(texto.splitlines()))
+    cabecalho = next((l for l in linhas if "Measures" in l), None)
+    if cabecalho is None:
+        raise ErroTelaSac(f"{caminho.name}: sem a linha de medidas (célula 'Measures')")
+    medidas = cabecalho[cabecalho.index("Measures") + 1:]
+    n_dim = len(cabecalho) - len(medidas)
+    if not medidas or n_dim < 1:
+        raise ErroTelaSac(f"{caminho.name}: cabeçalho inesperado ({cabecalho})")
+    dados: dict[tuple[str, str], dict[str, float | None]] = {}
+    for n, campos in enumerate(linhas, 1):
+        if len(campos) != len(cabecalho) or not normalizar(campos[0]).startswith("GC."):
+            continue
+        onde = f"{caminho.name}, linha {n}"
+        gc = M.codigo_gc(campos[0])
+        if gc not in M.GC_NOMES:
+            raise ErroTelaSac(f"{onde}: gerência {campos[0]!r} não é uma das siglas do painel "
+                              f"({' '.join(M.GC_NOMES)})")
+        chave = (gc, chave_texto(campos[1]) if n_dim > 1 else "")
+        if chave in dados:
+            raise ErroTelaSac(f"{onde}: gerência {gc} e {campos[1]!r} repetidos")
+        dados[chave] = {m: _numero_export_sac(v, f"{onde}, {m}")
+                        for m, v in zip(medidas, campos[n_dim:])}
+    if not dados:
+        raise ErroTelaSac(f"{caminho.name}: nenhuma linha de gerência 'Gc. *'")
+    return medidas, dados
+
+
 def soma_itens_por_gc(chave: dict, gc_rota: dict[str, str], eventuais: dict[str, str]) -> dict:
     """{(gerência ou 'BAND', item): [meta, real, rotas com o item, rotas com null, tendência, meta do dia]} da chave
     CADERNO_ITENS, somando as rotas de cada gerência (a oculta das EV* na gerência dela, como o painel)."""
@@ -2785,6 +2848,89 @@ def soma_itens_por_gc(chave: dict, gc_rota: dict[str, str], eventuais: dict[str,
     return dict(out)
 
 
+def aceite_metas_sac(rel: Relatorio, chave: dict, somas: dict, colunas_gc: list[str], hoje: date,
+                     pasta_sac: Path = PASTA_SAC) -> dict:
+    """Aceite das METAS da chave CADERNO_ITENS contra os exports do SAC do dia (`metas_itens_*.csv` e
+    `metas_b2b_*.csv`, como saíram do SAC).
+
+    Por gerência x item: Σ da meta das rotas do payload daquela gerência (o que `soma_itens_por_gc` já somou, com a
+    rota oculta das EV* na gerência dela) x a meta do SAC do agrupador do item — Meta Volume no volume, Meta
+    Cobertura na cobertura e Meta B2B / Meta B2B Faturamento nos dois itens de B2B. Tolerância: 0,5 cx no volume,
+    0 cliente na cobertura e R$ 1 no faturamento. Gerência que não aparece no CSV = "sem SAC", nunca erro.
+    """
+    arqs = {nome: pasta_sac / padrao.format(d=hoje) for nome, padrao in ARQS_SAC_METAS.items()}
+    faltam = [a.name for a in arqs.values() if not a.exists()]
+    if faltam:
+        rel.p(f"\n**Metas do SAC**: sem o(s) export(s) do dia (`{'`, `'.join(faltam)}` em "
+              "`backend/conferencia/sac/`; formato no README).")
+        return {"sem_arquivo": faltam}
+    try:
+        _, sac_itens = ler_export_sac_metas(arqs["itens"])
+        _, sac_b2b = ler_export_sac_metas(arqs["b2b"])
+    except ErroTelaSac as erro:
+        rel.p(f"\n**Metas do SAC: export fora do formato: {erro}**")
+        return {"erro": str(erro)}
+    gcs_itens = {g for g, _ in sac_itens}
+    tol = {"vol": TOL_SAC_VOL, "cob": TOL_SAC_COB, "fat": TOL_SAC_FAT}
+    casas = {"vol": 1, "cob": 0, "fat": 2}
+
+    def do_sac(tipo: str, k: str, g: str) -> float | None:
+        """Meta do SAC daquele item na gerência; None = a gerência não está no export (sem SAC)."""
+        if k == M.ITEM_CADERNO_B2B:
+            linha = sac_b2b.get((g, ""))
+            return None if linha is None else (linha.get(MEDIDA_SAC_B2B[tipo]) or 0.0)
+        ag = M.AGRUPADORES_CADERNO_ITENS.get(k)
+        if ag is None or g not in gcs_itens:
+            return None
+        # gerência no export mas sem linha daquele agrupador = sem meta = 0 (não é "sem SAC")
+        return (sac_itens.get((g, chave_texto(ag))) or {}).get(MEDIDA_SAC[tipo]) or 0.0
+
+    rel.p(f"\n**Metas do SAC** (`{arqs['itens'].name}` e `{arqs['b2b'].name}`, exports como saíram do SAC). Por "
+          "gerência x item: Σ da meta das rotas do payload daquela gerência x a meta do SAC do agrupador. "
+          f"Tolerância: {_n(TOL_SAC_VOL)} cx no volume, {_n(TOL_SAC_COB, 0)} cliente na cobertura e "
+          f"R$ {_n(TOL_SAC_FAT, 0)} no faturamento. Gerência fora do export = \"sem SAC\".")
+    grade, totais, detalhe = [], [], []
+    n_ok = n_div = n_sem = 0
+    for tipo in M.MEDIDAS_CADERNO_ITENS:
+        for k in chave.get(f"IND_{tipo.upper()}") or []:
+            celulas, soma_chave, soma_sac, tem_sac = [], 0.0, 0.0, False
+            for g in colunas_gc:
+                meta = somas.get((g, (tipo, k)), [0.0])[0]
+                sac = do_sac(tipo, k, g)
+                if sac is None:
+                    celulas.append("—")
+                    n_sem += 1
+                    continue
+                tem_sac = True
+                soma_chave += meta
+                soma_sac += sac
+                if abs(meta - sac) <= tol[tipo]:
+                    celulas.append("OK")
+                    n_ok += 1
+                else:
+                    celulas.append("**DIV**")
+                    n_div += 1
+                    detalhe.append([g, M.rotulo_item_caderno(k), E15_TIPOS[tipo], _n(meta, casas[tipo]),
+                                    _n(sac, casas[tipo]), _sinal(meta - sac, casas[tipo])])
+            grade.append([M.rotulo_item_caderno(k), E15_TIPOS[tipo]] + celulas)
+            ok_tot = tem_sac and abs(soma_chave - soma_sac) <= tol[tipo] * max(1, len(colunas_gc))
+            totais.append([M.rotulo_item_caderno(k), E15_TIPOS[tipo],
+                           _n(soma_chave, casas[tipo]) if tem_sac else None,
+                           _n(soma_sac, casas[tipo]) if tem_sac else None,
+                           _sinal(soma_chave - soma_sac, casas[tipo]) if tem_sac else None,
+                           "sem SAC" if not tem_sac else ("OK" if ok_tot else "**DIVERGE**")])
+    rel.tabela(["item", "medida"] + colunas_gc, grade)
+    rel.p("\nTotal das gerências com SAC (BAND das que o export traz):")
+    rel.tabela(["item", "medida", "meta (chave)", "meta (SAC)", "dif", "aceite"], totais)
+    if detalhe:
+        rel.p(f"\n**{len(detalhe)} célula(s) gerência x item DIVERGEM:**")
+        rel.tabela(["gerência", "item", "medida", "meta (chave)", "meta (SAC)", "dif"], detalhe)
+    rel.p(f"\n{n_ok} de {n_ok + n_div} células de gerência x item com SAC bateram "
+          f"({n_div} DIVERGE, {n_sem} sem SAC).")
+    return {"ok": n_ok, "diverge": n_div, "sem_sac": n_sem,
+            "detalhe": [f"{d[0]}/{d[1]}" for d in detalhe][:40]}
+
+
 def descoberta_itens(rel: Relatorio, cons: Consulta, estado: dict, anomes: str, hoje: date,
                      pasta_sac: Path = PASTA_SAC) -> None:
     """Seção E15: o que o Datasphere tem para os itens da planilha de segmentação no mês `anomes`."""
@@ -2793,54 +2939,59 @@ def descoberta_itens(rel: Relatorio, cons: Consulta, estado: dict, anomes: str, 
     gc_rota, gcs = estado["gc_rota_painel"], estado["gcs"]
     cal = estado["cal_ref"]
     colunas_gc = _gcs_com_dados(gc_rota)
-    rel.p(f"Mês {anomes}, `{M.OBJ_META}`. {len(ITENS_E15)} itens pedidos (R-BO-08/R-BO-11/R-BO-12; PN-77). "
+    rel.p(f"Mês {anomes}, `{M.OBJ_META}`. Lista FECHADA de {len(M.ITENS_CADERNO)} entradas "
+          f"(`M.ITENS_CADERNO`; R-BO-08/R-BO-11/R-BO-12; PN-77). "
           f"Agrupador da venda `{CM.AGRUPADOR}`, da meta `{CM.META_AGRUPADOR}`; casamento pela `chave_texto` (sem "
           "acento, caixa, espaço ou pontuação), como a E8. Só nomes de agrupador e de coluna, contagens, totais e "
           "códigos de rota.")
 
-    # E15a. casamento item -> agrupador -------------------------------------------------------------------
-    rel.h3("E15a. Item x agrupador na fonte (candidatos e casamento exato)")
+    # E15a. a lista FECHADA contra a fonte ----------------------------------------------------------------
+    rel.h3("E15a. Lista FECHADA: o agrupador de cada item existe na fonte?")
     t0 = time.monotonic()
     venda = sorted({limpar(l.get(CM.AGRUPADOR)) for l in
                     cons.linhas(M.OBJ_META, [CM.AGRUPADOR, CM.VOL_MES, CM.COB_MES], eq(CM.ANOMES, anomes))})
     meta_ag = sorted({limpar(l.get(CM.META_AGRUPADOR)) for l in
                       cons.linhas(M.OBJ_META, [CM.META_AGRUPADOR, CM.META_COBERTURA], eq(CM.META_ANOMES, anomes))})
     uniao = sorted(set(venda) | set(meta_ag), key=chave_texto)
-    casos = {(n, t): casa_item(n, uniao) for n, t in ITENS_E15}
+    por_chave = {chave_texto(a): a for a in uniao}
     rel.p(f"{len(venda)} agrupadores distintos na venda e {len(meta_ag)} na meta ({len(uniao)} na união). "
-          "**Regra (decisão da Karen, 27/11/2026): o item entra só com UM candidato e casamento EXATO**; com "
-          "variantes ou sem exato, fica FORA desta etapa, com os candidatos abaixo para a Karen decidir. Nunca o "
-          "\"mais parecido\".")
-    linhas = []
-    for n, t in ITENS_E15:
-        c = casos[(n, t)]
-        if n == M.ITEM_CADERNO_B2B:
-            linhas.append([n, E15_TIPOS[t], "não é agrupador", "—", 0, f"ver E15d (`{CM.ORIGEM_PEDIDO}`)"])
+          "**A lista é FECHADA desde 30/11/2026** (`M.ITENS_CADERNO`): item -> agrupador EXATO, igualdade depois de "
+          "`normalizar`, NUNCA \"contém\". A regra de descoberta de 27/11/2026 (um candidato só + casamento exato) "
+          "SAIU: ela deixava fora itens cujo nome exato existe na fonte, só com variantes ao lado. Aqui a E15 só "
+          "CONFERE a tabela contra a fonte. Agrupador da lista que não esteja na fonte deixa o item `null` em todas "
+          "as rotas, com aviso no log — nunca outro agrupador no lugar.")
+    linhas, faltam_fonte = [], []
+    for k, medida, ag, macro in M.ITENS_CADERNO:
+        if ag is None:                      # B2B: não é agrupador de produto
+            linhas.append([M.rotulo_item_caderno(k), E15_TIPOS[medida], "não é agrupador", "—", "—",
+                           f"ver E15d (`{CM.ORIGEM_PEDIDO}`)", "—"])
             continue
-        cands = c["candidatos"]
-        linhas.append([n, E15_TIPOS[t], repr(c["exato"]) if c["exato"] else "—",
-                       "**ENTRA**" if c["entra"] else ("fora: mais de um candidato" if c["exato"] else
-                                                       "fora: nenhum exato"),
-                       len(cands),
-                       ", ".join(repr(a) + ("*" if chave_texto(a) == chave_texto(n) else "")
-                                 for a in cands[:E15_MAX_CANDIDATOS])
-                       + (" …" if len(cands) > E15_MAX_CANDIDATOS else "") or "—"])
-    rel.tabela(["item", "medida", "agrupador exato", "nesta etapa", "candidatos", "candidatos (* = exato)"], linhas)
-    entram = [(n, t) for n, t in ITENS_E15 if casos[(n, t)]["entra"] or n == M.ITEM_CADERNO_B2B]
-    fora = [(n, t) for n, t in ITENS_E15 if (n, t) not in entram]
-    rel.p(f"\nEntram: {len(entram)} ({', '.join(f'{n} ({E15_TIPOS[t]})' for n, t in entram)}). "
-          f"Ficam fora: {len(fora)} ({', '.join(n for n, _ in fora)}).")
-    # o que o mapeamento do gerador tem de ter: confere contra a decisão já gravada
-    esperado = ({(k, "vol") for k in M.ITENS_CADERNO_VOL} | {(k, "cob") for k in M.ITENS_CADERNO_COB}
-                | {(M.ITEM_CADERNO_B2B, "cob"), (M.ITEM_CADERNO_B2B, "fat")})
-    difs = sorted({n for n, t in entram} ^ {n for n, t in esperado})
-    rel.p(f"Mapeamento do gerador (`M.ITENS_CADERNO_VOL`/`_COB` + B2B): "
-          + ("igual ao casamento de hoje." if not difs else
-             f"**diferente**: {', '.join(difs)} (ajuste gerador/mapeamento.py)."))
-    agrup_errado = [k for k, v in M.AGRUPADORES_CADERNO_ITENS.items()
-                    if v not in uniao or chave_texto(v) != chave_texto(k)]
-    if agrup_errado:
-        rel.p(f"**Agrupador do mapeamento que não está na fonte (ou não casa exato): {', '.join(agrup_errado)}.**")
+        achado = por_chave.get(chave_texto(ag))
+        exato = achado == ag
+        if achado is None:
+            faltam_fonte.append(f"{M.rotulo_item_caderno(k)} ({ag!r})")
+        outras = variantes_do_item(k, ag, uniao)
+        linhas.append([M.rotulo_item_caderno(k), E15_TIPOS[medida], repr(ag),
+                       "sim" if ag in venda else "não", "sim" if ag in meta_ag else "não",
+                       "**NÃO ESTÁ NA FONTE**" if achado is None else
+                       ("ok" if exato else f"**só por grafia: fonte tem {achado!r}**"),
+                       ", ".join(repr(a) for a in outras[:E15_MAX_CANDIDATOS])
+                       + (" …" if len(outras) > E15_MAX_CANDIDATOS else "") or "—"])
+    rel.tabela(["item", "medida", "agrupador da lista", "na venda", "na meta", "confere",
+                "outros agrupadores que contêm o nome (contexto)"], linhas)
+    n_vol = len(M.INDICADORES_CADERNO_ITENS_VOL)
+    n_cob = len(M.INDICADORES_CADERNO_ITENS_COB)
+    rel.p(f"\n{len(M.ITENS_CADERNO)} entradas na lista: {n_vol} de volume, {n_cob} de cobertura e "
+          f"{len(M.INDICADORES_CADERNO_ITENS_FAT)} de faturamento (o B2B conta na cobertura e no faturamento, sem "
+          f"agrupador). "
+          + (f"**Agrupador da lista ausente na fonte: {', '.join(faltam_fonte)} — esse(s) item(ns) sai(em) `null` "
+             "em todas as rotas.**" if faltam_fonte else "Todos os agrupadores da lista existem na fonte."))
+    if M.EQUIVALENCIAS_CADERNO_ITENS:
+        rel.p("\nNomes da planilha que são o MESMO item/agrupador já listado (não criam entrada nova, "
+              "`M.EQUIVALENCIAS_CADERNO_ITENS`):")
+        rel.tabela(["nome na planilha", "é o item/chave"],
+                   [[nome, alvo] for nome, alvo in M.EQUIVALENCIAS_CADERNO_ITENS.items()])
+    nomes_itens = [f"{k} ({E15_TIPOS[m]})" for k, m, _, _ in M.ITENS_CADERNO]
 
     # E15b. meta de cada item ------------------------------------------------------------------------------
     rel.h3("E15b. Meta de cada item que entrou (por gerência)")
@@ -2954,7 +3105,7 @@ def descoberta_itens(rel: Relatorio, cons: Consulta, estado: dict, anomes: str, 
           f"{segundos:.1f} s" + (f" · **avisos: {'; '.join(avisos)}**" if avisos else "") + ".")
     if dados is None:
         rel.p("**A carga dos itens falhou: a chave ficaria fora do payload e nenhuma outra mudaria.**")
-        rel.anexos[ARQ_E15] = {"mes": anomes, "entra": [n for n, _ in entram], "erro": "; ".join(avisos)}
+        rel.anexos[ARQ_E15] = {"mes": anomes, "entra": nomes_itens, "erro": "; ".join(avisos)}
         return
     # as rotas ocultas das EV* já estão em gc_rota_painel (incluir_eventuais), como no payload
     eventuais = dict(estado.get("eventuais") or {})
@@ -2962,7 +3113,7 @@ def descoberta_itens(rel: Relatorio, cons: Consulta, estado: dict, anomes: str, 
     chave, avisos_chave = CI.chave(dados, cal, rotas_chave, eventuais, lambda r, por_ind, segs: por_ind)
     if chave is None:
         rel.p(f"**A chave ficaria FORA do payload: {'; '.join(avisos_chave)}.**")
-        rel.anexos[ARQ_E15] = {"mes": anomes, "entra": [n for n, _ in entram], "erro": "; ".join(avisos_chave)}
+        rel.anexos[ARQ_E15] = {"mes": anomes, "entra": nomes_itens, "erro": "; ".join(avisos_chave)}
         return
     somas = soma_itens_por_gc(chave, gc_rota, eventuais)
     # Real dos macros por gerência: o vm da seção 1 já tem a rota oculta das EV* (incluir_eventuais), como o payload
@@ -3038,9 +3189,12 @@ def descoberta_itens(rel: Relatorio, cons: Consulta, estado: dict, anomes: str, 
             rel.tabela(["gerência", "item", "meta (chave)", "meta (SAC)", "Real (chave)", "Real (SAC)", "aceite"],
                        linhas)
             rel.p(f"\n{len(linhas) - difs} de {len(linhas)} células do SAC bateram.")
+    # as metas do SAC, dos exports do dia como saíram do SAC (obrigatório desde 30/11/2026)
+    aceite_sac = aceite_metas_sac(rel, chave, somas, colunas_gc, hoje, pasta_sac)
 
     rel.anexos[ARQ_E15] = {
-        "mes": anomes, "entra": [n for n, _ in entram], "fora": [n for n, _ in fora],
+        "aceite_metas_sac": aceite_sac,
+        "mes": anomes, "entra": nomes_itens, "fora": faltam_fonte,
         "segundos": round(segundos, 1), "tamanho_kb": round(tamanho / 1000, 1),
         "consultas_s": round(time.monotonic() - t_consultas, 1), "agrupadores_s": round(t_consultas - t0, 1),
         "ind": {c: chave.get(f"IND_{c.upper()}") for c in ("vol", "cob", "fat")},

@@ -94,9 +94,14 @@ class TestAgregacoes(unittest.TestCase):
         # as consultas de hoje NAO mudaram: os agrupadores dos itens vao em consultas proprias
         self.assertEqual(M.AGRUPADORES_CADERNO_VOL, M.AGRUPADORES_VOLUME_CONSULTA)
         self.assertEqual(len(M.AGRUPADORES_CADERNO_COB), 16)
-        for v in M.AGRUPADORES_CADERNO_ITENS_VOL + M.AGRUPADORES_CADERNO_ITENS_COB:
-            self.assertNotIn(v, M.AGRUPADORES_CADERNO_VOL)
-            self.assertNotIn(v, M.AGRUPADORES_CADERNO_COB)
+        self.assertEqual(M.AGRUPADORES_CADERNO_COB,
+                         [M.AGRUPADORES_COBERTURA[k] for k in M.INDICADORES_CADERNO_COB_PAINEL])
+        # desde 30/11/2026 a lista FECHADA dos itens REPETE agrupadores do painel de proposito (Powerade, Kapo,
+        # Artd Ko e Refri Sabores Zero sao cobertura no painel e VOLUME nos itens; Eisenbahn e do Todos a Bordo;
+        # Del Valle Frut e o extra da G2): o que nao pode e nome repetido DENTRO de uma tabela de indice
+        for tabela in (M.INDICADORES_CADERNO_VOL, M.INDICADORES_CADERNO_COB,
+                       M.INDICADORES_CADERNO_ITENS_VOL, M.INDICADORES_CADERNO_ITENS_COB):
+            self.assertEqual(len(tabela), len(set(tabela)), tabela)
         # as tabelas de indice so CRESCEM no fim: as posicoes do painel ficam onde estavam
         self.assertEqual(M.INDICADORES_CADERNO_VOL[:len(M.INDICADORES_CADERNO_VOL_PAINEL)],
                          M.INDICADORES_CADERNO_VOL_PAINEL)

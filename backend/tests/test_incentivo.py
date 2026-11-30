@@ -106,12 +106,15 @@ class TestMapeamento(unittest.TestCase):
         filtro_vendas = [f for o, s, f in cons.chamadas if o == M.OBJ_META and CM.COB_MES in s][0]
         metas = [(s, f) for o, s, f in cons.chamadas if o == M.OBJ_META and CM.META_COBERTURA in s
                  and CM.META_AGRUPADOR in s]
-        # as consultas de meta dos itens da planilha (CADERNO_ITENS) têm a mesma forma destas (3 colunas, uma
-        # medida): discrimina pelos agrupadores delas
-        metas = [(s, f) for s, f in metas
-                 if not any(f"'{ag}'" in f for ag in M.AGRUPADORES_CADERNO_ITENS.values())]
-        principal = [f for s, f in metas if CM.META_VOLUME in s]
-        incentivo = [(s, f) for s, f in metas if CM.META_VOLUME not in s]
+        # as consultas de meta dos itens da planilha (CADERNO_ITENS) têm a mesma forma da do incentivo (3 colunas,
+        # uma medida só). A de sempre é a ÚNICA com META_NEG; as dos itens são discriminadas pelos agrupadores que
+        # SÓ elas filtram — desde 30/11/2026 a lista dos itens repete agrupadores do painel de propósito
+        # ('Del Valle Frut' está na consulta de metas de sempre, 'Powerade' e 'Kapo' na do painel)
+        so_dos_itens = (set(M.AGRUPADORES_CADERNO_ITENS.values())
+                        - set(M.AGRUPADORES_CONSULTA_METAS) - set(M.AGRUPADORES_METAS_INCENTIVO))
+        principal = [f for s, f in metas if CM.META_NEG in s]
+        incentivo = [(s, f) for s, f in metas if CM.META_NEG not in s
+                     and not any(f"'{ag}'" in f for ag in so_dos_itens)]
         self.assertEqual(len(principal), 1)
         self.assertEqual([s for s, _ in incentivo], [(CM.META_ROTA, CM.META_AGRUPADOR, CM.META_COBERTURA)])
         for v in ["'Heineken'", "'Eisenbahn - 600ml'", "'Heineken - 600ml'"]:
