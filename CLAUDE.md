@@ -742,8 +742,10 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   do ICS GC e dos Novos Negócios + as 3 chaves INC, cada um UMA vez, na ordem dos `GROUPS` do payload, com o selo
   dizendo os dois grupos quando for o caso (ARTD KO, CERVEJAS e CERVEJAS 600ML RETORNAVEL); **IMPERDOAVEIS e
   VENDAZERO fora** (R-ESC-08). Os itens INC seguem o ICS (R-INC-01): o Real é o do `agrega`, sem `rotasInc`. Os itens
-  da planilha de segmentação (Sabores TT, Sucos, Refri SS, Monster, Prêmia Band, Desafio Q4) **não entram** (R-BO-08,
-  R-BO-11, PN-77: dependem de agrupadores novos no gerador). Rótulos curtos e selos ficam em `CAD_ROTULOS`, no topo.
+  da planilha de segmentação (Sabores TT, Sucos, Refri SS, Monster...) **não entram na tela** (R-BO-08, R-BO-11,
+  PN-77). Desde 30/11/2026 eles existem no payload, na chave `CADERNO_ITENS` (lista FECHADA, acima): o que falta é a
+  tela lê-la, em PR próprio — nenhum front lê a chave ainda. Prêmia Band e Desafio Q4 continuam sem agrupador no
+  gerador. Rótulos curtos e selos ficam em `CAD_ROTULOS`, no topo.
   **Grade e quebra em folhas (a parte nova do layout)**: a `.cadFolha` é um grid de três faixas —
   `grid-template-rows: auto var(--cad-grade) 1fr` — com a grade de **altura FIXA** (`--cad-grade` 920 px = o
   `CAD_PAG.altGrade` do caderno.js; a Parte AR trava os dois juntos) e o rodapé colado no pé (`align-self:end`):

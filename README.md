@@ -2045,10 +2045,12 @@ O agrupador "Dv Frut" tem os mesmos números mas **não** é o oficial: não usa
 produtos de `Del Valle Frut` são subconjunto dos 82 de `Still`, então o **macro do item é Still** — e não o extra,
 que nem existe fora da G2.
 
-**Já existiam e não entram como item novo**: os 5 macros, Del Valle Frut, CERVEJA TOTAL (= `Cervejas`: na cobertura
-é o CERVEJAS do ICS GC / Todos a Bordo e no volume é o macro VOL CERVEJAS, R-BO-12 b), EISENBAHN 600ML (= o
-`Eisenbahn - 600ml` do Todos a Bordo, R-BO-12 c) e todos os itens de cobertura do ICS GC, dos Novos Negócios e do
-Todos a Bordo. A Venda Zero fica fora (R-BO-12 f).
+**Já existem no painel e não entram como item novo da planilha**: os 5 macros de volume, CERVEJA TOTAL
+(= `Cervejas`: na cobertura é o CERVEJAS do ICS GC / Todos a Bordo e no volume é o macro VOL CERVEJAS, R-BO-12 b),
+EISENBAHN 600ML (= o `Eisenbahn - 600ml` do Todos a Bordo, R-BO-12 c) e os itens de cobertura do ICS GC, dos Novos
+Negócios e do Todos a Bordo. A Venda Zero fica fora (R-BO-12 f). **Del Valle Frut é a exceção**: ele existe no
+painel como o extra `VOL DEL VALLE FRUT` (só na G2) **e** entra na lista como item de volume (nas 16 gerências),
+pelo motivo da nota 2 acima.
 
 **Cada item de volume é um RECORTE contido em UM macro** — conferido produto a produto na E15c (o conjunto de
 `CD_PRODUTO_Produto` do item é subconjunto do do macro). **Nunca somar um item a um macro nem a outro item**
