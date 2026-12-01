@@ -156,6 +156,12 @@ TOL_CADERNO = 0.1   # caixas: a pré-venda sai com 1 casa, como o Vol Real
 # CADERNO_ITENS: posições de cada par que podem ser negativas (a meta do dia é assinada de propósito — metaDia <= 0
 # é "Meta batida!", R-UI-11 — e o faturamento do B2B pode ter devolução); ver caderno_itens.NEGATIVO_OK
 NEGATIVO_OK_ITENS = {"vol": {3}, "cob": set(), "fat": {1}}
+# CADERNO_CLIENTES: a soma do VENDER dos clientes da agenda x a meta do dia da ROTA no payload são contas de
+# fontes DIFERENTES de propósito (META_NEG do dia por CLIENTE x META_RECUPERAVEL_ROTA pela rota da meta), e os
+# dois números não têm de bater: um é a agenda de hoje, o outro a rota inteira. Então aqui só entra o que é
+# "muito longe" — fora de escala por um fator de 10, o sinal de que a medida ou a unidade está errada (ex.: Cx
+# Unitária em vez de caixa padrão). Só avisa.
+FORA_DE_ESCALA_CLIENTES = 10
 
 
 def _soma_real(rotas: dict, k: str) -> float:
@@ -340,6 +346,80 @@ def _caderno_itens(p: dict) -> tuple[list[str], list[str]]:
     return erros, avisos
 
 
+def _caderno_clientes(p: dict) -> tuple[list[str], list[str]]:
+    """Chave opcional CADERNO_CLIENTES (caderno do vendedor, por cliente da agenda): (erros, avisos).
+
+    Só AVISA — chave ausente em dia útil, rota com agenda e sem nenhum cliente na chave, cliente da chave fora
+    do CLIENTES_HOJE e soma do VENDER da rota longe da meta do dia da rota (o que o painel mostra). ERRO só
+    para NaN/inf e meta do dia negativa dentro do VENDER (o VENDER só tem item com meta > 0; a meta do dia
+    assinada do painel, que pode ser negativa, não entra aqui).
+    """
+    d = p.get(M.CHAVE_CADERNO_CLIENTES)
+    util = not p["FECHAMENTO"] and p["DIA_HOJE"] > p["DIA_ONTEM"]
+    if d is None:
+        if util:
+            return [], [f"{M.CHAVE_CADERNO_CLIENTES} ausente em dia útil (consulta por cliente falhou ou passou "
+                        "do limite?): o caderno do vendedor fica sem os clientes"]
+        return [], []
+    erros, avisos = [], []
+    n_vol = len(d.get("IND_VOL") or [])
+    rotas_chave = d.get("ROTAS") or {}
+    hoje = p.get("CLIENTES_HOJE") or {}
+    ruins, negativos, fora_agenda, soma_rota = [], [], [], {}
+    for r, clientes in rotas_chave.items():
+        agenda = {str(c[0]) for c in (hoje.get(r) or [])}
+        fora = [pv for pv in clientes if pv not in agenda]
+        if fora:
+            fora_agenda.append(f"{r} ({len(fora)})")
+        total = 0.0
+        for pv, bloco in clientes.items():
+            vender = (bloco or [None])[0]
+            for par in vender or ():
+                i, x = (par + [None, None])[:2] if isinstance(par, list) else (None, None)
+                if not isinstance(x, (int, float)) or isinstance(x, bool) or not math.isfinite(x):
+                    ruins.append(f"{r}/{i}")
+                elif x < 0:
+                    negativos.append(f"{r}/{i}")
+                elif isinstance(i, int) and 0 <= i < n_vol and (d["IND_VOL"][i] in M.INDICADORES_VOLUME):
+                    total += x   # só os 5 macros: os itens da planilha são recorte deles (R-VOL-01/02)
+        soma_rota[r] = total
+    if ruins:
+        erros.append(f"{M.CHAVE_CADERNO_CLIENTES} com valor não finito (NaN/inf) em: "
+                     + ", ".join(sorted(set(ruins))[:20]))
+    if negativos:
+        erros.append(f"{M.CHAVE_CADERNO_CLIENTES} com meta do dia negativa no VENDER em: "
+                     + ", ".join(sorted(set(negativos))[:20]))
+    # as rotas que o painel esconde (virtuais e as ocultas das EV*) ficam fora da chave de propósito
+    escondidas = set(p.get("VIRTUAIS_ROTAS") or [])
+    sem_cliente = [r for r, linhas in hoje.items()
+                   if linhas and r not in escondidas and not rotas_chave.get(r)]
+    if sem_cliente:
+        avisos.append(f"{M.CHAVE_CADERNO_CLIENTES}: {len(sem_cliente)} rota(s) com agenda hoje e sem cliente na "
+                      f"chave: {', '.join(sorted(sem_cliente)[:20])}")
+    if fora_agenda:
+        avisos.append(f"{M.CHAVE_CADERNO_CLIENTES}: cliente fora do CLIENTES_HOJE em: "
+                      + ", ".join(sorted(fora_agenda)[:20]))
+    # a soma do VENDER dos clientes da agenda x a meta do dia da rota no payload (os 5 macros): só o que está
+    # fora de escala (fator de FORA_DE_ESCALA_CLIENTES), o sinal de medida ou unidade errada
+    longe = []
+    for r, d_rota in _rotas(p).items():
+        if r not in soma_rota:
+            continue
+        blocos = [d_rota["indicators"].get(k) or {} for k in M.INDICADORES_VOLUME]
+        metas = [b.get("metaDia") for b in blocos if not b.get("unavailable")]
+        if not metas or any(m is None for m in metas):
+            continue
+        meta = sum(m for m in metas if m > 0)
+        n = FORA_DE_ESCALA_CLIENTES
+        if meta > 0 and soma_rota[r] > 0 and not (meta / n <= soma_rota[r] <= meta * n):
+            longe.append(f"{r} ({soma_rota[r]:,.0f} x {meta:,.0f})")
+    if longe:
+        avisos.append(f"{M.CHAVE_CADERNO_CLIENTES}: soma do VENDER fora de escala contra a meta do dia da rota "
+                      f"(fator de {FORA_DE_ESCALA_CLIENTES}x) em {len(longe)} rota(s) (VENDER x meta do dia): "
+                      + ", ".join(longe[:20]))
+    return erros, avisos
+
+
 def _volume_real(rotas: dict) -> float:
     return sum((d.get("indicators", {}).get(k) or {}).get("real") or 0 for d in rotas.values() for k in M.INDICADORES_VOLUME)
 
@@ -435,6 +515,9 @@ def validar_payload(novo: dict, anterior: dict | None = None) -> tuple[list[str]
     e_it, a_it = _caderno_itens(novo)
     erros += e_it
     avisos += a_it
+    e_cli, a_cli = _caderno_clientes(novo)
+    erros += e_cli
+    avisos += a_cli
     if sum(novo["VISITAS_DIA"]["geral"].values()) == 0:
         avisos.append("nenhuma visita agendada hoje (fim de semana/feriado ou VISITA_HOJE mudou?)")
 

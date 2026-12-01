@@ -118,9 +118,11 @@ class TestChaveNoPayload(unittest.TestCase):
         self.assertEqual(self.p["DIA_ONTEM"], 7)
 
     def test_a_ultima_chave_e_opcional(self):
-        # depois dela só as duas do Caderno de Vendas (PRE_VENDA, MES_ANT_CHEIO), também opcionais
+        # depois dela só as do Caderno de Vendas (PRE_VENDA, MES_ANT_CHEIO, CADERNO_ITENS) e as do caderno do
+        # vendedor (GERENTE_NOMES, CADERNO_CLIENTES), também opcionais
         sem_caderno = [k for k in self.p
-                       if k not in (M.CHAVE_PRE_VENDA, M.CHAVE_MES_ANT_CHEIO, M.CHAVE_CADERNO_ITENS)]
+                       if k not in (M.CHAVE_PRE_VENDA, M.CHAVE_MES_ANT_CHEIO, M.CHAVE_CADERNO_ITENS,
+                                    M.CHAVE_GERENTE_NOMES, M.CHAVE_CADERNO_CLIENTES)]
         self.assertEqual(sem_caderno[-1], "MES_ANTERIOR")
         self.assertEqual(sem_caderno[-2], "SEM_COMPRA_MES")
         self.assertNotIn("MES_ANTERIOR", CHAVES_PAYLOAD)

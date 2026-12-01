@@ -290,8 +290,9 @@ class TestChavesNoPayload(unittest.TestCase):
         cls.f, cls.p = _carrega(cls.cons)
 
     def test_as_duas_ultimas_chaves_sao_opcionais(self):
-        # depois delas so a CADERNO_ITENS (itens da planilha), tambem opcional e a ultima de todas
-        sem_itens = [k for k in self.p if k != M.CHAVE_CADERNO_ITENS]
+        # depois delas a CADERNO_ITENS (itens da planilha) e as duas do caderno do vendedor, tambem opcionais
+        depois = (M.CHAVE_CADERNO_ITENS, M.CHAVE_GERENTE_NOMES, M.CHAVE_CADERNO_CLIENTES)
+        sem_itens = [k for k in self.p if k not in depois]
         self.assertEqual(sem_itens[-2:], [M.CHAVE_PRE_VENDA, M.CHAVE_MES_ANT_CHEIO])
         self.assertEqual(sem_itens[-3], M.CHAVE_MES_ANTERIOR)
         for k in (M.CHAVE_PRE_VENDA, M.CHAVE_MES_ANT_CHEIO):

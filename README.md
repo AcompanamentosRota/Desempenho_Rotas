@@ -2239,6 +2239,156 @@ do item maior que o do macro que o contém, pré-venda maior que o mês); **erro
 
 Só contagens, totais e códigos de rota e gerência: nunca nomes nem códigos de clientes.
 
+### Caderno do vendedor (`GERENTE_NOMES` e `CADERNO_CLIENTES`; seção E16)
+
+Caderno de Vendas, Frente 2 (01/12/2026; R-BO-09, R-BO-11; PN-78). O caderno do vendedor é uma folha A4 paisagem
+por **rota**, impressa de manhã: à esquerda o desempenho da rota no mês (que já está no payload) e à direita a
+**carteira de clientes de hoje**, uma linha por cliente, com o que **VENDER** (itens de volume com a meta do dia
+daquele cliente) e o que **POSITIVAR** (itens de cobertura que o cliente ainda não comprou no mês), o ícone de
+celular quando o cliente tem *Digitalizado B2B = Sim*, e consultor, supervisor e **gerente** no cabeçalho.
+
+> **Nenhuma tela lê estas chaves.** O front as ignora, como já ignora `negHoje`, a `PRE_VENDA`, a `MES_ANT_CHEIO` e
+> a `CADERNO_ITENS`; a folha é o PR seguinte. Depois do merge é preciso rodar **"Atualizar dados" (opção `tudo`)**:
+> a etapa mexe no gerador e no payload, então o site não se atualiza sozinho. Nada muda para o usuário.
+
+Quem decide **quais itens** aparecem em cada rota é o **front**, pela planilha de segmentação (cargo CONSULTOR +
+segmento da rota): o gerador **não lê a planilha** — entrega todos os itens das duas tabelas de índice. Publicar
+dado por cliente no site público foi **autorizado** pela Carol e pelo Helder em 27/11/2026 (PN-79).
+
+Código em `backend/gerador/caderno_clientes.py`; nomes e constantes em `mapeamento.py`
+(`CHAVE_CADERNO_CLIENTES`, `CHAVE_GERENTE_NOMES`, `INDICADORES_CADERNO_CLIENTES_VOL/COB`,
+`AGRUPADORES_CADERNO_CLIENTES_VOL/COB`, `MEDIDA_META_DIA_CLIENTE`, `COL_DIGITALIZADO_B2B`, `COL_NOME_GERENTE`,
+`CADERNO_CLIENTES_LIMITE_S`).
+
+```json
+"GERENTE_NOMES": {"AN": "...", "AP": "...", "...": "..."},
+"CADERNO_CLIENTES": {
+  "DATA": "2026-11-25",
+  "IND_VOL": ["VOL REFRIGERANTES", "...", "DEL VALLE FRUT"],
+  "IND_COB": ["CCTM 2L PET", "...", "SKYY", "B2B"],
+  "ROTAS": {"111": {"1234567": [[[0, 9.3], [6, 4.0]], 5, 1]}}}
+```
+
+Por cliente, `[vender, cobertos, b2b]`:
+
+- **`vender`** = pares `[índice em IND_VOL, meta do dia]`, 1 casa, **só os itens com meta do dia > 0**, na ordem de
+  `IND_VOL`. `[]` = nada a vender hoje; `null` = sem o dado (a medida não veio).
+- **`cobertos`** = **bitmask** (inteiro) dos índices de `IND_COB` que o cliente **já comprou no mês**; 0 = nenhum.
+  O POSITIVAR é o front que deriva (itens do consultor − cobertos). O bitmask foi medido contra uma lista de
+  índices: com 21 itens ele cabe em 7 caracteres e a chave inteira ficou em 335 KB.
+- **`b2b`** = 1 (Sim), 0 (Não) ou `null` (sem a informação) — o atributo *Digitalizado B2B* da base.
+
+As duas são **opcionais** e as **últimas** do payload, depois da `CADERNO_ITENS` e fora de `CHAVES_PAYLOAD`.
+`IND_VOL` (22 itens: os 5 macros + Del Valle Frut + os 16 itens de volume da planilha) e `IND_COB` (21: os 13 do
+ICS GC e dos Novos Negócios + as 3 chaves INC + os 4 itens de cobertura da planilha + o **B2B no fim**) são
+tabelas de índice como `SEGS` e `DIAS`: **só acrescentar no fim**. As duas saem das tabelas que já existem
+(`M.INDICADORES_CADERNO_VOL`/`_COB`), sem nenhuma lista nova escrita à mão.
+
+#### Os clientes são os da agenda de hoje
+
+São os do `CLIENTES_HOJE` do próprio payload (campo `VISITA_HOJE` da base), nas rotas do payload que têm agenda.
+Rota sem agenda hoje fica fora, e também as rotas que o painel esconde (`VIRTUAIS_ROTAS`, que já traz as ocultas
+`"{GC}-EV"`), que não têm vendedor; **Neutraliza continua**, porque tem.
+
+#### O VENDER é a meta do dia do CLIENTE (premissa a confirmar)
+
+A meta do dia do cliente sai de **`META_NEG` com `DATA_MOVIMENTO` = hoje** — o mesmo filtro do `negHoje` — por
+`CD_CLIENTE` × agrupador, declarada numa constante única (`M.MEDIDA_META_DIA_CLIENTE`): trocá-la é trocar uma
+linha. A rota é a da **agenda**, nunca a da linha de meta (a consulta não leva `CD_ROTA_Clien` no groupby), então
+cliente transferido no meio do mês tem a meta somada nele. Item com valor ≤ 0 não entra; o B2B em R$ não entra no
+VENDER (R-BO-09).
+
+A seção **E16a** mediu as candidatas do `$metadata` em 01/12/2026, e o resultado é o motivo de isto ser uma
+premissa e não uma decisão:
+
+| Candidata | No grão do cliente? | O que mediu |
+|---|---|---|
+| `META_RECUPERAVEL_ROTA` (a meta do dia da ROTA no painel) | — | **zerada** em 202610, 202611 e 202612, por rota e por cliente |
+| `META_DIA` (a meta do dia antiga) | — | **zerada** nos mesmos três meses |
+| `META_RECUP_ROTA_CONGELADA` | **sim**, e por dia | **assinada**: negativa em várias rotas (G1 em 30/11: 111 = −10.411) e não bate com a META_NEG |
+| `META_NEG` (a premissa) | sim, e por dia | G1 em 30/11: 86.790 cx, igual à soma por rota do `negHoje` bruto |
+| `FX_META_NEG_CXU` | sim | a mesma META_NEG em **Cx Unitária** (66.952 contra 86.790 em caixa padrão) |
+
+Como a meta do dia da ROTA está zerada na fonte neste momento (é o mesmo motivo de o painel estar em fechamento),
+**a comparação "soma dos clientes × meta do dia da rota" não diz nada hoje**: ela sai na E16a e na E16e para a
+Karen decidir quando a fonte tiver o mês novo.
+
+#### O POSITIVAR vem do que o cliente já comprou
+
+Cobertura do mês do cliente: `FX_COBERTURA_REALIZADO` > 0, sem NF cancelada (R-FNT-13), por `CD_CLIENTE` ×
+agrupador, **em qualquer rota** — o vendedor quer saber se o cliente comprou o item no mês, não em que rota a
+venda caiu. O **KS TT não é filtrado aqui**: quem decide se o cliente é elegível (os 4 segmentos foco) é o front,
+pelo segmento do `CLIENT_ROSTER`.
+
+#### Os dois B2B, diferentes de propósito
+
+- o **item `B2B`** de `IND_COB` é "comprou pelo B2B no mês": `ORIGEM_Pedido` eq `'B2B'`, numa consulta **sem
+  agrupador no groupby** (com agrupador a mesma venda se repete nos ~750 agrupadores sobrepostos);
+- o **campo `b2b`** do cliente é o atributo *Digitalizado B2B* da base (`FL_DIGITALIZADO_B2B`, a mesma coluna que a
+  E15d só tinha conferido existir). Valores na base em 01/12/2026: **só `'Sim'` (19.298 linhas) e `'Não'`
+  (74.380)**; qualquer outro valor, ou cliente sem linha, vira `null` — nunca 0 ("Não").
+
+Sem `ORIGEM_Pedido` no `$metadata`, o item B2B **sai do fim de `IND_COB`** (o front acha o item pelo nome, então
+nenhuma posição se move), com aviso no log — nunca um bit 0 fingindo "não comprou".
+
+#### Gerente
+
+`GERENTE_NOMES` sai de **`DS_NOME_GC_ATUAL`** da base de clientes, a única candidata: `DS_NOME_GC_ANTERIOR` é o
+gerente *anterior* e `DS_NOME_GC_ATUAL_Clien` é a mesma coluna vista do lado do cliente no modelo de vendas. A
+gerência de cada linha sai do prefixo do supervisor, a regra do payload. Conferido em 01/12/2026: **um nome por
+gerência nas 16** (PA/DI, GU/PO, IT/MO e UR/RI compartilham o gerente, como as gerências agrupadas do
+Datasphere). Gerência com mais de um nome = **a chave não é criada**, com aviso no log.
+
+#### Dia não útil, fechamento e falha
+
+- Sem `Calendario.hoje_util` (sábado, domingo, feriado) ou no **fechamento do mês**, a `CADERNO_CLIENTES` **não é
+  gerada**: não há meta do dia (R-MES-08). Nesse caso **nenhuma consulta de dado roda** — só a do nome do gerente,
+  porque a folha da gerência também é impressa no fechamento. *Premissa confirmada pela Karen no PR.*
+- Sem **nenhuma** linha de meta de hoje com valor (o planejamento do dia não entrou), o `vender` fica `null` em
+  todos os clientes, com aviso — a mesma regra do `negHoje`, para a folha não dizer "nada a vender hoje".
+- As quatro consultas (mais a do gerente) rodam em threads **daemon** junto com as do mês, com limite próprio
+  (`M.CADERNO_CLIENTES_LIMITE_S`, 90 s) e no máximo `caderno_clientes.SIMULTANEAS` (3) em voo. Falha, estouro de
+  tempo ou valor inválido = as chaves ficam **fora**, com aviso, e a rodada segue. A do gerente é independente: se
+  só ela falhar, a `CADERNO_CLIENTES` continua.
+- **Validação** (`validacao._caderno_clientes`): só **avisa** — chave ausente em dia útil, rota com agenda e sem
+  cliente na chave, cliente fora do `CLIENTES_HOJE` e soma do VENDER **fora de escala** contra a meta do dia da
+  rota (fator de `FORA_DE_ESCALA_CLIENTES` = 10; são medidas diferentes de propósito, então só um erro de medida ou
+  de unidade dispara). **Erro** só para `NaN`/`inf` e meta do dia negativa dentro do VENDER.
+
+#### Custo medido (01/12/2026, dado real)
+
+Simulando um dia útil normal (`--hoje 2026-11-25`, porque 01/12 está em fechamento), 223 rotas e 6.487 clientes de
+agenda: `CADERNO_CLIENTES` **+334,9 KB** e `GERENTE_NOMES` +0,5 KB; 3,40 pares no VENDER por cliente (máximo 15) e
+5,93 dos 21 itens já cobertos. Nas duas rodadas **pareadas** (uma atrás da outra), o `gerar.py` foi de **108 s
+(main) para 111 s (branch)** e as consultas por cliente levaram 58 s em paralelo com as do mês. O `gerar.py` grava
+`caderno_clientes_s` e `caderno_clientes_espera_s` no log e no `GITHUB_OUTPUT`.
+
+**Como conferir** (seção **E16** do "Conferir tendência", com rede, depois da E12; local:
+`python scripts/conferir_tendencia.py --saida DIR`, com `DIR` **fora** do repositório; e, depois do `gerar.py`,
+`--e16 DIR/payload.json` sem rede, que também roda junto da `--e11`):
+
+- **E16a** as candidatas de meta do dia por cliente (tabela acima), com a soma por rota de cada uma contra o
+  `META_RECUPERAVEL_ROTA` da rota e o `negHoje` bruto, e as rotas com diferença maior que 1 cx.
+- **E16b** cobertura por cliente × `COBERTOS` do painel: todo cliente da agenda que está em `COBERTOS[rota][item]`
+  tem de aparecer coberto aqui (violações esperadas: 0), e quantos aparecem cobertos aqui e **não** no painel
+  (compra em outra rota), por gerência. Com rede isso é comparado com o payload **publicado**; a conferência
+  **exata** é a da parte do payload, onde as duas chaves vivem no mesmo arquivo.
+- **E16c** B2B: os valores distintos de `FL_DIGITALIZADO_B2B` e, por gerência, quantos clientes da agenda com
+  Sim / Não / sem informação e quantos compraram pelo B2B no mês.
+- **E16d** o nome do gerente: as candidatas e quantos nomes por gerência (nome de pessoa **nunca** vai para o
+  relatório).
+- **E16e** o que as chaves vão trazer, pelas funções do próprio gerador: rotas, clientes, média de itens no VENDER
+  e no POSITIVAR, tamanho, tempo, e a soma do VENDER por gerência ao lado da meta do dia da rota e do `negHoje`.
+- **E16f** aceite **opcional** contra a tela do SAC: com `backend/conferencia/sac/cliente_dia_AAAA-MM-DD.csv`
+  (`;`, colunas `Rota;PV;Item;MetaDia`, 1ª linha `#` com a fonte e o horário — formato digitado à mão, como o
+  `itens_*.csv`), compara por rota × item com tolerância de 0,1 cx. **Qualquer DIVERGE é para parar e relatar.**
+  Sem o arquivo: "sem tela do SAC para os clientes nesta data".
+- **E16 (payload)** a chave gravada × o que a E16 mediu, os clientes fora do `CLIENTES_HOJE`, a conferência exata
+  da cobertura contra o `COBERTOS`, a soma do VENDER × a meta do dia da rota e o que a validação diz.
+
+Só contagens, totais e códigos de rota e de gerência: **nunca nome nem código de cliente** no relatório (há teste
+que varre os PVs do payload no texto da seção).
+
 Diferenças em relação ao arquivo que era montado à mão:
 - **Visitas de hoje**: vêm do campo `VISITA_HOJE` do SAP e incluem clientes com mais de um dia de
   visita (ex.: "Ter - Sex"); o arquivo antigo só contava quem tinha exatamente o dia de hoje.

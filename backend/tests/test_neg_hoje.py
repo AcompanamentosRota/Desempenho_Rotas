@@ -152,7 +152,9 @@ class TestFontes(unittest.TestCase):
         self.assertEqual((ev["meta"], ev["real"], ev["negRestante"], ev["negHoje"]), (0, 12.0, 0.0, 0.0))
 
     def test_consulta(self):
-        hoje = [c for c in self.cons.chamadas if CM.META_NEG in c[1] and c[2] and "DATA_MOVIMENTO eq" in c[2]]
+        # só as por ROTA x agrupador: a do caderno do vendedor (CADERNO_CLIENTES) é por CD_CLIENTE
+        hoje = [c for c in self.cons.chamadas
+                if CM.META_NEG in c[1] and CM.CLIENTE not in c[1] and c[2] and "DATA_MOVIMENTO eq" in c[2]]
         self.assertEqual(len(hoje), 1)                                  # pela rota da meta (a curva ficou nela)
         self.assertEqual(hoje[0][1], (CM.META_ROTA, CM.AGRUPADOR, CM.META_NEG))   # data só no $filter
         self.assertIn("DATA_MOVIMENTO eq 2026-10-13", hoje[0][2])
@@ -165,8 +167,8 @@ class TestFontes(unittest.TestCase):
 
     def test_nenhum_outro_numero_muda(self):
         # a mesma fonte sem a consulta de hoje (falha): só o campo novo muda (null em todas as rotas)
-        def falha(sel, filtro):
-            return CM.META_NEG in sel and "DATA_MOVIMENTO eq" in (filtro or "")
+        def falha(sel, filtro):   # só a consulta por rota (a por CD_CLIENTE é a do caderno do vendedor, PN-78)
+            return CM.META_NEG in sel and CM.CLIENTE not in sel and "DATA_MOVIMENTO eq" in (filtro or "")
         f = fontes.carregar(ConsultaFalsa(_dados(), falha=falha), AGORA)
         p = montar_payload(f)
         for r in ("111", "G1-EV"):
@@ -189,7 +191,8 @@ class TestFontes(unittest.TestCase):
         ind = _ind(montar_payload(f))
         # Refrigerantes pela rota do cliente: mês 80, restante 30, hoje 10 -> 120 x 30/80 = 45 e 120 x 10/80 = 15
         self.assertEqual((ind[REF]["negRestante"], ind[REF]["negHoje"], ind[REF]["metaNegClientes"]), (45.0, 15.0, 80.0))
-        hoje = [c for c in cons.chamadas if CM.META_NEG in c[1] and "DATA_MOVIMENTO eq" in (c[2] or "")]
+        hoje = [c for c in cons.chamadas if CM.META_NEG in c[1] and CM.CLIENTE not in c[1]
+                and "DATA_MOVIMENTO eq" in (c[2] or "")]
         self.assertEqual({c[1][0] for c in hoje}, {CM.META_ROTA, CM.ROTA})   # a da rota da meta falhou (e por gerência)
 
     def test_sem_linha_de_hoje(self):
@@ -204,7 +207,8 @@ class TestFontes(unittest.TestCase):
         cons = ConsultaFalsa(_dados())
         p = montar_payload(fontes.carregar(cons, datetime(2026, 10, 17, 9, 0)))     # sábado
         self.assertTrue(all(b.get("negHoje") is None for b in _ind(p).values()))
-        self.assertFalse([c for c in cons.chamadas if CM.META_NEG in c[1] and "DATA_MOVIMENTO eq" in (c[2] or "")])
+        self.assertFalse([c for c in cons.chamadas if CM.META_NEG in c[1] and CM.CLIENTE not in c[1]
+                and "DATA_MOVIMENTO eq" in (c[2] or "")])
 
     def test_fechamento(self):
         d = _dados()
@@ -215,7 +219,8 @@ class TestFontes(unittest.TestCase):
         p = montar_payload(fontes.carregar(cons, datetime(2026, 11, 3, 9, 0)))
         self.assertTrue(p["FECHAMENTO"])
         self.assertTrue(all(b.get("negHoje") is None for b in _ind(p).values()))
-        self.assertFalse([c for c in cons.chamadas if CM.META_NEG in c[1] and "DATA_MOVIMENTO eq" in (c[2] or "")])
+        self.assertFalse([c for c in cons.chamadas if CM.META_NEG in c[1] and CM.CLIENTE not in c[1]
+                and "DATA_MOVIMENTO eq" in (c[2] or "")])
 
 
 class TestValidacao(unittest.TestCase):
