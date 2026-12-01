@@ -5,7 +5,7 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
 
 ## Estrutura e comandos
 
-- `frontend/`: site publicado. JS clássico (sem build, sem módulos ES): `config.js` → `nucleo.js` → `app.js` → `resumo.js` → `ritmo.js` → `backoffice.js` → `caderno.js` → `main.js`,
+- `frontend/`: site publicado. JS clássico (sem build, sem módulos ES): `config.js` → `nucleo.js` → `app.js` → `resumo.js` → `ritmo.js` → `backoffice.js` → `caderno_planilha.js` (dados da planilha de segmentação, gerado) → `caderno.js` → `main.js`,
   todos com `defer` e compartilhando globais (`P`, `DATA`, `sel`, `RS`, `RT`, `BO`, `CAD`, `NUCLEO`...). Dados em `frontend/data/` (gerados, não editar à mão).
 - `backend/`: `odata/` (cópia do kit `C:\Users\luan.arantes\Documents\Teste_ODATA`, sem pandas), `gerador/`, `scripts/`, `tests/`.
 - Testes (sem rede, stdlib `unittest`): `cd backend && python -m unittest discover -s tests -t .`
@@ -738,14 +738,54 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   indicador**, com o rótulo curto na frente e o texto da `notaVirtuais`: `REFRI · Inclui clientes de rotas eventuais
   (EV*): Real 14,8` e `REFRI · Inclui rotas virtuais: Meta X · Real Y` (cada um num `span.cadNota`, que é o que os
   testes leem). Sem resíduo, sem nota. (Resíduo da G2 em Refrigerantes, 27/11: 14,8 cx.)
-  **Itens**: Volume = os 5 macros + Del Valle Frut só na gerência que tem o indicador (R-VOL-14). Cobertura = os 13
-  do ICS GC e dos Novos Negócios + as 3 chaves INC, cada um UMA vez, na ordem dos `GROUPS` do payload, com o selo
-  dizendo os dois grupos quando for o caso (ARTD KO, CERVEJAS e CERVEJAS 600ML RETORNAVEL); **IMPERDOAVEIS e
-  VENDAZERO fora** (R-ESC-08). Os itens INC seguem o ICS (R-INC-01): o Real é o do `agrega`, sem `rotasInc`. Os itens
-  da planilha de segmentação (Sabores TT, Sucos, Refri SS, Monster...) **não entram na tela** (R-BO-08, R-BO-11,
-  PN-77). Desde 30/11/2026 eles existem no payload, na chave `CADERNO_ITENS` (lista FECHADA, acima): o que falta é a
-  tela lê-la, em PR próprio — nenhum front lê a chave ainda. Prêmia Band e Desafio Q4 continuam sem agrupador no
-  gerador. Rótulos curtos e selos ficam em `CAD_ROTULOS`, no topo.
+  **Itens: quem decide os cartões é a PLANILHA DE SEGMENTAÇÃO** (R-BO-08, R-BO-12; decisões da Karen de 30/11/2026;
+  `frontend/js/caderno_planilha.js`, global `CAD_PLANILHA` congelado, GERADO da planilha — **não editar à mão**,
+  regenerar; entra no `index.html` com um `<script defer>` logo ANTES do `caderno.js`). Até 30/11 a lista era fixa no
+  código (os 5 macros + Del Valle Frut no Volume; os 13 do ICS GC / Novos Negócios + as 3 INC na Cobertura).
+  O arquivo traz `escopos` (o SEGMENTO da unidade dona da folha: `MISTA` / `SEGMENTADA` / `null`), `itens` (uma linha
+  por item x programa x cargo x segmento, com `fonte` = `'ind'` (indicador do painel, pelo `NUCLEO.agrega`) ou
+  `'itv'`/`'itc'`/`'itf'` (a chave `CADERNO_ITENS`, posição de `chave` em `IND_VOL`/`IND_COB`/`IND_FAT` **sempre pelo
+  NOME**)) e `ordemProgramas` (FOCO, ICS GC, PERFORMANCE, TODOS A BORDO, NOVOS NEGÓCIOS, PREMIA BAND, PLUS,
+  DESAFIO Q4, CAMPARI CLUB).
+  **Quais cartões cada folha tem**: cargo `GERENTE COMERCIAL` na folha da GC, `SUPERVISOR` na da SV, `TODOS` nas duas;
+  segmento = o da unidade DONA da folha (níveis independentes), `TODOS` nos dois. **Premissa declarada**: supervisão
+  que TEM folha e está com segmento `null` na planilha usa o segmento da GERÊNCIA (hoje só SV.G3.3 e SV.PA.4, que têm
+  rotas sem página mas não são só-Neutraliza; a só-Neutraliza segue sem folha, R-BO-12).
+  **Um cartão por par (fonte, chave)**, com TODOS os programas daquele escopo como selos (R-BO-07): "REFRI SABORES" e
+  "SABORES TT" viram UM cartão (`itv` SABORES TT); "CERVEJA TOTAL" é o cartão CERVEJAS do painel na cobertura e o
+  macro VOL CERVEJAS no volume. Folha de **Volume** = tipos VOLUME e FATURAMENTO (o faturamento no fim, R-BO-12 g);
+  folha de **Cobertura** = COBERTURA; tipo REVERSÃO (Venda Zero) não entra (R-ESC-08). **Ordem**: pelo 1º programa do
+  cartão em `ordemProgramas`, empate pela ordem do arquivo, e os 5 macros sempre na frente (R-VOL-04).
+  **Selos** = os programas, com os rótulos de `CAD_PROGRAMAS` ('Foco', 'ICS GC', 'Performance', 'Todos a Bordo',
+  'Novos Neg.', 'Prêmia Band', 'Plus', 'Desafio Q4', 'Campari Club'); `CAD_ROTULOS` virou `chave -> rótulo curto`
+  (o selo NÃO sai mais dela) e ganhou os itens. Tag de segmento (FOCO / FOCO 600) igual.
+  **Números dos itens** (`blocoItem`): soma as rotas da linha ignorando `null` (rota sem o item: não soma e NÃO vira
+  0), com a forma do `NUCLEO.agrega` para as células saírem pelo MESMO caminho — Tend. % = Σtendência ÷ Σmeta, e o
+  `gap` da cobertura pela conta do `agrega` (teto(Meta x DIA_HOJE / T) − Real) para a `metaDiaCobertura` responder
+  igual. Faturamento (B2B em R$): **R$ inteiro**, Ritmo como a cobertura (premissa declarada), Meta dia vazia, e sem
+  R. M.A / Pré-v. (o B2B não está na `PRE_VENDA`/`MES_ANT_CHEIO`). Fechamento: Tend., Ritmo e Meta dia em "—".
+  **Sem dado** (payload sem `CADERNO_ITENS`, item fora do `IND_*`, ou todas as rotas `null`): o cartão aparece com as
+  células vazias e `CAD_SEM_DADO` ("sem dado") no lugar do %, sem erro e sem quebrar a folha — nunca valor simulado.
+  É DIFERENTE de "sem meta", que é o indicador do painel indisponível.
+  **DEL VALLE FRUT**: o cartão fixo de hoje (só G2, pelo extra do painel) SAIU; quem o traz é a planilha, pela chave
+  `itv` DEL VALLE FRUT, nas unidades SEGMENTADAS — e o cartão é o MESMO (provado célula a célula; na G2 as 18 rotas
+  dão os mesmos números, PR #70). Sem a planilha (`CAD_PLANILHA` ausente), o Caderno volta à lista fixa de antes.
+  **Eisenbahn 600ml (decisão da Karen, 30/11/2026: "o item eisenbahn 600ml deve aparecer")**: o arquivo gerado NÃO
+  trazia o item — no bloco Todos a Bordo havia só uma linha `EISENBAHN` apontando para a chave `EISENBAHN`, que é a
+  cobertura do ICS GC, e o `INC EISENBAHN 600ML` não aparecia em folha nenhuma. Foram ACRESCENTADAS À MÃO duas
+  linhas (`EISENBAHN 600ML` -> `INC EISENBAHN 600ML`, COBERTURA, TODOS A BORDO, MISTA, nos cargos GERENTE COMERCIAL
+  e SUPERVISOR, espelhando o `HEINEKEN 600ML`), com o aviso no cabeçalho do arquivo: **a mesma linha precisa entrar
+  na planilha de origem**, senão a próxima regeneração derruba o cartão. Fica em aberto para a Karen se a linha
+  `EISENBAHN` do bloco Todos a Bordo deveria apontar para a chave do 600ml em vez da do ICS GC (hoje ela faz o
+  cartão EISENBAHN do ICS carregar os dois selos; medido: nos dois caminhos dá 17 cartões e 159 páginas, muda só o
+  selo daquele cartão).
+  Medido no payload de 30/11/2026: GC mista Volume 8 / Cobertura **17**; GC.AT (segmentada) 19 / 5; SV mista 11 /
+  **20**; SV segmentada 20 / 5. As folhas do PDF das 16 gerências foram de 123 para **159**: a cobertura da mista
+  tinha EXATAMENTE 16 cartões (uma folha cheia) e com o 17º quebra em duas, deixando a 2ª folha com um cartão só —
+  consequência conhecida e aceita do item novo, não da forma de declará-lo. A quebra em folhas é a de hoje
+  (`cadLinhasGrade`): só o nº de cartões muda.
+  Testes: Parte AR ((4), (4b), (4c), (4d), (11), (14), (31)) e `caderno_invariantes.js` (que lê o MESMO
+  `caderno_planilha.js`, por fora do front); com dado real, os blocos (a)-(l) do `conferencia_real.test.js`.
   **Grade e quebra em folhas (a parte nova do layout)**: a `.cadFolha` é um grid de três faixas —
   `grid-template-rows: auto var(--cad-grade) 1fr` — com a grade de **altura FIXA** (`--cad-grade` 920 px = o
   `CAD_PAG.altGrade` do caderno.js; a Parte AR trava os dois juntos) e o rodapé colado no pé (`align-self:end`):
@@ -764,8 +804,9 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   nunca ao `render()` local: só o `BO.render()` escreve o `#boEsc`, e ele o monta a partir do `CAD.escopoCaderno()`
   ANTES de chamar o `CAD.render()` (defeito de 23/11/2026; teste (23) da Parte AR). Não há laço: o `caderno.js` não
   cita `BO` em nenhum outro ponto.
-  **A etapa dos cartões NÃO toca** `app.js`, `nucleo.js`, `resumo.js`, `ritmo.js`, `backoffice.js`, `main.js`,
-  `config.js`, `index.html`, `backend/**`, `.github/**`, `frontend/data/**` nem `docs/**`. CSS: bloco próprio no fim
+  **O Caderno NÃO toca** `app.js`, `nucleo.js`, `resumo.js`, `ritmo.js`, `backoffice.js`, `main.js`,
+  `config.js`, `backend/**`, `.github/**`, `frontend/data/**` nem `docs/**`. Do `index.html` só a LINHA do
+  `<script src="js/caderno_planilha.js" defer>`, logo antes da do `caderno.js` (a etapa de 30/11/2026). CSS: bloco próprio no fim
   do `app.css`, entre `/* Caderno de Vendas */` e `/* fim do Caderno de Vendas */` (não tirar esses comentários: os
   testes os usam), só com seletores `.boAbas*`, `.cad*` e `.cadOff`; as classes de dentro da tabela do cartão
   (`un`, `ma`, `meta`, `real`, `dif`, `pct`, `tend`, `pv`, `dia`, `tot`, `neu`, `neg`) ficam SEMPRE no escopo
@@ -794,8 +835,9 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   a quebra em partes pode somar mais páginas que isso (a cobertura de uma supervisão com muitas rotas vira 2 folhas).
   **Com o layout em cartões, cada folha JÁ é uma página A4**: a quebra é a cada `porFolha` cartões (acima), então
   **não há mais passada de medição nem paginação por bloco** — `cadernoPaginas` e o uso do `RS.paginas` SAÍRAM do
-  caderno.js (o `RS.paginas` em si não mudou: o Resumo continua com ele). Na G2 de 27/11 são **10** páginas (eram 12
-  antes da R-BO-12) e **123** nas 16 gerências (eram 145).
+  caderno.js (o `RS.paginas` em si não mudou: o Resumo continua com ele). Com os cartões pela planilha (30/11/2026)
+  a G2 tem **12** páginas e as 16 gerências somam **159** (eram 10 e 123 com a lista fixa; 12 e 145 antes da
+  R-BO-12). A folha segmentada é a que mais cresce: a GC.AT foi de 6 para 9 páginas.
   **Geração** (molde do `exporta()` do `ritmo.js`): guarda `ocupado`; o `confirm("Exportar N páginas?")` só acima de
   12 páginas, ANTES de carregar as bibliotecas; `document.fonts.ready` antes de fotografar; palco `div.cad-palco`
   fora da tela (`aria-hidden`, FORA do `#cadFolhas`: as invariantes leem `#cadFolhas .cadFolha`) com a MESMA marcação

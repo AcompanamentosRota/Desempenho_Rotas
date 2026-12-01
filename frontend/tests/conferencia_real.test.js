@@ -48,6 +48,8 @@ const BO_INV = require('./backoffice_invariantes.js');
 const CAD_INV = require('./caderno_invariantes.js');
 
 const FRONT = path.resolve(__dirname, '..');
+// pasta dos js do front: a conferência do Caderno lê daí o `caderno_planilha.js` (R-BO-08), o mesmo arquivo que o navegador lê
+const DIR_JS = path.join(FRONT, 'js');
 const PAYLOAD = process.env.PAYLOAD_REAL, ONLINE = process.env.ONLINE_REAL;
 
 function carregaPlaywright(){
@@ -2485,6 +2487,21 @@ describe('Caderno de Vendas com dado real (Frente 2)', {skip: pular}, () => {
     {cwd: path.resolve(FRONT, '..'), stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024}).toString(); }
     catch(e) { return null; } };
 
+  /* PDF de verdade: html2canvas e jsPDF (as versões do CONFIG.CDN) vindos dos pacotes npm, servidos no lugar do
+     cdnjs — o mesmo jeito do front.test.js. Sem os pacotes, a parte do PDF é pulada (as capturas continuam). */
+  const LIBS_PDF = (() => {
+    const busca = [path.resolve(FRONT, '..'), ...(process.env.NODE_PATH || '').split(path.delimiter).filter(Boolean)];
+    try {
+      return {html2canvas: require.resolve('html2canvas/dist/html2canvas.min.js', {paths: busca}),
+              jspdf: require.resolve('jspdf/dist/jspdf.umd.min.js', {paths: busca})};
+    } catch(e) { return null; }
+  })();
+  const serveLibs = async page => page.route(/cdnjs\.cloudflare\.com/, r => {
+    const arq = /html2canvas/.test(r.request().url()) ? LIBS_PDF.html2canvas : LIBS_PDF.jspdf;
+    r.fulfill({status: 200, contentType: 'text/javascript', body: fs.readFileSync(arq),
+               headers: {'access-control-allow-origin': '*'}});
+  });
+
   const vaiCaderno = async page => {
     await page.click('#boAba-caderno');
     await page.waitForFunction(() => !document.getElementById('cad').hidden &&
@@ -2503,14 +2520,14 @@ describe('Caderno de Vendas com dado real (Frente 2)', {skip: pular}, () => {
     for(const gc of ESCOLHIDAS){
       await escolhe(page, 'cadNivel', 'gc');
       await escolhe(page, 'cadGc', gc);
-      linhas.push(await CAD_INV.confereCaderno(page, P, {nivel: 'gc', gc}, `GC.${gc}`));
+      linhas.push(await CAD_INV.confereCaderno(page, P, {nivel: 'gc', gc}, `GC.${gc}`, DIR_JS));
       await escolhe(page, 'cadNivel', 'sv');
       const svs = await page.$$eval('#cadSv option', os => os.map(o => o.value));
       // R-BO-12: o seletor traz as supervisões COM FOLHA (sem a das rotas ocultas das EV* e sem a só de Neutraliza)
       assert.deepEqual(svs, CAD_INV.svsComFolha(P, gc), `${gc}: as supervisões do seletor`);
       for(const sv of svs){
         await escolhe(page, 'cadSv', sv);
-        linhas.push(await CAD_INV.confereCaderno(page, P, {nivel: 'sv', gc, sv}, sv));
+        linhas.push(await CAD_INV.confereCaderno(page, P, {nivel: 'sv', gc, sv}, sv, DIR_JS));
       }
     }
     assert.deepEqual(erros, []);
@@ -2660,6 +2677,67 @@ describe('Caderno de Vendas com dado real (Frente 2)', {skip: pular}, () => {
       `${c.paginas} páginas${c.soNeutraliza ? ` (sem folha: ${c.soNeutraliza})` : ''}`).join('; '));
   });
 
+  /* Capturas e PDFs da etapa dos cartões pela planilha (R-BO-08). As imagens e os PDFs vão para uma pasta FORA do
+     repositório (`CAPTURAS_CAD`, ou a pasta temporária do sistema): nada disso é versionado. Além de gravar, o teste
+     confere o que importa — sem rolagem lateral, nada cortado (as invariantes de geometria) e nenhum erro no
+     console — nas duas larguras pedidas. */
+  test('(l) capturas 1440 e 390 px da GC.G2, GC.AT e SV.G2.3, e o PDF da G2 e da AT', async () => {
+    const destino = process.env.CAPTURAS_CAD || path.join(require('node:os').tmpdir(), 'caderno-capturas');
+    fs.mkdirSync(destino, {recursive: true});
+    const alvos = [{gc: 'G2'}, {gc: 'AT'}, {gc: 'G2', sv: 'SV.G2.3'}]
+      .filter(a => GCS.includes(a.gc) && (!a.sv || CAD_INV.svsComFolha(P, a.gc).includes(a.sv)));
+    const feitas = [];
+    for(const larg of [1440, 390]){
+      const {page, ctx, erros} = await abre(larg);
+      await entra(page, {perfil: 'bo', gc: GCS[0]});
+      await vaiCaderno(page);
+      for(const a of alvos){
+        await escolhe(page, 'cadNivel', 'gc');
+        await escolhe(page, 'cadGc', a.gc);
+        if(a.sv){ await escolhe(page, 'cadNivel', 'sv'); await escolhe(page, 'cadSv', a.sv); }
+        const nome = (a.sv || 'GC.' + a.gc).replace(/[^\w.+-]/g, '_');
+        // a folha de Volume e a de Cobertura: uma imagem por FOLHA desenhada
+        const folhas = await page.$$('#cadFolhas .cadFolha');
+        for(let i = 0; i < folhas.length; i++){
+          const t = await folhas[i].evaluate(f => f.dataset.folha + f.dataset.parte);
+          const arq = path.join(destino, `${nome}_${t}_${larg}px.png`);
+          await folhas[i].screenshot({path: arq});
+          feitas.push(path.basename(arq));
+        }
+        // sem rolagem lateral da PÁGINA e nada cortado nas folhas (as invariantes de geometria)
+        const rola = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+        assert.equal(rola, false, `${nome} em ${larg}px: a página rolou de lado`);
+        for(const g of await page.evaluate(CAD_INV.LE_GEO)){
+          assert.deepEqual(g.cortes, [], `${nome} em ${larg}px/${g.tipo}${g.parte}: texto cortado`);
+          assert.equal(g.estoura, 0, `${nome} em ${larg}px/${g.tipo}${g.parte}: cartão transbordando`);
+        }
+      }
+      assert.deepEqual(erros, [], `erros no console em ${larg}px`);
+      await ctx.close();
+    }
+    // os PDFs da G2 e da AT, do mesmo jeito que o botão gera (só com os pacotes npm das versões do CONFIG.CDN)
+    const pdfs = [];
+    for(const gc of (LIBS_PDF ? ['G2', 'AT'] : []).filter(g => GCS.includes(g))){
+      const {page, ctx, erros} = await abre(1440);
+      await serveLibs(page);
+      await entra(page, {perfil: 'bo', gc: GCS[0]});
+      await vaiCaderno(page);
+      await escolhe(page, 'cadGc', gc);
+      const n = await page.evaluate(() => CAD.paginas().pags.length);
+      page.on('dialog', d => d.accept());        // só pergunta acima de 12 páginas
+      const [baixado] = await Promise.all([page.waitForEvent('download', {timeout: 600000}),
+        page.click('#cadPdf')]);
+      const arq = path.join(destino, `Caderno_${gc}.pdf`);
+      await baixado.saveAs(arq);
+      const kb = Math.round(fs.statSync(arq).size / 1024);
+      pdfs.push(`${path.basename(arq)} (${n} páginas, ${kb} KB)`);
+      assert.deepEqual(erros, [], `erros no console ao gerar o PDF da ${gc}`);
+      await ctx.close();
+    }
+    console.log(`# Caderno pela planilha — capturas em ${destino}: ${feitas.length} imagens ` +
+      `(${feitas.join(', ')}); PDFs: ${LIBS_PDF ? pdfs.join('; ') : 'pulados (html2canvas/jspdf não instalados)'}.`);
+  });
+
   test('(i) antes x depois: painel, Resumo, Painel de Ritmo e a aba "Tabela" do Back Office iguais à main', async () => {
     const velhos = {'/js/caderno.js': daMain('js/caderno.js'), '/css/app.css': daMain('css/app.css')};
     for(const [k, v] of Object.entries(velhos)) assert.ok(v, `não achei ${k} em ${REF_PRE_CAD}`);
@@ -2739,10 +2817,20 @@ describe('Caderno de Vendas com dado real (Frente 2)', {skip: pular}, () => {
     const troca = Object.fromEntries(Object.entries(velhos).map(([k, v]) => [k, () => v]));
     const novo = await abre(1440), velho = await abre(1440, undefined, troca);
     for(const {page} of [novo, velho]){ await entra(page, {perfil: 'bo', gc: GCS[0]}); await vaiCaderno(page); }
-    const leDef = pg => pg.evaluate(() => [...document.querySelectorAll('.cadFolha .cadDef span:first-child')]
-      .map(x => x.textContent));
+    /* As DEFINIÇÕES do rodapé (a frase fixa), sem as notas do resíduo que vêm concatenadas depois dela: as notas
+       são comparadas cartão por cartão acima, e a ORDEM delas segue a ordem dos cartões, que a planilha mudou de
+       propósito. Também dedupe: a frase se repete em cada folha, e o nº de folhas mudou. */
+    const leDef = async pg => [...new Set((await pg.evaluate(() =>
+      [...document.querySelectorAll('.cadFolha .cadDef span:first-child')].map(x => x.textContent)))
+      .map(t => t.split('todos os selos.')[0] + 'todos os selos.'))];
     let celulas = 0, escopos = 0, folhasSaem = [];
-    const linhas = [];
+    const linhas = [], saiuCartao = new Set();
+    /* chaves que a planilha traz como ITEM (fonte itv/itc/itf) e chaves que ela traz do PAINEL: um mesmo
+       nome pode ser os dois (POWERADE é cobertura no painel e volume na planilha), então a interseção do
+       antes x depois usa as do painel. */
+    const PL_REAL = CAD_INV.lePlanilha(DIR_JS);
+    const ITENS_PL = new Set(PL_REAL.itens.filter(l => l.fonte !== 'ind').map(l => l.chave));
+    const PAINEL_PL = new Set(PL_REAL.itens.filter(l => l.fonte === 'ind').map(l => l.chave));
     for(const gc of GCS){
       // as supervisões que continuam (recontadas do payload) e as que saem
       const comFolha = CAD_INV.svsComFolha(P, gc), neutras = CAD_INV.svsSoNeutraliza(P, gc);
@@ -2766,31 +2854,47 @@ describe('Caderno de Vendas com dado real (Frente 2)', {skip: pular}, () => {
         }
         const [a2, b2] = [await velho.page.evaluate(CAD_INV.LE_CAD), await novo.page.evaluate(CAD_INV.LE_CAD)];
         const onde = `${gc}${e.sv ? '/' + e.sv : ''}`;
-        assert.equal(b2.length, a2.length, `${onde}: o nº de folhas`);
-        a2.forEach((fa, i) => {
-          const fb = b2[i], q = `${onde}/${fa.tipo}${fa.parte}`;
-          assert.deepEqual([fb.titulo, fb.escopo, fb.caixaTipo, fb.pace, fb.apoio, fb.linhasGrade, fb.pagina],
-            [fa.titulo, fa.escopo, fa.caixaTipo, fa.pace, fa.apoio, fa.linhasGrade, fa.pagina], `${q}: o cabeçalho`);
-          assert.deepEqual(fb.notas, fa.notas, `${q}: as notas do resíduo`);
+        /* Desde 30/11/2026 a planilha de segmentação decide QUAIS cartões a folha tem (R-BO-08): a lista, a
+           posição, os selos e o nº de folhas mudam de propósito. O que este antes x depois trava é que o NÚMERO
+           de um cartão que CONTINUA não mudou: a comparação é por CHAVE, só dos cartões que vêm do painel e
+           existem nos dois lados, e o teste ainda diz quais saíram e quais entraram. */
+        const q = onde;
+        assert.deepEqual([b2[0].titulo, b2[0].escopo, b2[0].pace, b2[0].apoio],
+          [a2[0].titulo, a2[0].escopo, a2[0].pace, a2[0].apoio], `${q}: o cabeçalho da 1ª folha`);
+        for(const tipo of ['vol', 'cob']){
+          const fa = a2.filter(x => x.tipo === tipo), fb = b2.filter(x => x.tipo === tipo);
+          assert.ok(fa.length && fb.length, `${q}/${tipo}: a folha existe nos dois lados`);
           // a ÚNICA diferença das colunas: o rótulo da coluna da meta do dia
-          assert.deepEqual(fb.colunas, fa.colunas.map(c => c === 'Dia' ? 'Meta dia' : c), `${q}: as colunas`);
-          assert.deepEqual(fb.cartoes.map(c => c.k), fa.cartoes.map(c => c.k), `${q}: os itens`);
-          fa.cartoes.forEach((ca, j) => {
-            const cb = fb.cartoes[j];
-            assert.deepEqual([cb.rotulo, cb.selo, cb.tag, cb.situacao, cb.pct],
-              [ca.rotulo, ca.selo, ca.tag, ca.situacao, ca.pct], `${q}/${ca.k}: título e situação`);
-            assert.deepEqual(cb.linhas.map(l => l.cod), ca.linhas.map(l => l.cod), `${q}/${ca.k}: as unidades`);
+          assert.deepEqual(fb[0].colunas, fa[0].colunas.map(c => c === 'Dia' ? 'Meta dia' : c), `${q}: as colunas`);
+          const ind = cs => cs.filter(c => !ITENS_PL.has(c.k) || PAINEL_PL.has(c.k));
+          const mapa = cs => Object.fromEntries(cs.map(c => [c.k, c]));
+          const antes = mapa(fa.flatMap(x => x.cartoes)), depois = mapa(ind(fb.flatMap(x => x.cartoes)));
+          const comuns = Object.keys(antes).filter(k => depois[k]);
+          assert.ok(comuns.length, `${q}/${tipo}: algum cartão do painel continua`);
+          for(const k of Object.keys(antes)) if(!depois[k]) saiuCartao.add(`${tipo}/${k}`);
+          for(const k of comuns){
+            const ca = antes[k], cb = depois[k];
+            // o rótulo, a tag, a situação e o % são os mesmos; o SELO mudou de propósito (agora é o programa)
+            assert.deepEqual([cb.rotulo, cb.tag, cb.situacao, cb.pct], [ca.rotulo, ca.tag, ca.situacao, ca.pct],
+              `${q}/${tipo}/${k}: título e situação`);
+            assert.deepEqual(cb.linhas.map(l => l.cod), ca.linhas.map(l => l.cod), `${q}/${tipo}/${k}: as unidades`);
             ca.linhas.forEach((la, z) => {
               const lb = cb.linhas[z];
               assert.deepEqual([lb.tot, lb.neutraliza, lb.semMeta, lb.atras],
-                [la.tot, la.neutraliza, la.semMeta, la.atras], `${q}/${ca.k}/${la.cod}: a linha`);
+                [la.tot, la.neutraliza, la.semMeta, la.atras], `${q}/${tipo}/${k}/${la.cod}: a linha`);
               assert.deepEqual(lb.cels.map(x => x.txt), la.cels.map(x => x.txt),
-                `${q}/${ca.k}/${la.cod}: as células`);
+                `${q}/${tipo}/${k}/${la.cod}: as células`);
               celulas += la.cels.length;
             });
-          });
-        });
+            // a nota do resíduo daquele cartão continua, com o mesmo texto
+            const notasB = fb.flatMap(x => x.notas);
+            for(const nt of fa.flatMap(x => x.notas))
+              if(nt.startsWith(ca.rotulo + ' · ')) assert.ok(notasB.includes(nt), `${q}/${tipo}/${k}: "${nt}"`);
+          }
+        }
         // o rodapé: só saiu a definição da coluna da meta do dia
+        /* o rodapé repete as MESMAS definições em cada folha, e o nº de folhas mudou (a Cobertura da mista tem
+           17 cartões = 2 folhas): a comparação é do CONJUNTO de definições, não da lista posicional */
         const [da, db] = [await leDef(velho.page), await leDef(novo.page)];
         assert.deepEqual(db, da.map(t => t.replace('Dia = meta do dia · ', '')), `${onde}: as definições do rodapé`);
         for(const t of db) assert.ok(!/Dia = meta do dia/.test(t), `${onde}: o rodapé ainda define a Dia`);
@@ -2811,7 +2915,8 @@ describe('Caderno de Vendas com dado real (Frente 2)', {skip: pular}, () => {
     for(const {ctx} of [novo, velho]) await ctx.close();
     console.log(`# Caderno (R-BO-12) antes x depois contra ${REF_PRE_NEU}: ${celulas} células comparadas em ` +
       `${escopos} escopos das ${GCS.length} gerências — todas idênticas; ${folhasSaem.length} supervisões ` +
-      `perderam a folha (${folhasSaem.join(', ')}).`);
+      `perderam a folha (${folhasSaem.join(', ')}). Cartões do painel que a planilha tirou de alguma folha: ` +
+      `${[...saiuCartao].sort().join(', ') || 'nenhum'}.`);
     const cab = ['Gerência', 'SVs com folha antes', 'depois', 'Supervisões que saíram'];
     console.log(`# | ${cab.join(' | ')} |`);
     console.log(`# |${cab.map(() => '---').join('|')}|`);
