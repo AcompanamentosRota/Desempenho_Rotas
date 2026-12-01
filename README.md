@@ -2317,12 +2317,25 @@ reconcilia com o `negHoje` bruto da **rota** (a mesma medida agrupada por rota d
 onde há cliente transferido. A `META_RECUP_ROTA_CONGELADA`, no mesmo recorte, dá 218,3 na rota 111 contra 5.252,6
 e é negativa em 1.361 linhas.
 
-> **Achado da E16 que ainda precisa de decisão (01/12/2026): a meta do dia não é só dos clientes da agenda.** Na
-> amostra G1/AP/IT, **6.593** clientes têm `META_NEG` para hoje, contra **1.538** na agenda (≈ 4x), e por isso a
-> soma do VENDER é **51%** do `negHoje` bruto da BAND (348.704 contra 683.028 cx), com muita variação por gerência
-> (AT 96%, PA 47%, G1 35%, MO 12%). A folha, como está, mostra a meta do dia **dos clientes que o vendedor visita
-> hoje** — coerente com a premissa "clientes = a agenda de hoje". Se a Karen preferir listar **todo cliente com
-> meta para hoje**, muda a lista de clientes da folha, não a conta de nenhum número.
+A soma fecha quando se toma **todos** os clientes: medido na BAND inteira em 01/12/2026 (replay do cache, sem
+rede), Σ da meta do dia de todos os clientes = **683.027,5 cx**, exatamente o `negHoje` bruto da rota (**100,0%**;
+95,1-100% por gerência, a diferença sendo cliente cuja rota da meta é de outra gerência, mais 5.243,8 cx de
+clientes sem rota no painel).
+
+> **Achado da E16 que ainda precisa de decisão (01/12/2026): a meta do dia não é só dos clientes da agenda.**
+> **23.081** clientes têm `META_NEG` para hoje (de 29.298 na base), contra **6.493** na agenda — e só **4.890**
+> deles têm meta, ou seja 18.191 clientes têm meta para hoje e não são visitados hoje. Por isso a soma do VENDER é
+> **52,0%** do `negHoje` da BAND (355.369,5 contra 683.027,5 cx), com muita variação por gerência (AT 96%, RV 51%,
+> PA 47%, G1 35%, PO 16%, MO 12%). A `META_NEG` de um dia é uma **fatia diária** da meta mensal do cliente, e não a
+> meta do dia de visita dele: a razão meta do mês ÷ meta de um dia é **15,2** na soma e **29,1** na mediana por
+> cliente, com 19 dias úteis no mês (se caísse só nos dias de visita, ≈ 4).
+>
+> Ou seja: se o vendedor somar a coluna VENDER, chega em ~metade da meta do dia da rota. A folha, como está, mostra
+> a meta do dia **dos clientes que ele visita hoje** — coerente com a premissa "clientes = a agenda de hoje". As
+> saídas possíveis, para a Karen decidir: (1) a folha deixa isso explícito; (2) o caderno lista **todo cliente com
+> meta para hoje**, o que muda a lista de clientes e faz a soma fechar com a rota, sem mexer em nenhum número; ou
+> (3) uma medida nova (a meta do dia da rota rateada entre os clientes da agenda), que é conta nova e precisa de
+> decisão própria.
 
 #### O POSITIVAR vem do que o cliente já comprou
 

@@ -447,11 +447,17 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `CD_ROTA_Clien` no groupby). Itens de faturamento (B2B em R$) não entram no VENDER.
   A favor da premissa, medido na E16a com dado real: a `META_NEG` **por cliente** reconcilia com o `negHoje` bruto
   da **rota** rota a rota (112 1.624,4 x 1.624,4; 131 5.096,0 x 5.096,0; 151 5.958,6 x 5.958,6; diferença pequena
-  só com cliente transferido). **Achado da E16 que ainda precisa de decisão (01/12/2026): a meta do dia NÃO é só
-  dos clientes da agenda** — na amostra G1/AP/IT, 6.593 clientes têm `META_NEG` de hoje contra 1.538 de agenda (~4x),
-  então a soma do VENDER é 51% do `negHoje` bruto da BAND (348.704 contra 683.028 cx), e varia por gerência (AT 96%,
-  PA 47%, G1 35%, MO 12%). A folha mostra a meta de quem o vendedor visita hoje, que é cerca de metade da meta do
-  dia da rota; se a Karen quiser todo cliente com meta para hoje, muda a LISTA de clientes, não a conta.
+  só com cliente transferido). Medido na BAND inteira em 01/12/2026 (replay do cache, sem rede): Σ da meta do dia de
+  TODOS os clientes = **683.027,5 cx = o `negHoje` bruto da rota, 100,0%** (95,1-100% por gerência; a diferença é
+  cliente cuja rota da meta é de outra gerência, mais 5.243,8 cx de clientes sem rota no painel).
+  **Achado da E16 que ainda precisa de decisão (01/12/2026): a meta do dia NÃO é só dos clientes da agenda** —
+  **23.081** clientes têm `META_NEG` para hoje (de 29.298 na base) contra **6.493** de agenda, dos quais só 4.890 com
+  meta; então a soma do VENDER é **52,0%** do `negHoje` da BAND (355.369,5 contra 683.027,5 cx), com muita variação
+  por gerência (AT 96%, RV 51%, PA 47%, G1 35%, PO 16%, MO 12%). A `META_NEG` de um dia é uma **fatia diária** da
+  meta mensal do cliente, não a meta do dia de visita dele: a razão meta do mês / meta de um dia é 15,2 na soma e
+  29,1 na mediana por cliente, com 19 dias úteis. A folha mostra a meta de quem o vendedor visita hoje, que é cerca
+  de metade da meta do dia da rota; se a Karen quiser todo cliente com meta para hoje, muda a LISTA de clientes da
+  folha, não a conta de nenhum número.
   **POSITIVAR é derivado no front** (itens do consultor − cobertos): o gerador entrega o que o cliente já comprou,
   `FX_COBERTURA_REALIZADO` > 0 no mês, sem NF cancelada, por `CD_CLIENTE` x agrupador, **em QUALQUER rota** (o
   vendedor quer saber se o cliente comprou o item no mês, não em que rota a venda caiu). O KS TT **não** é filtrado
