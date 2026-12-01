@@ -3383,8 +3383,9 @@ def caderno_clientes_conferencia(rel: Relatorio, cons: Consulta, estado: dict, a
 
     # E16a. candidatas de meta do dia por cliente ------------------------------------------------------------
     rel.h3("E16a. A meta do dia do CLIENTE: candidatas do $metadata")
-    rel.p(f"Premissa desta etapa: **`{M.MEDIDA_META_DIA_CLIENTE}` com `DATA_MOVIMENTO` = hoje, por `CD_CLIENTE` x "
-          f"agrupador** (o mesmo filtro do `negHoje`), em `M.MEDIDA_META_DIA_CLIENTE`. Abaixo, cada candidata do "
+    rel.p(f"Medida do VENDER (decisão da Karen, 01/12/2026): **`{M.MEDIDA_META_DIA_CLIENTE}` com "
+          f"`DATA_MOVIMENTO` = hoje só no `$filter`, por `CD_CLIENTE` x agrupador** — a MESMA medida da meta do "
+          f"dia da rota no painel —, em `M.MEDIDA_META_DIA_CLIENTE`. Abaixo, cada candidata do "
           f"`$metadata` medida no MESMO filtro, na amostra {', '.join(E10_AMOSTRA)} (uma consulta por candidata, "
           "nos 5 macros), para a decisão ser por número e não por nome de coluna.")
     amostra_gcs = [M.gc_origem(g) for g in E10_AMOSTRA]
@@ -3512,7 +3513,8 @@ def caderno_clientes_conferencia(rel: Relatorio, cons: Consulta, estado: dict, a
         ["clientes na chave", n_cli],
         ["itens de volume (IND_VOL) / cobertura (IND_COB)", f"{len(chave['IND_VOL'])} / {n_cob}"],
         ["média de itens no VENDER por cliente", _n(sum(vender) / n_cli if n_cli else 0.0, 2)],
-        ["clientes com VENDER vazio / null", f"{sum(1 for v in vender if not v)} / {nulos}"],
+        ["clientes com VENDER vazio (tem o dado, nada a vender)", sum(1 for v in vender if not v) - nulos],
+        ["clientes com VENDER null (sem o dado)", nulos],
         ["média de itens no POSITIVAR por cliente (itens de cobertura − cobertos)",
          _n(sum(positivar) / n_cli if n_cli else 0.0, 2)],
         ["tamanho da chave (KB)", _n(kb, 1)],
@@ -3528,17 +3530,22 @@ def caderno_clientes_conferencia(rel: Relatorio, cons: Consulta, estado: dict, a
                 if k in VOL:
                     por_gc_vender[gc][k] += x
                     por_gc_vender["BAND"][k] += x
-    rel.p(f"\nSoma do VENDER (5 macros) por gerência, ao lado da meta do dia da ROTA do painel e do `negHoje` "
-          f"bruto das MESMAS rotas. São medidas diferentes de propósito (cliente da agenda x rota inteira): a "
-          f"validação só avisa quando a diferença é de escala (fator de 10).")
+    if not por_gc_vender:
+        rel.p(f"\n**Nenhum item no VENDER nesta rodada: a `{M.MEDIDA_META_DIA_CLIENTE}` não trouxe valor (ver a "
+              "E16a), então não há soma por gerência para mostrar.**")
+    else:
+        rel.p(f"\nSoma do VENDER (5 macros) por gerência, ao lado da meta do dia da ROTA do painel e do `negHoje` "
+              f"bruto das MESMAS rotas. São medidas diferentes de propósito (cliente da agenda x rota inteira): a "
+              f"validação só avisa quando a diferença é de escala (fator de 10).")
     dia_gc = _soma_por_gc({r: dia_rota.get(r, {}) for r in gc_rota}, gc_rota, VOL)
     neg_gc = _soma_por_gc({r: neg_bruto.get(r, {}) for r in gc_rota}, gc_rota, VOL)
-    rel.tabela(["gerência", "VENDER (cx)", f"{CM.META_RECUPERAVEL} da rota", "negHoje bruto", "VENDER / meta dia"],
-               [[g, _n(sum(por_gc_vender.get(g, {}).values())),
-                 _n(sum(dia_gc.get(g, {}).values())), _n(sum(neg_gc.get(g, {}).values())),
-                 _n(sum(por_gc_vender.get(g, {}).values()) / s * 100, 0) + "%"
-                 if (s := sum(dia_gc.get(g, {}).values())) else "—"]
-                for g in list(M.GC_ATIVAS) + ["BAND"] if g in por_gc_vender])
+    if por_gc_vender:
+        rel.tabela(["gerência", "VENDER (cx)", f"{CM.META_RECUPERAVEL} da rota", "negHoje bruto", "VENDER / meta dia"],
+                   [[g, _n(sum(por_gc_vender.get(g, {}).values())),
+                     _n(sum(dia_gc.get(g, {}).values())), _n(sum(neg_gc.get(g, {}).values())),
+                     _n(sum(por_gc_vender.get(g, {}).values()) / s * 100, 0) + "%"
+                     if (s := sum(dia_gc.get(g, {}).values())) else "—"]
+                    for g in list(M.GC_ATIVAS) + ["BAND"] if g in por_gc_vender])
     # só onde a rota TEM meta do dia: com a medida zerada na fonte a comparação viraria "VENDER > 0"
     com_meta = [r for r in rotas_ord if soma_rota_painel.get(r, 0.0) > 0]
     difs = [r for r in com_meta
