@@ -40,7 +40,8 @@ AG_SAB = M.ITENS_CADERNO_VOL["SABORES TT"]                # 'Sabores Tt', item d
 AG_DVF = M.ITENS_CADERNO_VOL["DEL VALLE FRUT"]            # 'Del Valle Frut': extra do painel E item da planilha
 AG_CCTM = M.AGRUPADORES_COBERTURA["CCTM 2L PET"]
 AG_FINI = M.ITENS_CADERNO_COB["FINI"]
-MEDIDAS = {CM.META_NEG, CM.COB_MES, CB.QUANTIDADE}
+MEDIDA = M.MEDIDA_META_DIA_CLIENTE   # a medida do VENDER (decisao da Karen: META_RECUPERAVEL_ROTA)
+MEDIDAS = {MEDIDA, CM.META_NEG, CM.COB_MES, CB.QUANTIDADE}
 
 
 def cal(fechamento=False, dia_hoje=8, dia_ontem=7) -> Calendario:
@@ -52,8 +53,9 @@ def cal(fechamento=False, dia_hoje=8, dia_ontem=7) -> Calendario:
 
 # ---------------------------------------------------------------- linhas do cenário
 def _neg(dia, pv, ag, valor, anomes=OUT):
+    """Uma linha da meta do dia de um cliente, na medida de `M.MEDIDA_META_DIA_CLIENTE`."""
     return {CM.ANOMES: anomes, CM.DATA: dia, CM.CLIENTE: f"{pv:010d}", CM.ROTA: NORMAL, CM.AGRUPADOR: ag,
-            CM.META_NEG: valor}
+            MEDIDA: valor}
 
 
 def _cob(pv, ag, cob=1, rota=NORMAL, anomes=OUT):
@@ -326,10 +328,21 @@ class TestDiaNaoUtilEFechamento(unittest.TestCase):
         ch, _, d, _ = _chave(linhas=sem_dia)
         self.assertIsNone(d.meta_dia)
         self.assertTrue(all(v[0] is None for v in ch["ROTAS"][NORMAL].values()))
+        # e e o caso real de 01/12/2026: a META_RECUPERAVEL_ROTA esta zerada na fonte (seçao E16a)
         self.assertTrue(all(isinstance(v[1], int) for v in ch["ROTAS"][NORMAL].values()))
 
 
 class TestFalha(unittest.TestCase):
+    def test_a_medida_do_vender_e_a_do_painel(self):
+        """DECISAO DA KAREN (01/12/2026): a MESMA medida da meta do dia da rota no painel, nunca a congelada."""
+        self.assertEqual(M.MEDIDA_META_DIA_CLIENTE, CM.META_RECUPERAVEL)
+        self.assertNotEqual(M.MEDIDA_META_DIA_CLIENTE, M.COL_META_DIA_CONGELADA)
+        self.assertNotEqual(M.MEDIDA_META_DIA_CLIENTE, CM.META_NEG)
+        _, _, _, cons = _chave()
+        pedidas = {med for _, sel, _ in cons.chamadas for med in sel if med in MEDIDAS}
+        self.assertIn(CM.META_RECUPERAVEL, pedidas)
+        self.assertNotIn(M.COL_META_DIA_CONGELADA, pedidas)
+
     def test_consulta_que_falha_tira_a_chave(self):
         d, avisos, _ = _carga(falha=lambda sel, f: CM.COB_MES in sel and CM.AGRUPADOR in sel)
         self.assertIsNone(d)
@@ -380,7 +393,7 @@ class ComClientes(ConsultaFalsa):
         for b in base:
             pv = int(b[CB.CLIENTE])
             extra += [{CM.ANOMES: OUT, CM.DATA: "2026-10-13", CM.CLIENTE: b[CB.CLIENTE], CM.AGRUPADOR: AG_REF,
-                       CM.META_NEG: 10.0 + pv % 7},
+                       MEDIDA: 10.0 + pv % 7},
                       {CM.ANOMES: OUT, CM.CLIENTE: b[CB.CLIENTE], CM.AGRUPADOR: AG_CCTM,
                        CM.COB_MES: 1 if pv % 2 else 0},
                       {CM.ANOMES: OUT, CM.CLIENTE: b[CB.CLIENTE], CM.COB_MES: 1 if pv % 5 == 0 else 0,
@@ -582,6 +595,27 @@ class TestConferirE16(unittest.TestCase):
         texto = self._secao(fech)
         self.assertIn("esperado neste caso", texto)
         self.assertNotIn("isto é um problema", texto)
+
+    def test_aceite_da_medida_do_vender(self):
+        """O aceite da Karen (01/12/2026): >= 95% das rotas com <= 1 cx de diferenca, pela rota da META."""
+        painel = {f"R{i:02d}": 100.0 for i in range(20)}
+        igual = {r: 100.0 for r in painel}
+        dentro, total, pct, passou, piores = self.ct.aceite_meta_dia(igual, painel)
+        self.assertEqual((dentro, total, round(pct), passou, piores), (20, 20, 100, True, []))
+        # 1 rota fora de 20 = 95%: passa (o minimo e inclusivo); 2 fora = 90%: nao passa
+        uma = {**igual, "R00": 102.0}
+        self.assertTrue(self.ct.aceite_meta_dia(uma, painel)[3])
+        duas = {**uma, "R01": 90.0}
+        d, t, pct, passou, piores = self.ct.aceite_meta_dia(duas, painel)
+        self.assertEqual((d, t, passou), (18, 20, False))
+        self.assertEqual(len(piores), 2)
+        self.assertTrue(piores[0].startswith("R01"))          # o pior primeiro
+        # 1,0 cx exato entra na tolerancia; 1,1 nao
+        self.assertTrue(self.ct.aceite_meta_dia({**igual, "R00": 101.0}, painel)[3])
+        self.assertEqual(self.ct.aceite_meta_dia({**igual, "R00": 101.1}, painel)[0], 19)
+        # rota sem meta do dia no painel nao entra na conta; sem nenhuma, o aceite NAO foi medido
+        self.assertEqual(self.ct.aceite_meta_dia(igual, {**painel, "R99": 0.0})[1], 20)
+        self.assertEqual(self.ct.aceite_meta_dia(igual, {r: 0.0 for r in painel}), (0, 0, 0.0, False, []))
 
     def test_insere_antes_da_secao_9(self):
         import tempfile

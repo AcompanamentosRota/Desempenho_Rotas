@@ -3310,11 +3310,31 @@ def main_e15(caminho: Path, pasta: Path, tempo: float | None) -> int:
 # ------------------------------------------------------------------ E16: caderno do vendedor (CADERNO_CLIENTES)
 ARQ_E16 = "e16_caderno_clientes.json"      # resumo da E16 para a parte sem rede (ao lado do relatório)
 E16_MAX_ROTAS = 40                         # rotas listadas por motivo (as demais só contadas)
-TOL_E16 = 1.0                              # caixas: diferença por rota na E16a
+TOL_E16 = 1.0                              # caixas: diferença por rota no aceite da E16a (decisão da Karen)
+ACEITE_E16_PCT = 95.0                      # % das rotas que têm de ficar dentro da TOL_E16 (decisão da Karen)
 TOL_E16_SAC = 0.1                          # caixas: aceite por cliente x item contra o SAC (E16f)
-# Candidatas de "meta do dia no grão do CLIENTE" (E16a). A escolhida fica em M.MEDIDA_META_DIA_CLIENTE; esta lista
-# existe para a E16a medir todas e a Karen decidir. 'FX_META_NEG_CXU' é a META_NEG em Cx Unitária (outra unidade).
-E16_CANDIDATAS = [CM.META_RECUPERAVEL, "META_RECUP_ROTA_CONGELADA", CM.META_DIA, CM.META_NEG, "FX_META_NEG_CXU"]
+# Candidatas de "meta do dia no grão do CLIENTE" (E16a). A escolhida está em M.MEDIDA_META_DIA_CLIENTE (desde
+# 01/12/2026, a META_RECUPERAVEL_ROTA, por decisão da Karen); as outras continuam medidas para a comparação ficar
+# por número: a 'META_RECUP_ROTA_CONGELADA' é a prova do mês fechado e 'FX_META_NEG_CXU' é a META_NEG em Cx Unitária.
+E16_CANDIDATAS = [CM.META_RECUPERAVEL, M.COL_META_DIA_CONGELADA, CM.META_DIA, CM.META_NEG, "FX_META_NEG_CXU"]
+
+
+def aceite_meta_dia(por_cliente: dict[str, float], do_painel: dict[str, float], tol: float = TOL_E16,
+                    minimo: float = ACEITE_E16_PCT) -> tuple[int, int, float, bool, list[str]]:
+    """O aceite da medida do VENDER (decisão da Karen, 01/12/2026), função pura.
+
+    `por_cliente` = {rota da META: Σ da medida no grão do cliente}; `do_painel` = {rota da meta: meta do dia da
+    rota, como o painel mostra}. Só as rotas em que o painel TEM meta do dia (> 0) entram: com a medida zerada na
+    fonte não há o que comparar. Devolve (dentro, total, %, passou, piores) — `passou` é False com total 0, porque
+    aí o aceite não foi medido, não é um "ok".
+    """
+    rotas = sorted(r for r, v in do_painel.items() if v > 0)
+    difs = [(r, (por_cliente.get(r) or 0.0) - do_painel[r]) for r in rotas]
+    dentro = [r for r, d in difs if abs(d) <= tol]
+    pct = len(dentro) / len(rotas) * 100 if rotas else 0.0
+    piores = [f"{r} ({_n(por_cliente.get(r) or 0.0, 0)} x {_n(do_painel[r], 0)}, {d:+,.1f})"
+              for r, d in sorted(difs, key=lambda rd: -abs(rd[1])) if abs(d) > tol]
+    return len(dentro), len(rotas), pct, bool(rotas) and pct >= minimo, piores
 
 
 def _agenda(estado: dict) -> dict[str, set[int]]:
@@ -3371,19 +3391,21 @@ def caderno_clientes_conferencia(rel: Relatorio, cons: Consulta, estado: dict, a
     gcs_amostra = [g for g in gcs if M.codigo_gc(g) in amostra_gcs]
     f_dia = fontes.filtro_hoje(cons, hoje)
     macros = list(M.AGRUPADORES_VOLUME.values())
-    linhas, por_cand = [], {}
+    linhas, por_cand, por_cand_meta = [], {}, {}
     for med in E16_CANDIDATAS:
         if med not in colunas:
             linhas.append([f"`{med}`", "NÃO existe no $metadata", "—", "—", "—", "—"])
             continue
         try:
-            lin = cons.linhas(M.OBJ_META, [CM.ROTA, CM.CLIENTE, CM.AGRUPADOR, med],
+            # as DUAS rotas no groupby: a do cliente e a da META (o aceite é pela rota da meta, como o painel)
+            lin = cons.linhas(M.OBJ_META, [CM.ROTA, CM.META_ROTA, CM.CLIENTE, CM.AGRUPADOR, med],
                               e(eq(CM.ANOMES, anomes), ou(CM.AGRUPADOR, macros), f_dia, ou(CM.GC, gcs_amostra)))
         except Exception as erro:   # noqa: BLE001
             linhas.append([f"`{med}`", f"consulta falhou ({type(erro).__name__})", "—", "—", "—", "—"])
             continue
         pvs, neg, soma = set(), 0, 0.0
         por_rota: dict[str, float] = defaultdict(float)
+        por_rota_meta: dict[str, float] = defaultdict(float)
         for l in lin:
             if l.get(med) in (None, ""):
                 continue
@@ -3393,10 +3415,16 @@ def caderno_clientes_conferencia(rel: Relatorio, cons: Consulta, estado: dict, a
             if v > 0 and (pv := inteiro(l.get(CM.CLIENTE))) is not None:
                 pvs.add(pv)
             por_rota[fontes._rota(l.get(CM.ROTA))] += v
+            if not fontes.sem_rota_da_meta(l):
+                por_rota_meta[fontes._rota(l.get(CM.META_ROTA))] += v
         por_cand[med] = dict(por_rota)
+        por_cand_meta[med] = dict(por_rota_meta)
         linhas.append([f"`{med}`", "existe", len(lin), len(pvs), neg, _n(soma)])
     rel.tabela(["candidata", "no $metadata", "linhas", "clientes com valor > 0", "linhas negativas",
                 "soma (cx)"], linhas)
+    rel.p(f"\nA medida escolhida é **`{M.MEDIDA_META_DIA_CLIENTE}`** (decisão da Karen de 01/12/2026: a MESMA "
+          f"medida da meta do dia da rota no painel). A `{M.COL_META_DIA_CONGELADA}` fica só como prova do mês "
+          f"fechado e a `{CM.META_NEG}` de hoje segue só como base do `negHoje`, por rota.")
 
     # a mesma comparação pedida: por rota, contra a meta do dia da ROTA (painel) e o negHoje bruto
     dia_rota = estado.get("meta_dia") or {}
@@ -3414,20 +3442,44 @@ def caderno_clientes_conferencia(rel: Relatorio, cons: Consulta, estado: dict, a
     cab = ["rota", "gerência", f"{CM.META_RECUPERAVEL} (rota)", "negHoje bruto"] + [f"`{m}`" for m in por_cand]
     rel.tabela(cab, [[r, gc_rota[r], _n(soma_rota_painel.get(r, 0.0)), _n(soma_neg.get(r, 0.0))]
                      + [_n(por_cand[m].get(r, 0.0)) for m in por_cand] for r in rotas_amostra])
+    rel.p(f"\nA mesma coisa somada pela **rota da META** (`{CM.META_ROTA}`), que é como o painel agrupa a meta do "
+          "dia — é esta soma que o aceite usa (venda sem chave de meta fica fora, R-ESC-11):")
+    rel.tabela(cab, [[r, gc_rota[r], _n(soma_rota_painel.get(r, 0.0)), _n(soma_neg.get(r, 0.0))]
+                     + [_n(por_cand_meta[m].get(r, 0.0)) for m in por_cand_meta] for r in rotas_amostra])
     fora = {m: [r for r in rotas_amostra if abs(por_cand[m].get(r, 0.0) - soma_rota_painel.get(r, 0.0)) > TOL_E16]
             for m in por_cand}
-    rel.p("\nRotas da amostra com diferença > %s cx contra a meta do dia da ROTA:" % _n(TOL_E16))
+    rel.p("\nRotas da amostra com diferença > %s cx contra a meta do dia da ROTA (pela rota do cliente):" % _n(TOL_E16))
     rel.tabela(["candidata", "rotas fora", "códigos"],
                [[f"`{m}`", len(fora[m]), ", ".join(fora[m][:E16_MAX_ROTAS]) or "nenhuma"] for m in por_cand])
-    if all(v == 0 for v in soma_rota_painel.values()):
-        rel.p(f"\n**`{CM.META_RECUPERAVEL}` veio ZERADA em todas as rotas neste mês: a comparação com a meta do "
-              "dia da ROTA não diz nada hoje.** (Em 01/12/2026 ela estava zerada em 202610, 202611 e 202612 — o "
-              "planejamento do mês novo ainda não tinha entrado, que é o motivo do painel estar em fechamento.)")
-    resumo["E16A"] = {"candidatas": {m: {"soma": round(sum(v.values()), 1), "rotas": len(v)}
+
+    # ---- o ACEITE da medida (decisão da Karen, 01/12/2026) --------------------------------------------------
+    escolhida = M.MEDIDA_META_DIA_CLIENTE
+    dentro, total, pct, passou, piores = aceite_meta_dia(por_cand_meta.get(escolhida, {}), soma_rota_painel)
+    rel.p(f"\n**Aceite da medida do VENDER** (decisão da Karen, 01/12/2026): Σ de `{escolhida}` por CLIENTE, "
+          f"agrupada pela rota da META, = a meta do dia da rota do painel, com até {_n(TOL_E16)} cx de diferença, "
+          f"em pelo menos {_n(ACEITE_E16_PCT, 0)}% das rotas.")
+    if not total:
+        rel.p(f"\n**NÃO MEDIDO: `{CM.META_RECUPERAVEL}` veio ZERADA em todas as rotas deste mês, então não há meta "
+              "do dia da rota com que comparar.** (Em 01/12/2026 ela estava zerada em 202610, 202611 e 202612 — o "
+              "planejamento do mês novo ainda não tinha entrado, que é o mesmo motivo de o painel estar em "
+              "fechamento. Enquanto ela estiver assim, o VENDER sai `null` em todos os clientes, com aviso.) "
+              "**Rodar de novo num dia útil de dezembro, depois que o painel sair do fechamento.**")
+    else:
+        rel.p(f"\nRotas com meta do dia > 0: **{total}** · dentro de {_n(TOL_E16)} cx: **{dentro}** "
+              f"(**{pct:.1f}%**) · veredito: **{'OK' if passou else 'DIVERGE'}** "
+              f"(mínimo {_n(ACEITE_E16_PCT, 0)}%)")
+        if piores:
+            rel.p(f"\nFora da tolerância (rota, por cliente x do painel, diferença): "
+                  + ", ".join(piores[:E16_MAX_ROTAS]))
+    resumo["E16A"] = {"escolhida": escolhida,
+                      "candidatas": {m: {"soma": round(sum(v.values()), 1), "rotas": len(v),
+                                         "soma_rota_meta": round(sum(por_cand_meta.get(m, {}).values()), 1)}
                                      for m, v in por_cand.items()},
                       "meta_dia_rota": round(sum(soma_rota_painel.values()), 1),
                       "neg_hoje_bruto": round(sum(soma_neg.values()), 1),
-                      "fora": {m: len(v) for m, v in fora.items()}}
+                      "fora": {m: len(v) for m, v in fora.items()},
+                      "aceite": {"dentro": dentro, "total": total, "pct": round(pct, 1), "passou": passou,
+                                 "tol_cx": TOL_E16, "minimo_pct": ACEITE_E16_PCT}}
 
     # E16e (a carga de verdade, que as demais subseções usam) ------------------------------------------------
     rel.h3("E16e. O que as chaves vão trazer (pelas funções do gerador)")

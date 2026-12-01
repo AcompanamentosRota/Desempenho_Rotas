@@ -436,28 +436,30 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   **Clientes = a agenda de hoje** (o `CLIENTES_HOJE` do próprio payload, pelo `VISITA_HOJE`), nas rotas do payload
   com agenda; rota sem agenda e as que o painel esconde (`VIRTUAIS_ROTAS`, que já traz as ocultas das EV*) ficam
   fora — Neutraliza fica, que tem vendedor.
-  **VENDER = a meta do dia do CLIENTE. PREMISSA (a Karen confirma no PR)**: `META_NEG` com `DATA_MOVIMENTO` = hoje
-  (o MESMO filtro do `negHoje`) por `CD_CLIENTE` x agrupador, numa única constante, `M.MEDIDA_META_DIA_CLIENTE` —
-  trocá-la é uma linha. A E16a mediu as candidatas em 01/12/2026: `META_RECUPERAVEL_ROTA` e `META_DIA` vêm
-  **ZERADAS em 202610, 202611 e 202612** (nem por rota nem por cliente: a meta do dia da ROTA não tem como ser
-  comparada hoje, e é o mesmo motivo de o painel estar em fechamento); `META_RECUP_ROTA_CONGELADA` **existe no grão
-  do cliente e por dia**, mas é ASSINADA (negativa em várias rotas: G1 em 30/11, 111 = −10.411) e não bate com a
-  META_NEG; `FX_META_NEG_CXU` é a mesma META_NEG em **Cx Unitária** (G1 em 30/11: 66.952 contra 86.790 em caixa
-  padrão) — a decisão fica para a Karen. A rota é a da AGENDA, nunca a da linha de meta (a consulta não leva
-  `CD_ROTA_Clien` no groupby). Itens de faturamento (B2B em R$) não entram no VENDER.
-  A favor da premissa, medido na E16a com dado real: a `META_NEG` **por cliente** reconcilia com o `negHoje` bruto
-  da **rota** rota a rota (112 1.624,4 x 1.624,4; 131 5.096,0 x 5.096,0; 151 5.958,6 x 5.958,6; diferença pequena
-  só com cliente transferido). Medido na BAND inteira em 01/12/2026 (replay do cache, sem rede): Σ da meta do dia de
-  TODOS os clientes = **683.027,5 cx = o `negHoje` bruto da rota, 100,0%** (95,1-100% por gerência; a diferença é
-  cliente cuja rota da meta é de outra gerência, mais 5.243,8 cx de clientes sem rota no painel).
-  **Achado da E16 que ainda precisa de decisão (01/12/2026): a meta do dia NÃO é só dos clientes da agenda** —
-  **23.081** clientes têm `META_NEG` para hoje (de 29.298 na base) contra **6.493** de agenda, dos quais só 4.890 com
-  meta; então a soma do VENDER é **52,0%** do `negHoje` da BAND (355.369,5 contra 683.027,5 cx), com muita variação
-  por gerência (AT 96%, RV 51%, PA 47%, G1 35%, PO 16%, MO 12%). A `META_NEG` de um dia é uma **fatia diária** da
-  meta mensal do cliente, não a meta do dia de visita dele: a razão meta do mês / meta de um dia é 15,2 na soma e
-  29,1 na mediana por cliente, com 19 dias úteis. A folha mostra a meta de quem o vendedor visita hoje, que é cerca
-  de metade da meta do dia da rota; se a Karen quiser todo cliente com meta para hoje, muda a LISTA de clientes da
-  folha, não a conta de nenhum número.
+  **VENDER = a meta do dia do CLIENTE. DECISÃO DA KAREN (01/12/2026)**: é a **`META_RECUPERAVEL_ROTA` com
+  `DATA_MOVIMENTO` = hoje, por `CD_CLIENTE` x agrupador** — a MESMA medida da meta do dia da rota no painel
+  (`fontes.carregar_meta_dia`), para a folha do vendedor e o card da rota falarem do mesmo número. Fica numa
+  constante única, `M.MEDIDA_META_DIA_CLIENTE`: trocá-la é uma linha. A `META_RECUP_ROTA_CONGELADA` fica **só como
+  prova do mês fechado** (é assinada e não bate com a meta do dia) e a `META_NEG` de hoje segue só como base do
+  `negHoje`, por rota. A rota é a da AGENDA, nunca a da linha de meta (a consulta não leva `CD_ROTA_Clien` no
+  groupby). Itens de faturamento (B2B em R$) não entram no VENDER.
+  **ACEITE da medida (decisão da Karen)**: Σ da medida por cliente, agrupada pela **rota da META**, = a meta do dia
+  da rota do painel, com até **1 cx** de diferença, em pelo menos **95% das rotas** (`conferir_tendencia.
+  aceite_meta_dia`, função pura, veredito OK/DIVERGE na E16a; `TOL_E16` e `ACEITE_E16_PCT`). A E16a passou a somar
+  as candidatas **pelas duas rotas** (a do cliente e a da meta) e é a da meta que o aceite usa.
+  **PENDENTE, e não dá para medir hoje**: a `META_RECUPERAVEL_ROTA` veio **ZERADA em 202610, 202611 e 202612** — por
+  rota E por cliente (a E16a de 01/12/2026 mediu: 13.760 linhas, 0 clientes com valor > 0) —, que é o mesmo motivo
+  de o painel estar em fechamento. Enquanto ela estiver assim, o VENDER sai `null` em todos os clientes, com aviso
+  (medido em 01/12: os 6.487 clientes com `null`, a chave em 165,9 KB em vez de 334,9 KB; o POSITIVAR e o B2B
+  continuam inteiros). **Rodar o `gerar.py` e a E16 de novo num DIA ÚTIL de dezembro**, depois que o painel sair do
+  fechamento, e conferir o veredito do aceite antes do merge.
+  Medido antes da troca, com a `META_NEG` (fica no registro porque é o número que sustenta a escolha da medida):
+  Σ da meta do dia de TODOS os clientes = **683.027,5 cx = o `negHoje` bruto da rota, 100,0%** na BAND (95,1-100%
+  por gerência), ou seja a consulta por cliente não perde nem inventa nada. **E a meta do dia NÃO é só dos clientes
+  da agenda**: 23.081 clientes tinham meta para hoje contra 6.493 de agenda, então a soma do VENDER era **52,0%**
+  do total (AT 96%, RV 51%, G1 35%, MO 12%) — a `META_NEG` de um dia é uma fatia diária da meta mensal do cliente
+  (razão mês/dia 15,2 na soma, 29,1 na mediana, com 19 dias úteis), não a meta do dia de visita dele. É justamente
+  isso que a `META_RECUPERAVEL_ROTA` deve corrigir, e o aceite dos 95% é o que vai provar.
   **POSITIVAR é derivado no front** (itens do consultor − cobertos): o gerador entrega o que o cliente já comprou,
   `FX_COBERTURA_REALIZADO` > 0 no mês, sem NF cancelada, por `CD_CLIENTE` x agrupador, **em QUALQUER rota** (o
   vendedor quer saber se o cliente comprou o item no mês, não em que rota a venda caiu). O KS TT **não** é filtrado

@@ -411,14 +411,21 @@ CADERNO_LIMITE_S = 90
 CHAVE_CADERNO_CLIENTES = "CADERNO_CLIENTES"
 INDICADORES_CADERNO_CLIENTES_VOL = list(INDICADORES_CADERNO_VOL)
 INDICADORES_CADERNO_CLIENTES_COB = list(INDICADORES_CADERNO_COB) + [ITEM_CADERNO_B2B]
-# A MEDIDA DA META DO DIA DO CLIENTE, num lugar só (PREMISSA da etapa de 01/12/2026, a confirmar com a Karen):
-# META_NEG com DATA_MOVIMENTO = hoje, o mesmo filtro do negHoje, por CD_CLIENTE x agrupador. O que a seção E16a
-# achou no $metadata em 01/12/2026: META_RECUPERAVEL_ROTA e META_DIA vêm ZERADAS em todos os meses (202610,
-# 202611 e 202612), então a meta do dia da ROTA do painel não tem como ser comparada hoje; META_RECUP_ROTA_CONGELADA
-# tem valor no grão do cliente e por dia, mas é ASSINADA (negativa em várias rotas) e não bate com a META_NEG;
-# FX_META_NEG_CXU é a mesma META_NEG em Cx Unitária (G1 em 30/11: 66.952 contra 86.790 em caixa padrão). Trocar a
-# medida é trocar esta linha.
-MEDIDA_META_DIA_CLIENTE = ColMeta.META_NEG
+# A MEDIDA DA META DO DIA DO CLIENTE, num lugar só. DECISÃO DA KAREN (01/12/2026): é a **META_RECUPERAVEL_ROTA com
+# DATA_MOVIMENTO = hoje, por CD_CLIENTE x agrupador** — a MESMA medida da meta do dia da rota no painel
+# (fontes.carregar_meta_dia), para a folha do vendedor e o card da rota falarem do mesmo número. A
+# META_RECUP_ROTA_CONGELADA fica só como prova do mês fechado (ela é assinada e não bate com a meta do dia), e a
+# META_NEG de hoje continua sendo só a base do negHoje, por ROTA.
+#
+# CUIDADO, medido na E16a em 01/12/2026: no grão do cliente esta medida aceita o groupby (devolve linha), mas veio
+# ZERADA em 202610, 202611 e 202612 — por rota E por cliente —, que é o mesmo motivo de o painel estar em
+# fechamento (o planejamento do mês novo não entrou). Enquanto ela estiver zerada, o VENDER sai `null` em todos os
+# clientes, com aviso (nunca 0 fingindo "nada a vender"). O ACEITE da medida (decisão da Karen) é: Σ da medida por
+# cliente, agrupada pela rota da META, = a meta do dia da rota do painel, com até 1 cx de diferença, em pelo menos
+# 95% das rotas — e só dá para medir num DIA ÚTIL de dezembro, depois que o painel sair do fechamento (seção E16a).
+MEDIDA_META_DIA_CLIENTE = ColMeta.META_RECUPERAVEL
+# Só para a E16a relatar: a "congelada" é a prova do mês fechado, nunca a medida do VENDER.
+COL_META_DIA_CONGELADA = "META_RECUP_ROTA_CONGELADA"
 # "Digitalizado B2B" do cliente (ícone de celular da folha): atributo da BASE, não "comprou pelo B2B no mês".
 # Valores vistos em 01/12/2026: só 'Sim' (19.298 linhas) e 'Não' (74.380); outro valor = sem informação (null).
 COL_DIGITALIZADO_B2B = "FL_DIGITALIZADO_B2B"
