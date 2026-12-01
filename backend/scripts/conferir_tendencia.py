@@ -3307,6 +3307,526 @@ def main_e15(caminho: Path, pasta: Path, tempo: float | None) -> int:
     return 0
 
 
+# ------------------------------------------------------------------ E16: caderno do vendedor (CADERNO_CLIENTES)
+ARQ_E16 = "e16_caderno_clientes.json"      # resumo da E16 para a parte sem rede (ao lado do relatório)
+E16_MAX_ROTAS = 40                         # rotas listadas por motivo (as demais só contadas)
+TOL_E16 = 1.0                              # caixas: diferença por rota no aceite da E16a (decisão da Karen)
+ACEITE_E16_PCT = 95.0                      # % das rotas que têm de ficar dentro da TOL_E16 (decisão da Karen)
+TOL_E16_SAC = 0.1                          # caixas: aceite por cliente x item contra o SAC (E16f)
+# Candidatas de "meta do dia no grão do CLIENTE" (E16a). A escolhida está em M.MEDIDA_META_DIA_CLIENTE (desde
+# 01/12/2026, a META_RECUPERAVEL_ROTA, por decisão da Karen); as outras continuam medidas para a comparação ficar
+# por número: a 'META_RECUP_ROTA_CONGELADA' é a prova do mês fechado e 'FX_META_NEG_CXU' é a META_NEG em Cx Unitária.
+E16_CANDIDATAS = [CM.META_RECUPERAVEL, M.COL_META_DIA_CONGELADA, CM.META_DIA, CM.META_NEG, "FX_META_NEG_CXU"]
+
+
+def aceite_meta_dia(por_cliente: dict[str, float], do_painel: dict[str, float], tol: float = TOL_E16,
+                    minimo: float = ACEITE_E16_PCT) -> tuple[int, int, float, bool, list[str]]:
+    """O aceite da medida do VENDER (decisão da Karen, 01/12/2026), função pura.
+
+    `por_cliente` = {rota da META: Σ da medida no grão do cliente}; `do_painel` = {rota da meta: meta do dia da
+    rota, como o painel mostra}. Só as rotas em que o painel TEM meta do dia (> 0) entram: com a medida zerada na
+    fonte não há o que comparar. Devolve (dentro, total, %, passou, piores) — `passou` é False com total 0, porque
+    aí o aceite não foi medido, não é um "ok".
+    """
+    rotas = sorted(r for r, v in do_painel.items() if v > 0)
+    difs = [(r, (por_cliente.get(r) or 0.0) - do_painel[r]) for r in rotas]
+    dentro = [r for r, d in difs if abs(d) <= tol]
+    pct = len(dentro) / len(rotas) * 100 if rotas else 0.0
+    piores = [f"{r} ({_n(por_cliente.get(r) or 0.0, 0)} x {_n(do_painel[r], 0)}, {d:+,.1f})"
+              for r, d in sorted(difs, key=lambda rd: -abs(rd[1])) if abs(d) > tol]
+    return len(dentro), len(rotas), pct, bool(rotas) and pct >= minimo, piores
+
+
+def _agenda(estado: dict) -> dict[str, set[int]]:
+    """{rota: PVs com visita hoje} pela base de clientes, a mesma regra do CLIENTES_HOJE do payload."""
+    out: dict[str, set[int]] = defaultdict(set)
+    for c in estado["clientes"]:
+        if c.visita_hoje:
+            out[c.rota].add(c.pv)
+    return dict(out)
+
+
+def _soma_por_gc(por_rota: dict, gc_rota: dict, ks: list[str]) -> dict[str, dict[str, float]]:
+    """{gerência (e BAND): {indicador: soma}} das rotas do painel."""
+    out: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    for r, vals in por_rota.items():
+        gc = gc_rota.get(r)
+        if not gc:
+            continue
+        for k in ks:
+            v = vals.get(k) or 0.0
+            out[gc][k] += v
+            out["BAND"][k] += v
+    return {g: dict(ks_) for g, ks_ in out.items()}
+
+
+def caderno_clientes_conferencia(rel: Relatorio, cons: Consulta, estado: dict, anomes: str, hoje: date,
+                                 pasta_sac: Path = PASTA_SAC, payload_base: Path | None = PAYLOAD_PUBLICADO) -> None:
+    """Seção E16: o caderno do vendedor (chaves GERENTE_NOMES e CADERNO_CLIENTES). Só relata.
+
+    Só contagens, totais e códigos de ROTA e de gerência — **nunca** nome nem código de cliente.
+    """
+    from gerador import caderno_clientes as CC
+    from gerador.saida import serializar
+    gc_rota = estado["gc_rota_painel"]
+    gcs, cal = estado["gcs"], estado["cal_ref"]
+    agenda = _agenda(estado)
+    colunas = set(cons.colunas(M.OBJ_META))
+    colunas_base = set(cons.colunas(M.OBJ_BASE_CLIENTE))
+    n_agenda = sum(len(pvs) for r, pvs in agenda.items() if r in gc_rota)
+    rel.p(f"Clientes da agenda de hoje (`VISITA_HOJE`, a regra do `CLIENTES_HOJE`): **{n_agenda}** em "
+          f"{sum(1 for r in agenda if r in gc_rota)} rotas do painel. A chave só existe em dia útil fora do "
+          f"fechamento (hoje: **{'sim' if cal.hoje_util else 'NÃO'}**, "
+          f"{'fechamento de ' + cal.mes_label if cal.fechamento else 'dia útil ' + str(cal.dia_hoje)}).")
+    resumo: dict = {"DATA": hoje.isoformat(), "ANOMES": anomes, "AGENDA": n_agenda,
+                    "MEDIDA": M.MEDIDA_META_DIA_CLIENTE, "HOJE_UTIL": cal.hoje_util}
+
+    # E16a. candidatas de meta do dia por cliente ------------------------------------------------------------
+    rel.h3("E16a. A meta do dia do CLIENTE: candidatas do $metadata")
+    rel.p(f"Medida do VENDER (decisão da Karen, 01/12/2026): **`{M.MEDIDA_META_DIA_CLIENTE}` com "
+          f"`DATA_MOVIMENTO` = hoje só no `$filter`, por `CD_CLIENTE` x agrupador** — a MESMA medida da meta do "
+          f"dia da rota no painel —, em `M.MEDIDA_META_DIA_CLIENTE`. Abaixo, cada candidata do "
+          f"`$metadata` medida no MESMO filtro, na amostra {', '.join(E10_AMOSTRA)} (uma consulta por candidata, "
+          "nos 5 macros), para a decisão ser por número e não por nome de coluna.")
+    amostra_gcs = [M.gc_origem(g) for g in E10_AMOSTRA]
+    gcs_amostra = [g for g in gcs if M.codigo_gc(g) in amostra_gcs]
+    f_dia = fontes.filtro_hoje(cons, hoje)
+    macros = list(M.AGRUPADORES_VOLUME.values())
+    linhas, por_cand, por_cand_meta = [], {}, {}
+    for med in E16_CANDIDATAS:
+        if med not in colunas:
+            linhas.append([f"`{med}`", "NÃO existe no $metadata", "—", "—", "—", "—"])
+            continue
+        try:
+            # as DUAS rotas no groupby: a do cliente e a da META (o aceite é pela rota da meta, como o painel)
+            lin = cons.linhas(M.OBJ_META, [CM.ROTA, CM.META_ROTA, CM.CLIENTE, CM.AGRUPADOR, med],
+                              e(eq(CM.ANOMES, anomes), ou(CM.AGRUPADOR, macros), f_dia, ou(CM.GC, gcs_amostra)))
+        except Exception as erro:   # noqa: BLE001
+            linhas.append([f"`{med}`", f"consulta falhou ({type(erro).__name__})", "—", "—", "—", "—"])
+            continue
+        pvs, neg, soma = set(), 0, 0.0
+        por_rota: dict[str, float] = defaultdict(float)
+        por_rota_meta: dict[str, float] = defaultdict(float)
+        for l in lin:
+            if l.get(med) in (None, ""):
+                continue
+            v = numero(l.get(med))
+            soma += v
+            neg += v < 0
+            if v > 0 and (pv := inteiro(l.get(CM.CLIENTE))) is not None:
+                pvs.add(pv)
+            por_rota[fontes._rota(l.get(CM.ROTA))] += v
+            if not fontes.sem_rota_da_meta(l):
+                por_rota_meta[fontes._rota(l.get(CM.META_ROTA))] += v
+        por_cand[med] = dict(por_rota)
+        por_cand_meta[med] = dict(por_rota_meta)
+        linhas.append([f"`{med}`", "existe", len(lin), len(pvs), neg, _n(soma)])
+    rel.tabela(["candidata", "no $metadata", "linhas", "clientes com valor > 0", "linhas negativas",
+                "soma (cx)"], linhas)
+    rel.p(f"\nA medida escolhida é **`{M.MEDIDA_META_DIA_CLIENTE}`** (decisão da Karen de 01/12/2026: a MESMA "
+          f"medida da meta do dia da rota no painel). A `{M.COL_META_DIA_CONGELADA}` fica só como prova do mês "
+          f"fechado e a `{CM.META_NEG}` de hoje segue só como base do `negHoje`, por rota.")
+
+    # a mesma comparação pedida: por rota, contra a meta do dia da ROTA (painel) e o negHoje bruto
+    dia_rota = estado.get("meta_dia") or {}
+    if not dia_rota and CM.META_RECUPERAVEL in colunas:
+        dia_rota = fontes.carregar_meta_dia(cons, anomes, gcs, None, hoje) or {}
+    neg_bruto: dict = {}
+    if cal.hoje_util:
+        neg_bruto = fontes.carregar_neg_hoje(cons, anomes, gcs, None, hoje)[0] or {}
+    soma_rota_painel = {r: sum(v for k, v in (dia_rota.get(r) or {}).items() if k in VOL) for r in gc_rota}
+    soma_neg = {r: sum(v for k, v in (neg_bruto.get(r) or {}).items() if k in VOL) for r in gc_rota}
+    rel.p(f"\nPor rota da amostra (5 macros): a candidata pela rota do CLIENTE x `{CM.META_RECUPERAVEL}` da ROTA "
+          f"(a meta do dia do painel) x `negHoje` bruto (META_NEG de hoje pela rota da meta). Diferença > "
+          f"{_n(TOL_E16)} cx conta como fora.")
+    rotas_amostra = [r for r in sorted(gc_rota) if gc_rota[r] in E10_AMOSTRA][:E16_MAX_ROTAS]
+    cab = ["rota", "gerência", f"{CM.META_RECUPERAVEL} (rota)", "negHoje bruto"] + [f"`{m}`" for m in por_cand]
+    rel.tabela(cab, [[r, gc_rota[r], _n(soma_rota_painel.get(r, 0.0)), _n(soma_neg.get(r, 0.0))]
+                     + [_n(por_cand[m].get(r, 0.0)) for m in por_cand] for r in rotas_amostra])
+    rel.p(f"\nA mesma coisa somada pela **rota da META** (`{CM.META_ROTA}`), que é como o painel agrupa a meta do "
+          "dia — é esta soma que o aceite usa (venda sem chave de meta fica fora, R-ESC-11):")
+    rel.tabela(cab, [[r, gc_rota[r], _n(soma_rota_painel.get(r, 0.0)), _n(soma_neg.get(r, 0.0))]
+                     + [_n(por_cand_meta[m].get(r, 0.0)) for m in por_cand_meta] for r in rotas_amostra])
+    fora = {m: [r for r in rotas_amostra if abs(por_cand[m].get(r, 0.0) - soma_rota_painel.get(r, 0.0)) > TOL_E16]
+            for m in por_cand}
+    rel.p("\nRotas da amostra com diferença > %s cx contra a meta do dia da ROTA (pela rota do cliente):" % _n(TOL_E16))
+    rel.tabela(["candidata", "rotas fora", "códigos"],
+               [[f"`{m}`", len(fora[m]), ", ".join(fora[m][:E16_MAX_ROTAS]) or "nenhuma"] for m in por_cand])
+
+    # ---- o ACEITE da medida (decisão da Karen, 01/12/2026) --------------------------------------------------
+    escolhida = M.MEDIDA_META_DIA_CLIENTE
+    dentro, total, pct, passou, piores = aceite_meta_dia(por_cand_meta.get(escolhida, {}), soma_rota_painel)
+    rel.p(f"\n**Aceite da medida do VENDER** (decisão da Karen, 01/12/2026): Σ de `{escolhida}` por CLIENTE, "
+          f"agrupada pela rota da META, = a meta do dia da rota do painel, com até {_n(TOL_E16)} cx de diferença, "
+          f"em pelo menos {_n(ACEITE_E16_PCT, 0)}% das rotas.")
+    if not total:
+        rel.p(f"\n**NÃO MEDIDO: `{CM.META_RECUPERAVEL}` veio ZERADA em todas as rotas deste mês, então não há meta "
+              "do dia da rota com que comparar.** (Em 01/12/2026 ela estava zerada em 202610, 202611 e 202612 — o "
+              "planejamento do mês novo ainda não tinha entrado, que é o mesmo motivo de o painel estar em "
+              "fechamento. Enquanto ela estiver assim, o VENDER sai `null` em todos os clientes, com aviso.) "
+              "**Rodar de novo num dia útil de dezembro, depois que o painel sair do fechamento.**")
+    else:
+        rel.p(f"\nRotas com meta do dia > 0: **{total}** · dentro de {_n(TOL_E16)} cx: **{dentro}** "
+              f"(**{pct:.1f}%**) · veredito: **{'OK' if passou else 'DIVERGE'}** "
+              f"(mínimo {_n(ACEITE_E16_PCT, 0)}%)")
+        if piores:
+            rel.p(f"\nFora da tolerância (rota, por cliente x do painel, diferença): "
+                  + ", ".join(piores[:E16_MAX_ROTAS]))
+    resumo["E16A"] = {"escolhida": escolhida,
+                      "candidatas": {m: {"soma": round(sum(v.values()), 1), "rotas": len(v),
+                                         "soma_rota_meta": round(sum(por_cand_meta.get(m, {}).values()), 1)}
+                                     for m, v in por_cand.items()},
+                      "meta_dia_rota": round(sum(soma_rota_painel.values()), 1),
+                      "neg_hoje_bruto": round(sum(soma_neg.values()), 1),
+                      "fora": {m: len(v) for m, v in fora.items()},
+                      "aceite": {"dentro": dentro, "total": total, "pct": round(pct, 1), "passou": passou,
+                                 "tol_cx": TOL_E16, "minimo_pct": ACEITE_E16_PCT}}
+
+    # E16e (a carga de verdade, que as demais subseções usam) ------------------------------------------------
+    rel.h3("E16e. O que as chaves vão trazer (pelas funções do gerador)")
+    t0 = time.monotonic()
+    carga = CC.Carga(cons, cal, gcs, None, limite_s=10 * 60)
+    dados, avisos = carga.resultado()
+    rel.p(f"Consultas de `gerador/caderno_clientes.py` (as mesmas que o gerar.py dispara em threads daemon): "
+          f"{carga.segundos:.1f} s" + (f" · **avisos: {'; '.join(avisos)}**" if avisos else "") + ".")
+    if dados is None:
+        rel.p("**A carga por cliente falhou: as duas chaves ficariam fora do payload e nenhuma outra mudaria.**")
+        rel.anexos[ARQ_E16] = {**resumo, "erro": "; ".join(avisos)}
+        return
+    rotas_ord = sorted(gc_rota)
+    agenda_payload = {r: [[pv] for pv in sorted(agenda.get(r, ()))] for r in rotas_ord}
+    escondidas = set(M.VIRTUAIS_ROTAS) | set(estado.get("eventuais") or {})
+    chave, avisos_chave = CC.chave(dados, cal, rotas_ord, agenda_payload, gc_rota, escondidas)
+    if chave is None:
+        rel.p(f"**A chave ficaria FORA do payload: {'; '.join(avisos_chave)}.**")
+        rel.anexos[ARQ_E16] = {**resumo, "erro": "; ".join(avisos_chave)}
+        return
+    n_cli = sum(len(c) for c in chave["ROTAS"].values())
+    vender = [len(v[0] or ()) for c in chave["ROTAS"].values() for v in c.values()]
+    nulos = sum(1 for c in chave["ROTAS"].values() for v in c.values() if v[0] is None)
+    n_cob = len(chave["IND_COB"])
+    positivar = [n_cob - bin(v[1]).count("1") for c in chave["ROTAS"].values() for v in c.values()]
+    kb = len(serializar({M.CHAVE_CADERNO_CLIENTES: chave})) / 1000
+    nomes = CC.gerente_nomes(dados)
+    rel.tabela(["medida", "valor"], [
+        ["rotas na chave", len(chave["ROTAS"])],
+        ["clientes na chave", n_cli],
+        ["itens de volume (IND_VOL) / cobertura (IND_COB)", f"{len(chave['IND_VOL'])} / {n_cob}"],
+        ["média de itens no VENDER por cliente", _n(sum(vender) / n_cli if n_cli else 0.0, 2)],
+        ["clientes com VENDER vazio (tem o dado, nada a vender)", sum(1 for v in vender if not v) - nulos],
+        ["clientes com VENDER null (sem o dado)", nulos],
+        ["média de itens no POSITIVAR por cliente (itens de cobertura − cobertos)",
+         _n(sum(positivar) / n_cli if n_cli else 0.0, 2)],
+        ["tamanho da chave (KB)", _n(kb, 1)],
+        ["segundos das consultas", _n(carga.segundos)],
+        [f"{M.CHAVE_GERENTE_NOMES}", f"{len(nomes or {})} gerências com nome" if nomes else "sem a chave"],
+    ])
+    por_gc_vender: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    for r, clientes in chave["ROTAS"].items():
+        gc = gc_rota.get(r)
+        for v in clientes.values():
+            for i, x in v[0] or ():
+                k = chave["IND_VOL"][i]
+                if k in VOL:
+                    por_gc_vender[gc][k] += x
+                    por_gc_vender["BAND"][k] += x
+    if not por_gc_vender:
+        rel.p(f"\n**Nenhum item no VENDER nesta rodada: a `{M.MEDIDA_META_DIA_CLIENTE}` não trouxe valor (ver a "
+              "E16a), então não há soma por gerência para mostrar.**")
+    else:
+        rel.p(f"\nSoma do VENDER (5 macros) por gerência, ao lado da meta do dia da ROTA do painel e do `negHoje` "
+              f"bruto das MESMAS rotas. São medidas diferentes de propósito (cliente da agenda x rota inteira): a "
+              f"validação só avisa quando a diferença é de escala (fator de 10).")
+    dia_gc = _soma_por_gc({r: dia_rota.get(r, {}) for r in gc_rota}, gc_rota, VOL)
+    neg_gc = _soma_por_gc({r: neg_bruto.get(r, {}) for r in gc_rota}, gc_rota, VOL)
+    if por_gc_vender:
+        rel.tabela(["gerência", "VENDER (cx)", f"{CM.META_RECUPERAVEL} da rota", "negHoje bruto", "VENDER / meta dia"],
+                   [[g, _n(sum(por_gc_vender.get(g, {}).values())),
+                     _n(sum(dia_gc.get(g, {}).values())), _n(sum(neg_gc.get(g, {}).values())),
+                     _n(sum(por_gc_vender.get(g, {}).values()) / s * 100, 0) + "%"
+                     if (s := sum(dia_gc.get(g, {}).values())) else "—"]
+                    for g in list(M.GC_ATIVAS) + ["BAND"] if g in por_gc_vender])
+    # só onde a rota TEM meta do dia: com a medida zerada na fonte a comparação viraria "VENDER > 0"
+    com_meta = [r for r in rotas_ord if soma_rota_painel.get(r, 0.0) > 0]
+    difs = [r for r in com_meta
+            if abs(sum(x for i, x in _pares(chave, r) if chave["IND_VOL"][i] in VOL)
+                   - soma_rota_painel.get(r, 0.0)) > TOL_E16]
+    rel.p(f"\nRotas com meta do dia da rota > 0 na fonte: **{len(com_meta)}** de {len(rotas_ord)}"
+          + (f"; com diferença > {_n(TOL_E16)} cx contra a soma do VENDER: **{len(difs)}**"
+             + (f" ({', '.join(difs[:E16_MAX_ROTAS])})" if difs else "") if com_meta else
+             f" — sem `{CM.META_RECUPERAVEL}` na fonte, não há o que comparar (ver a E16a)."))
+    resumo["E16E"] = {"rotas": len(chave["ROTAS"]), "clientes": n_cli, "kb": round(kb, 1),
+                      "vender_medio": round(sum(vender) / n_cli, 2) if n_cli else 0,
+                      "positivar_medio": round(sum(positivar) / n_cli, 2) if n_cli else 0,
+                      "segundos": round(carga.segundos, 1), "vender_por_gc":
+                      {g: round(sum(ks.values()), 1) for g, ks in por_gc_vender.items()},
+                      "rotas_fora": difs[:E16_MAX_ROTAS]}
+
+    # E16b. cobertura por cliente x COBERTOS do painel --------------------------------------------------------
+    rel.h3("E16b. Cobertura por cliente x COBERTOS do painel")
+    pub = _ler_payload(payload_base)
+    if not pub:
+        rel.p("Sem payload publicado para comparar (a parte exata roda depois do gerar.py, com `--e16`).")
+    else:
+        itens = [k for k in M.INDICADORES_COBERTURA if k in CC.POS_COB]
+        viol: dict[str, int] = defaultdict(int)
+        rotas_viol, extra_gc = set(), defaultdict(int)
+        for r, por_item in (pub.get("COBERTOS") or {}).items():
+            if r not in chave["ROTAS"]:
+                continue
+            da_agenda = set(chave["ROTAS"][r])
+            for k in itens:
+                bit = 1 << CC.POS_COB[k]
+                for pv in por_item.get(k, ()):
+                    if str(pv) in da_agenda and not (chave["ROTAS"][r][str(pv)][1] & bit):
+                        viol[f"{r}/{k}"] += 1
+                        rotas_viol.add(r)
+            for pv, v in chave["ROTAS"][r].items():
+                for k in itens:
+                    if v[1] & (1 << CC.POS_COB[k]) and int(pv) not in set(por_item.get(k, ())):
+                        extra_gc[gc_rota.get(r, "?")] += 1
+        rel.p(f"Payload publicado: {pub.get('MES_LABEL')} (mesmo mês de referência: "
+              f"**{'sim' if pub.get('MES_LABEL') == cal.mes_label else 'NÃO — a comparação é indicativa'}**). "
+              f"Todo cliente da agenda que está em `COBERTOS[rota][item]` tem de aparecer coberto aqui.")
+        rel.p(f"\nViolações (esperado 0): **{sum(viol.values())}** em {len(rotas_viol)} rota(s) x item"
+              + (f": {', '.join(sorted(viol)[:E16_MAX_ROTAS])}" if viol else ""))
+        rel.p(f"\nClientes da agenda cobertos aqui e NÃO no `COBERTOS` da rota (compra em outra rota), por "
+              f"gerência: " + (", ".join(f"{g} {n}" for g, n in sorted(extra_gc.items())) or "nenhum"))
+        resumo["E16B"] = {"violacoes": sum(viol.values()), "rotas": sorted(rotas_viol)[:E16_MAX_ROTAS],
+                          "em_outra_rota": dict(extra_gc), "mes_publicado": pub.get("MES_LABEL")}
+
+    # E16c. B2B (Digitalizado da base e compra pelo B2B no mês) -----------------------------------------------
+    rel.h3("E16c. B2B: Digitalizado B2B da base e compra pelo B2B no mês")
+    rel.p(f"`{M.COL_DIGITALIZADO_B2B}` no $metadata de {M.OBJ_BASE_CLIENTE}: "
+          f"**{'sim' if M.COL_DIGITALIZADO_B2B in colunas_base else 'NÃO'}** — é atributo do CLIENTE (está "
+          f"digitalizado), diferente do item 'B2B' de IND_COB, que é \"comprou pelo B2B no mês\" "
+          f"(`{CM.ORIGEM_PEDIDO}` eq '{M.VALOR_ORIGEM_B2B}').")
+    if M.COL_DIGITALIZADO_B2B in colunas_base:
+        lin = CC.consulta_digitalizado(cons, None)
+        dig, vistos = CC.digitalizado_por_cliente(lin)
+        rel.p(f"\nValores distintos de `{M.COL_DIGITALIZADO_B2B}` na base (linhas): "
+              + ", ".join(f"`{v or '(vazio)'}` {n}" for v, n in sorted(vistos.items())))
+        por_gc_b2b: dict[str, list[int]] = defaultdict(lambda: [0, 0, 0])
+        mes_gc: dict[str, int] = defaultdict(int)
+        for r, clientes in chave["ROTAS"].items():
+            gc = gc_rota.get(r, "?")
+            for pv, v in clientes.items():
+                por_gc_b2b[gc][0 if v[2] == 1 else 1 if v[2] == 0 else 2] += 1
+                mes_gc[gc] += bool(v[1] & (1 << CC.POS_COB["B2B"])) if "B2B" in chave["IND_COB"] else 0
+        rel.p("\nClientes da agenda por gerência:")
+        rel.tabela(["gerência", "Digitalizado = Sim", "= Não", "sem informação", "comprou pelo B2B no mês"],
+                   [[g] + por_gc_b2b[g] + [mes_gc[g]] for g in M.GC_ATIVAS if g in por_gc_b2b])
+        resumo["E16C"] = {"valores": vistos, "por_gc": {g: v for g, v in por_gc_b2b.items()},
+                          "comprou_b2b": dict(mes_gc)}
+
+    # E16d. nome do gerente ----------------------------------------------------------------------------------
+    rel.h3("E16d. Nome do gerente comercial (chave GERENTE_NOMES)")
+    cands = [c for c in M.COLUNAS_NOME_GERENTE_CANDIDATAS if c in colunas_base]
+    rel.p(f"Candidatas no $metadata de {M.OBJ_BASE_CLIENTE}: "
+          + (", ".join(f"`{c}`" for c in cands) or "nenhuma")
+          + f". A escolhida é `{M.COL_NOME_GERENTE}` (`DS_NOME_GC_ANTERIOR` é o gerente ANTERIOR; "
+            f"`DS_NOME_GC_ATUAL_Clien`, no modelo de vendas, é a MESMA coluna vista do lado do cliente). "
+            f"A chave só é criada com UM nome por gerência do painel.")
+    if M.COL_NOME_GERENTE in colunas_base:
+        bons, ambiguas = CC.gerentes_por_gc(CC.consulta_gerentes(cons, None))
+        rel.tabela(["gerência", "nomes de gerente"],
+                   [[g, 1 if g in bons else len(ambiguas.get(g, []))] for g in M.GC_ATIVAS
+                    if g in bons or g in ambiguas])
+        rel.p(f"\nGerências com UM nome: **{len(bons)}** de {len([g for g in M.GC_ATIVAS if g in gc_rota.values()])} "
+              f"com rotas no painel; com mais de um: {sorted(ambiguas) or 'nenhuma'}. A chave "
+              f"{'ENTRA' if bons and not ambiguas else 'fica FORA'} do payload. (Nomes de pessoa não vão para "
+              "este relatório.)")
+        resumo["E16D"] = {"candidatas": cands, "com_um_nome": sorted(bons), "ambiguas": sorted(ambiguas)}
+
+    # E16f. aceite opcional contra a tela do SAC -------------------------------------------------------------
+    rel.h3("E16f. Aceite contra a tela do SAC (opcional)")
+    arq = pasta_sac / f"cliente_dia_{hoje.isoformat()}.csv"
+    sac = _ler_sac_cliente_dia(arq)
+    if sac is None:
+        rel.p(f"Sem tela do SAC para os clientes nesta data (`{arq.name}` não existe). Formato: `;` com as "
+              "colunas `Rota;PV;Item;MetaDia` e a 1ª linha `#` com a fonte e o horário.")
+    else:
+        nome, comentario, linhas_sac = sac
+        pos = {k: i for i, k in enumerate(chave["IND_VOL"])}
+        ok, diverge, sem_rota = defaultdict(int), [], 0
+        for (r, pv, item), meta in linhas_sac.items():
+            clientes = chave["ROTAS"].get(r)
+            if clientes is None or item not in pos:
+                sem_rota += 1
+                continue
+            vals = dict((i, x) for i, x in (clientes.get(str(pv)) or [[], 0, None])[0] or ())
+            nosso = vals.get(pos[item], 0.0)
+            if abs(nosso - meta) <= TOL_E16_SAC:
+                ok[f"{r}/{item}"] += 1
+            else:
+                diverge.append(f"{r}/{item} ({_n(nosso)} x {_n(meta)})")
+        rel.p(f"Tela do SAC: `{nome}`" + (f" ({comentario})" if comentario else "")
+              + f" · {len(linhas_sac)} linhas cliente x item, tolerância {_n(TOL_E16_SAC)} cx.")
+        rel.tabela(["rota / item", "clientes OK"], [[k, n] for k, n in sorted(ok.items())])
+        rel.p(f"\nOK: **{sum(ok.values())}** · DIVERGE: **{len(diverge)}** · fora do painel: {sem_rota}"
+              + (f"\n\n**DIVERGE (rota/item, nosso x SAC): {', '.join(diverge[:E16_MAX_ROTAS])}** — pare e "
+                 "relate." if diverge else ""))
+        resumo["E16F"] = {"arquivo": nome, "ok": sum(ok.values()), "diverge": len(diverge),
+                          "detalhe": diverge[:E16_MAX_ROTAS]}
+    rel.anexos[ARQ_E16] = resumo
+
+
+def _pares(chave: dict, rota: str) -> list[tuple[int, float]]:
+    """Todos os pares [índice, meta do dia] do VENDER de uma rota (vazio se a rota não está na chave)."""
+    return [par for v in (chave.get("ROTAS", {}).get(rota) or {}).values() for par in (v[0] or ())]
+
+
+def _ler_payload(caminho: Path | None) -> dict | None:
+    try:
+        return json.loads(caminho.read_text(encoding="utf-8")) if caminho and caminho.exists() else None
+    except Exception:   # noqa: BLE001
+        return None
+
+
+def _ler_sac_cliente_dia(arq: Path) -> tuple[str, str, dict] | None:
+    """`Rota;PV;Item;MetaDia` (1ª linha `#` = fonte e horário) -> (nome, comentário, {(rota, pv, item): meta}).
+
+    Formato digitado à mão, como o `itens_*.csv`: nada de aspas nem apêndice.
+    """
+    if not arq.exists():
+        return None
+    comentario, linhas = "", {}
+    for i, bruta in enumerate(arq.read_text(encoding="utf-8-sig").splitlines()):
+        texto = bruta.strip()
+        if not texto:
+            continue
+        if texto.startswith("#"):
+            comentario = comentario or texto.lstrip("#").strip()
+            continue
+        partes = [p.strip() for p in texto.split(";")]
+        if len(partes) < 4 or normalizar(partes[0]) == "ROTA":
+            continue
+        meta = _numero_sac(partes[3], f"{arq.name}:{i + 1}")
+        pv = inteiro(partes[1])
+        if meta is None or pv is None:
+            continue
+        linhas[(fontes._rota(partes[0]), pv, normalizar(partes[2]).replace("  ", " "))] = meta
+    return arq.name, comentario, linhas
+
+
+def secao_clientes_payload(rel: Relatorio, payload: dict | None, ref: dict | None = None,
+                           tempo: float | None = None) -> None:
+    """E16 (payload): a chave CADERNO_CLIENTES do payload gravado x o que a E16 mediu (sem rede).
+
+    Só contagens, totais e códigos de rota e de gerência.
+    """
+    from gerador import validacao
+    from gerador.saida import serializar
+    if not payload:
+        rel.p("Sem o payload gerado (o gerar.py não gravou nesta rodada): seção não aplicável.")
+        return
+    d = payload.get(M.CHAVE_CADERNO_CLIENTES)
+    util = not payload["FECHAMENTO"] and payload["DIA_HOJE"] > payload["DIA_ONTEM"]
+    caso = ("fechamento" if payload["FECHAMENTO"] else "dia útil" if util else "dia não útil")
+    nomes = payload.get(M.CHAVE_GERENTE_NOMES)
+    rel.p(f"Payload de {payload['MES_LABEL']} · caso **{caso}** · `{M.CHAVE_GERENTE_NOMES}`: "
+          f"{len(nomes) if nomes else 'ausente'}"
+          + (f" gerências" if nomes else "") + ".")
+    if d is None:
+        rel.p(f"`{M.CHAVE_CADERNO_CLIENTES}` **ausente**"
+              + (" — esperado neste caso (não há meta do dia)." if not util else
+                 " — **em dia útil isto é um problema**: a consulta por cliente falhou ou passou do limite "
+                 "(ver o aviso no log do gerar.py)."))
+        return
+    rotas = d.get("ROTAS") or {}
+    hoje_rotas = payload.get("CLIENTES_HOJE") or {}
+    escondidas = set(payload.get("VIRTUAIS_ROTAS") or [])
+    gc_rota = {r: gc for gc, svs in payload["DATA"].items() for rs in svs.values() for r in rs}
+    n_cli = sum(len(c) for c in rotas.values())
+    vender = [len(v[0] or ()) for c in rotas.values() for v in c.values()]
+    nulos = sum(1 for c in rotas.values() for v in c.values() if v[0] is None)
+    n_cob = len(d.get("IND_COB") or [])
+    cobertos = [bin(v[1]).count("1") for c in rotas.values() for v in c.values()]
+    fora_agenda = {r: sum(1 for pv in c if pv not in {str(x[0]) for x in (hoje_rotas.get(r) or [])})
+                   for r, c in rotas.items()}
+    fora_agenda = {r: n for r, n in fora_agenda.items() if n}
+    sem_chave = [r for r, linhas in hoje_rotas.items() if linhas and r not in escondidas and r not in rotas]
+    kb = len(serializar({M.CHAVE_CADERNO_CLIENTES: d})) / 1000
+    rel.tabela(["medida", "no payload", "na E16 (com rede)"], [
+        ["DATA", d.get("DATA"), (ref or {}).get("DATA", "—")],
+        ["medida da meta do dia", (ref or {}).get("MEDIDA", "—"), (ref or {}).get("MEDIDA", "—")],
+        ["rotas", len(rotas), ((ref or {}).get("E16E") or {}).get("rotas", "—")],
+        ["clientes", n_cli, ((ref or {}).get("E16E") or {}).get("clientes", "—")],
+        ["itens IND_VOL / IND_COB", f"{len(d.get('IND_VOL') or [])} / {n_cob}", "—"],
+        ["média de itens no VENDER", _n(sum(vender) / n_cli if n_cli else 0.0, 2),
+         _n(((ref or {}).get("E16E") or {}).get("vender_medio"), 2) or "—"],
+        ["média de itens no POSITIVAR", _n((n_cob * n_cli - sum(cobertos)) / n_cli if n_cli else 0.0, 2),
+         _n(((ref or {}).get("E16E") or {}).get("positivar_medio"), 2) or "—"],
+        ["clientes com VENDER null", nulos, "—"],
+        ["tamanho da chave (KB)", _n(kb, 1), _n(((ref or {}).get("E16E") or {}).get("kb"), 1) or "—"],
+        ["segundos das consultas no gerar.py", _n(tempo) or "—",
+         _n(((ref or {}).get("E16E") or {}).get("segundos")) or "—"],
+    ])
+    rel.p(f"\nClientes fora do `CLIENTES_HOJE` (esperado nenhum): "
+          + (", ".join(f"{r} ({n})" for r, n in sorted(fora_agenda.items())[:E16_MAX_ROTAS]) or "nenhum")
+          + f" · rotas com agenda e sem cliente na chave: "
+          + (", ".join(sorted(sem_chave)[:E16_MAX_ROTAS]) or "nenhuma")
+          + f" · rotas escondidas (virtuais e ocultas das EV*) na chave: "
+          + (", ".join(sorted(set(rotas) & escondidas)) or "nenhuma"))
+
+    # a conferência exata da E16b: todo cliente da agenda em COBERTOS[rota][item] está coberto na chave
+    pos = {k: i for i, k in enumerate(d.get("IND_COB") or [])}
+    viol, rotas_viol, outra_rota = 0, set(), defaultdict(int)
+    for r, por_item in (payload.get("COBERTOS") or {}).items():
+        if r not in rotas:
+            continue
+        for k, pvs in por_item.items():
+            if k not in pos:
+                continue
+            bit = 1 << pos[k]
+            for pv in pvs:
+                v = rotas[r].get(str(pv))
+                if v is not None and not (v[1] & bit):
+                    viol += 1
+                    rotas_viol.add(f"{r}/{k}")
+        for pv, v in rotas[r].items():
+            for k, i in pos.items():
+                if v[1] & (1 << i) and k in M.INDICADORES_COBERTURA and int(pv) not in set(por_item.get(k, ())):
+                    outra_rota[gc_rota.get(r, "?")] += 1
+    rel.p(f"\n**Cobertura x COBERTOS do painel** (itens do painel, clientes da agenda): violações **{viol}**"
+          + (f" em {', '.join(sorted(rotas_viol)[:E16_MAX_ROTAS])}" if viol else " (esperado 0)")
+          + " · cobertos na chave e não no COBERTOS da rota (compra em outra rota), por gerência: "
+          + (", ".join(f"{g} {n}" for g, n in sorted(outra_rota.items())) or "nenhum"))
+    # soma do VENDER x meta do dia da rota (as duas no mesmo payload)
+    ind_vol = d.get("IND_VOL") or []
+    difs = []
+    for r, c in rotas.items():
+        soma = sum(x for v in c.values() for i, x in (v[0] or ()) if ind_vol[i] in VOL)
+        bloco = next((rs[r] for svs in payload["DATA"].values() for rs in svs.values() if r in rs), None)
+        metas = [(bloco["indicators"].get(k) or {}).get("metaDia") for k in VOL] if bloco else []
+        meta = sum(m for m in metas if m and m > 0)
+        if meta and soma and not (meta / 10 <= soma <= meta * 10):
+            difs.append(f"{r} ({_n(soma, 0)} x {_n(meta, 0)})")
+    rel.p(f"\nSoma do VENDER x meta do dia da rota, fora de escala (fator de 10): "
+          + (", ".join(difs[:E16_MAX_ROTAS]) if difs else "nenhuma rota") + ".")
+    erros, avisos = validacao._caderno_clientes(payload)
+    rel.p(f"\nValidação (`validacao._caderno_clientes`): erros {erros or 'nenhum'} · avisos "
+          f"{avisos or 'nenhum'}.")
+
+
+def main_e16(caminho: Path, pasta: Path, tempo: float | None) -> int:
+    """Acrescenta a seção E16 (payload) ao relatório da pasta, antes da seção 9 (se houver)."""
+    payload = json.loads(caminho.read_text(encoding="utf-8")) if caminho.exists() else None
+    arq = pasta / ARQ_E16
+    ref = json.loads(arq.read_text(encoding="utf-8")) if arq.exists() else None
+    rel = Relatorio()
+    rel.h(f"E16 (payload). {M.CHAVE_CADERNO_CLIENTES} do payload gerado (caderno do vendedor)")
+    secao_clientes_payload(rel, payload, ref, tempo)
+    pasta.mkdir(parents=True, exist_ok=True)
+    destino = pasta / "relatorio_tendencia.md"
+    novo = "\n".join(rel.linhas) + "\n"
+    atual = destino.read_text(encoding="utf-8") if destino.exists() else ""
+    marca = "\n## 9. Tempo das consultas"
+    i = atual.find(marca)
+    destino.write_text(atual[:i] + novo + atual[i:] if i >= 0 else atual + novo, encoding="utf-8")
+    return 0
+
+
 def conferir(cons: Consulta, hoje: date, rotas_extra: list[str] | None = None,
              simulado: bool = False, pasta_sac: Path = PASTA_SAC,
              payload_base: Path | None = PAYLOAD_PUBLICADO) -> tuple[Relatorio, float]:
@@ -4040,6 +4560,11 @@ def conferir(cons: Consulta, hoje: date, rotas_extra: list[str] | None = None,
     rel.h("E12. Neg de hoje (negHoje) por gerência e macro")
     etapa("E12 Neg de hoje", lambda: neg_hoje_conferencia(rel, cons, estado, anomes, hoje))
 
+    # E16. caderno do vendedor (chaves GERENTE_NOMES e CADERNO_CLIENTES: dados por CLIENTE da agenda de hoje) -----
+    rel.h("E16. Caderno do vendedor (chave CADERNO_CLIENTES)")
+    etapa("E16 caderno do vendedor", lambda: caderno_clientes_conferencia(rel, cons, estado, anomes, hoje,
+                                                                          pasta_sac, payload_base))
+
     # 9. tempos --------------------------------------------------------------------------
     total = time.monotonic() - inicio
     rel.h("9. Tempo das consultas")
@@ -4092,8 +4617,14 @@ def main() -> int:
                          "sem --e15, roda sobre o mesmo payload")
     ap.add_argument("--e15-tempo", type=float,
                     help="segundos das consultas dos itens da planilha no gerar.py (caderno_itens_s)")
+    ap.add_argument("--e16", type=Path, metavar="PAYLOAD",
+                    help=f"a seção E16 (caderno do vendedor, {M.CHAVE_CADERNO_CLIENTES}) deste payload.json, "
+                         f"inserida no relatório antes da seção 9 (sem rede); usa o {ARQ_E16} da pasta do "
+                         "relatório. Com --e11 e sem --e16, roda sobre o mesmo payload")
+    ap.add_argument("--e16-tempo", type=float,
+                    help="segundos das consultas por cliente no gerar.py (caderno_clientes_s)")
     args = ap.parse_args()
-    if args.e9 or args.e11 or args.e12 or args.e13 or args.e15:
+    if args.e9 or args.e11 or args.e12 or args.e13 or args.e15 or args.e16:
         if args.e9:
             main_e9(args.e9, args.saida, args.e9_duracao)
         if args.e11:
@@ -4105,6 +4636,8 @@ def main() -> int:
             main_e13(args.e13 or args.e11, args.saida)
         if args.e15 or args.e11:
             main_e15(args.e15 or args.e11, args.saida, args.e15_tempo)
+        if args.e16 or args.e11:
+            main_e16(args.e16 or args.e11, args.saida, args.e16_tempo)
         return 0
     configurar_log("conferir")
     cfg = carregar_config()

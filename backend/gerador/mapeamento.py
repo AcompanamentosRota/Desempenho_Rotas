@@ -162,6 +162,8 @@ SITUACAO_GIRO = {"GIRO ZERO": "zero", "BAIXO GIRO": "baixo", "< 30 DIAS": "30d",
 # cliente com mais de uma geladeira: vale a pior situação
 ORDEM_SITUACAO = ["zero", "baixo", "30d", "ok"]
 VALORES_SIM = {"S", "SIM", "1", "X", "TRUE", "Y", "YES"}
+# "Não" explícito (FL_DIGITALIZADO_B2B do caderno do vendedor): outro valor = sem informação, nunca "Não"
+VALORES_NAO = {"N", "NAO", "0", "FALSE", "NO"}
 # Meta de Novos Negócios (Campari, Dreher, Perfetti, Aperol) vem de META_COBERTURA, como o ICS
 META_NOVOS_NEG_DE_META_NEG = False
 
@@ -398,6 +400,46 @@ INDICADORES_CADERNO_COB = INDICADORES_CADERNO_COB_PAINEL + list(ITENS_CADERNO_CO
 # do tamanho da consulta de vendas do mês). Passou do limite ou falhou: as chaves ficam fora e a rodada segue.
 CADERNO_LIMITE_S = 90
 
+# Caderno do vendedor (chave CADERNO_CLIENTES; gerador/caderno_clientes.py; R-BO-09, R-BO-11; PN-78): uma linha
+# por CLIENTE da agenda de hoje, com o que VENDER (itens de volume com meta do dia do cliente) e o que o cliente
+# JÁ COMPROU no mês (o front deriva o POSITIVAR: itens do consultor na planilha - cobertos). Nenhuma tela lê
+# ainda. As duas tabelas de índice são as do Caderno de hoje, sem lista nova escrita à mão:
+#   IND_VOL  os 5 macros + o extra Del Valle Frut + os itens de volume da planilha (INDICADORES_CADERNO_VOL)
+#   IND_COB  os 13 do ICS GC / Novos Negócios + as 3 chaves INC + os itens de cobertura da planilha + o B2B
+#            no FIM (o B2B não é agrupador: vem de ColMeta.ORIGEM_PEDIDO, como na CADERNO_ITENS)
+# São tabelas de índice como SEGS e DIAS: **só acrescentar no FIM**.
+CHAVE_CADERNO_CLIENTES = "CADERNO_CLIENTES"
+INDICADORES_CADERNO_CLIENTES_VOL = list(INDICADORES_CADERNO_VOL)
+INDICADORES_CADERNO_CLIENTES_COB = list(INDICADORES_CADERNO_COB) + [ITEM_CADERNO_B2B]
+# A MEDIDA DA META DO DIA DO CLIENTE, num lugar só. DECISÃO DA KAREN (01/12/2026): é a **META_RECUPERAVEL_ROTA com
+# DATA_MOVIMENTO = hoje, por CD_CLIENTE x agrupador** — a MESMA medida da meta do dia da rota no painel
+# (fontes.carregar_meta_dia), para a folha do vendedor e o card da rota falarem do mesmo número. A
+# META_RECUP_ROTA_CONGELADA fica só como prova do mês fechado (ela é assinada e não bate com a meta do dia), e a
+# META_NEG de hoje continua sendo só a base do negHoje, por ROTA.
+#
+# CUIDADO, medido na E16a em 01/12/2026: no grão do cliente esta medida aceita o groupby (devolve linha), mas veio
+# ZERADA em 202610, 202611 e 202612 — por rota E por cliente —, que é o mesmo motivo de o painel estar em
+# fechamento (o planejamento do mês novo não entrou). Enquanto ela estiver zerada, o VENDER sai `null` em todos os
+# clientes, com aviso (nunca 0 fingindo "nada a vender"). O ACEITE da medida (decisão da Karen) é: Σ da medida por
+# cliente, agrupada pela rota da META, = a meta do dia da rota do painel, com até 1 cx de diferença, em pelo menos
+# 95% das rotas — e só dá para medir num DIA ÚTIL de dezembro, depois que o painel sair do fechamento (seção E16a).
+MEDIDA_META_DIA_CLIENTE = ColMeta.META_RECUPERAVEL
+# Só para a E16a relatar: a "congelada" é a prova do mês fechado, nunca a medida do VENDER.
+COL_META_DIA_CONGELADA = "META_RECUP_ROTA_CONGELADA"
+# "Digitalizado B2B" do cliente (ícone de celular da folha): atributo da BASE, não "comprou pelo B2B no mês".
+# Valores vistos em 01/12/2026: só 'Sim' (19.298 linhas) e 'Não' (74.380); outro valor = sem informação (null).
+COL_DIGITALIZADO_B2B = "FL_DIGITALIZADO_B2B"
+# Nome do gerente comercial (cabeçalho da folha, chave GERENTE_NOMES). ÚNICA candidata do $metadata da base:
+# DS_NOME_GC_ATUAL (DS_NOME_GC_ANTERIOR é o gerente ANTERIOR e DS_NOME_GC_ATUAL_Clien é a mesma coluna vista do
+# lado do cliente na view de vendas). Conferido em 01/12/2026: UM nome por gerência nas 16 (PA/DI, GU/PO, IT/MO e
+# UR/RI compartilham o gerente, como as gerências agrupadas do Datasphere). Mais de um nome numa gerência do
+# painel = a chave não é criada (aviso no log).
+CHAVE_GERENTE_NOMES = "GERENTE_NOMES"
+COL_NOME_GERENTE = "DS_NOME_GC_ATUAL"
+COLUNAS_NOME_GERENTE_CANDIDATAS = [COL_NOME_GERENTE, "DS_NOME_GC_ANTERIOR"]
+# limite de tempo das consultas por cliente (próprio, como CADERNO_ITENS_LIMITE_S)
+CADERNO_CLIENTES_LIMITE_S = 90
+
 # Rotas Neutraliza e virtuais: listas POR ROTA (valem em qualquer gerência, inclusive na AT, e independem da
 # supervisão). ÚNICA fonte: vão para o payload (NEUTRALIZA_ROTAS, VIRTUAIS_ROTAS) e o front lê de lá.
 # Neutraliza: Meta e Real de Volume, ICS GC e Novos Negócios no total da gerência; na tela, uma linha "Neutraliza"
@@ -495,6 +537,11 @@ AGRUPADORES_CADERNO_COB = [AGRUPADORES_COBERTURA[k] for k in INDICADORES_CADERNO
 AGRUPADORES_CADERNO_ITENS_VOL = list(ITENS_CADERNO_VOL.values())
 AGRUPADORES_CADERNO_ITENS_COB = list(ITENS_CADERNO_COB.values())
 AGRUPADORES_CADERNO_ITENS = {**ITENS_CADERNO_VOL, **ITENS_CADERNO_COB}
+# caderno do vendedor (CADERNO_CLIENTES): os agrupadores das duas tabelas de índice dele, sem repetir
+# ('Del Valle Frut' é ao mesmo tempo o extra do painel e o item da planilha). São consultas PRÓPRIAS: nenhuma
+# consulta de hoje muda de $select ou $filter.
+AGRUPADORES_CADERNO_CLIENTES_VOL = list(dict.fromkeys(AGRUPADORES_CADERNO_VOL + AGRUPADORES_CADERNO_ITENS_VOL))
+AGRUPADORES_CADERNO_CLIENTES_COB = list(dict.fromkeys(AGRUPADORES_CADERNO_COB + AGRUPADORES_CADERNO_ITENS_COB))
 
 APELIDOS_COBERTURA: dict[str, list[str]] = {k: [v] for k, v in AGRUPADORES_COBERTURA.items()}
 APELIDOS_VOLUME: dict[str, list[str]] = {k: [v] for k, v in
@@ -610,3 +657,8 @@ def sigla_esperada(gc_original: object, sigla: str) -> bool:
 
 def eh_sim(valor: object) -> bool:
     return normalizar(valor) in VALORES_SIM
+
+
+def eh_nao(valor: object) -> bool:
+    """"Não" explícito; valor desconhecido NÃO é "não" (vira "sem informação")."""
+    return normalizar(valor) in VALORES_NAO

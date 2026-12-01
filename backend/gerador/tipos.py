@@ -131,6 +131,9 @@ class Fontes:
     caderno: object | None = None
     # itens da planilha de segmentação (caderno_itens.Dados; None = sem a chave CADERNO_ITENS nesta rodada)
     caderno_itens: object | None = None
+    # caderno do vendedor (caderno_clientes.Dados; None = sem as chaves GERENTE_NOMES e CADERNO_CLIENTES)
+    caderno_clientes: object | None = None
     # segundos medidos na carga (mes_anterior_s, mes_anterior_espera_s, caderno_s, caderno_espera_s,
-    # neg_hoje_s): log, GITHUB_OUTPUT do gerar.py e workflow "Conferir tendência"
+    # caderno_itens_s, caderno_clientes_s, neg_hoje_s): log, GITHUB_OUTPUT do gerar.py e workflow
+    # "Conferir tendência"
     tempos: dict[str, float] = field(default_factory=dict)

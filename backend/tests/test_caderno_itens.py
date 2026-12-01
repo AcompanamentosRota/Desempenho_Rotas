@@ -622,8 +622,14 @@ def _payload(**kw):
 
 
 def _sem_itens(p: dict) -> dict:
-    """O payload sem a chave nova e com a PRE_VENDA/MES_ANT_CHEIO truncadas nas posições do painel."""
-    out = {k: v for k, v in p.items() if k != M.CHAVE_CADERNO_ITENS}
+    """O payload sem a chave nova e com a PRE_VENDA/MES_ANT_CHEIO truncadas nas posições do painel.
+
+    As duas chaves do caderno do vendedor (GERENTE_NOMES e CADERNO_CLIENTES, PN-78) também saem: as consultas
+    dele levam os agrupadores dos itens, então o `falha_itens` do ComItens derruba as dele junto; o que este
+    teste prova é que nenhuma chave EXISTENTE muda.
+    """
+    fora = (M.CHAVE_CADERNO_ITENS, M.CHAVE_GERENTE_NOMES, M.CHAVE_CADERNO_CLIENTES)
+    out = {k: v for k, v in p.items() if k not in fora}
     for nome in (M.CHAVE_PRE_VENDA, M.CHAVE_MES_ANT_CHEIO):
         d = out.get(nome)
         if d is None:
@@ -640,8 +646,10 @@ class TestPayload(unittest.TestCase):
         cls.f, cls.p = _payload()
 
     def test_e_a_ultima_chave_e_opcional(self):
-        self.assertEqual(list(self.p)[-1], M.CHAVE_CADERNO_ITENS)
-        self.assertEqual(list(self.p)[-2], M.CHAVE_MES_ANT_CHEIO)
+        # depois dela só as duas do caderno do vendedor (GERENTE_NOMES e CADERNO_CLIENTES, PN-78), opcionais
+        sem_vendedor = [k for k in self.p if k not in (M.CHAVE_GERENTE_NOMES, M.CHAVE_CADERNO_CLIENTES)]
+        self.assertEqual(sem_vendedor[-1], M.CHAVE_CADERNO_ITENS)
+        self.assertEqual(sem_vendedor[-2], M.CHAVE_MES_ANT_CHEIO)
         self.assertNotIn(M.CHAVE_CADERNO_ITENS, CHAVES_PAYLOAD)
 
     def test_todas_as_rotas_do_payload_na_ordem(self):

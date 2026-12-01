@@ -810,6 +810,11 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
     # (M.CADERNO_ITENS_LIMITE_S); falhou ou demorou = a chave fica fora e NENHUMA outra muda
     from . import caderno_itens
     carga_itens = caderno_itens.iniciar(cons, cal, linhas_cal, gcs, rota)
+    # caderno do vendedor (chave CADERNO_CLIENTES, por cliente da agenda de hoje, e GERENTE_NOMES): consultas
+    # próprias, limite próprio (M.CADERNO_CLIENTES_LIMITE_S). Em fechamento ou dia não útil só o nome do gerente
+    # roda (sem meta do dia não há CADERNO_CLIENTES); falhou ou demorou = a chave fica fora e NENHUMA outra muda
+    from . import caderno_clientes
+    carga_cli = caderno_clientes.iniciar(cons, cal, gcs, rota)
     if cal.fechamento:
         online.fechamento_mes = fechamento or cal.mes_label
         log.warning("Fechamento do mês: Venda Zero indisponível (o giro do comodato já é do mês novo).")
@@ -925,6 +930,10 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
     if carga_itens:
         tempos["caderno_itens_s"] = round(carga_itens.segundos, 1)
         tempos["caderno_itens_espera_s"] = round(time.monotonic() - espera, 1)
+    dados_cli, avisos_cli = carga_cli.resultado() if carga_cli else (None, [])
+    if carga_cli:
+        tempos["caderno_clientes_s"] = round(carga_cli.segundos, 1)
+        tempos["caderno_clientes_espera_s"] = round(time.monotonic() - espera, 1)
     if neg_hoje_s is not None:
         tempos["neg_hoje_s"] = round(neg_hoje_s, 1)
     if com_neg_hoje and neg_hoje is None:
@@ -954,10 +963,13 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
                               f"'{M.AGRUPADORES_VOLUME_EXTRA[k]}' zeradas ou ausentes): o card não aparece")
     if aviso_ant:
         avisos.append(aviso_ant)
-    avisos += avisos_cad + avisos_itens
+    avisos += avisos_cad + avisos_itens + avisos_cli
     if carga_itens:
         log.info("Itens da planilha (%s): consultas em %.1f s.", M.CHAVE_CADERNO_ITENS,
                  tempos["caderno_itens_s"])
+    if carga_cli:
+        log.info("Caderno do vendedor (%s): consultas em %.1f s.", M.CHAVE_CADERNO_CLIENTES,
+                 tempos["caderno_clientes_s"])
     if carga_cad:
         log.info("Caderno (%s e %s): consultas em %.1f s.", M.CHAVE_PRE_VENDA, M.CHAVE_MES_ANT_CHEIO,
                  tempos["caderno_s"])
@@ -985,4 +997,4 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
                   vz_meta=vz_meta, comodato_ativos=so_painel(ativos), segmento_venda=segmento, avisos=avisos,
                   comodato_cliente=so_painel(comodato_cliente(por_cli_comodato, vm.real_gdm_cliente, virtuais)),
                   eventuais=eventuais, mes_anterior=dados_ant, caderno=dados_cad, caderno_itens=dados_itens,
-                  tempos=tempos)
+                  caderno_clientes=dados_cli, tempos=tempos)

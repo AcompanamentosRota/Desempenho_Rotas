@@ -18,8 +18,10 @@ Real de volume e de cobertura (meta 0; ICS GC, Novos Negócios e Todos a Bordo),
 (M.sv_eventuais); em VIRTUAIS_ROTAS e EVENTUAIS_ROTAS.
 
 Chaves opcionais no fim (o front ignora as que não conhece): MES_ANTERIOR (mes_anterior.py), depois delas
-PRE_VENDA e MES_ANT_CHEIO (caderno.py, Caderno de Vendas) e, por último, CADERNO_ITENS (caderno_itens.py, os
-itens da planilha de segmentação, que também acrescenta os itens no FIM das tabelas de índice das duas).
+PRE_VENDA e MES_ANT_CHEIO (caderno.py, Caderno de Vendas), CADERNO_ITENS (caderno_itens.py, os itens da
+planilha de segmentação, que também acrescenta os itens no FIM das tabelas de índice das duas) e, por último,
+GERENTE_NOMES e CADERNO_CLIENTES (caderno_clientes.py, o caderno do vendedor: uma linha por cliente da agenda
+de hoje; a CADERNO_CLIENTES não existe no fechamento nem em dia não útil).
 """
 from __future__ import annotations
 
@@ -28,7 +30,7 @@ from dataclasses import replace
 
 from . import calendario as calmod
 from . import mapeamento as M
-from . import caderno, caderno_itens, mes_anterior, modelo
+from . import caderno, caderno_clientes, caderno_itens, mes_anterior, modelo
 from .texto import limpar, normalizar
 from .tipos import Cliente, Fontes, Online
 
@@ -366,4 +368,17 @@ def montar_payload(f: Fontes) -> dict:
                 payload.get(M.CHAVE_PRE_VENDA), payload.get(M.CHAVE_MES_ANT_CHEIO), f.caderno_itens, rotas_ord,
                 f.eventuais, caderno_itens.disponiveis(itens), filtra_cob)
         f.avisos += avisos_itens
+    # caderno do vendedor: GERENTE_NOMES (nome do gerente comercial de cada gerência, cabeçalho da folha) e, por
+    # último, CADERNO_CLIENTES (uma linha por cliente da agenda de hoje). Nenhuma tela lê ainda. No fechamento e
+    # em dia não útil a CADERNO_CLIENTES não existe (não há meta do dia); a GERENTE_NOMES continua.
+    if f.caderno_clientes is not None:
+        gerentes = caderno_clientes.gerente_nomes(f.caderno_clientes)
+        if gerentes:
+            payload[M.CHAVE_GERENTE_NOMES] = gerentes
+        clientes, avisos_cli = caderno_clientes.chave(
+            f.caderno_clientes, cal, rotas_ord, clientes_hoje, {r: info_rota[r][0] for r in rotas_ord},
+            set(payload["VIRTUAIS_ROTAS"]))
+        if clientes is not None:
+            payload[M.CHAVE_CADERNO_CLIENTES] = clientes
+        f.avisos += avisos_cli
     return payload

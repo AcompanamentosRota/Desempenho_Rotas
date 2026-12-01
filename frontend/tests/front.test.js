@@ -1450,8 +1450,10 @@ describe('Parte S — SEM_COMPRA_MES (chave nova e opcional do payload)', {skip:
        Vendas (PRE_VENDA e MES_ANT_CHEIO, Frente 2) e a CADERNO_ITENS (os itens da planilha, 27/11/2026). Esta
        lista tem de crescer junto com o fim do payload: a CADERNO_ITENS ficou faltando nela e este teste falhava na
        própria main desde 27/11 — o CI não pegou porque só roda a suíte do front em PR que toca `frontend/**`, e
-       aquela etapa era só de back-end. */
-    const DEPOIS = ['MES_ANTERIOR', 'PRE_VENDA', 'MES_ANT_CHEIO', 'CADERNO_ITENS'];
+       aquela etapa era só de back-end. O mesmo valeria para a GERENTE_NOMES e a CADERNO_CLIENTES (o caderno do
+       vendedor, 01/12/2026), que também são só de back-end: entraram aqui na mesma etapa que as criou. */
+    const DEPOIS = ['MES_ANTERIOR', 'PRE_VENDA', 'MES_ANT_CHEIO', 'CADERNO_ITENS',
+                    'GERENTE_NOMES', 'CADERNO_CLIENTES'];
     assert.equal(Object.keys(p).filter(k => !DEPOIS.includes(k)).at(-1), 'SEM_COMPRA_MES');
     assert.deepEqual(Object.keys(p.SEM_COMPRA_MES), Object.keys(p.SEM_COMPRA_HOJE));
     for(const svs of Object.values(p.DATA)) for(const rotas of Object.values(svs)) for(const [r, d] of Object.entries(rotas)){
