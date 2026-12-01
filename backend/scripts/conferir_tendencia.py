@@ -3487,11 +3487,15 @@ def caderno_clientes_conferencia(rel: Relatorio, cons: Consulta, estado: dict, a
                  _n(sum(por_gc_vender.get(g, {}).values()) / s * 100, 0) + "%"
                  if (s := sum(dia_gc.get(g, {}).values())) else "—"]
                 for g in list(M.GC_ATIVAS) + ["BAND"] if g in por_gc_vender])
-    difs = [r for r in rotas_ord
+    # só onde a rota TEM meta do dia: com a medida zerada na fonte a comparação viraria "VENDER > 0"
+    com_meta = [r for r in rotas_ord if soma_rota_painel.get(r, 0.0) > 0]
+    difs = [r for r in com_meta
             if abs(sum(x for i, x in _pares(chave, r) if chave["IND_VOL"][i] in VOL)
                    - soma_rota_painel.get(r, 0.0)) > TOL_E16]
-    rel.p(f"\nRotas com diferença > {_n(TOL_E16)} cx entre a soma do VENDER e a meta do dia da rota: "
-          f"**{len(difs)}** de {len(rotas_ord)}" + (f" ({', '.join(difs[:E16_MAX_ROTAS])})" if difs else ""))
+    rel.p(f"\nRotas com meta do dia da rota > 0 na fonte: **{len(com_meta)}** de {len(rotas_ord)}"
+          + (f"; com diferença > {_n(TOL_E16)} cx contra a soma do VENDER: **{len(difs)}**"
+             + (f" ({', '.join(difs[:E16_MAX_ROTAS])})" if difs else "") if com_meta else
+             f" — sem `{CM.META_RECUPERAVEL}` na fonte, não há o que comparar (ver a E16a)."))
     resumo["E16E"] = {"rotas": len(chave["ROTAS"]), "clientes": n_cli, "kb": round(kb, 1),
                       "vender_medio": round(sum(vender) / n_cli, 2) if n_cli else 0,
                       "positivar_medio": round(sum(positivar) / n_cli, 2) if n_cli else 0,

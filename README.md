@@ -2311,7 +2311,18 @@ premissa e não uma decisão:
 
 Como a meta do dia da ROTA está zerada na fonte neste momento (é o mesmo motivo de o painel estar em fechamento),
 **a comparação "soma dos clientes × meta do dia da rota" não diz nada hoje**: ela sai na E16a e na E16e para a
-Karen decidir quando a fonte tiver o mês novo.
+Karen decidir quando a fonte tiver o mês novo. O que **dá** para comparar e fecha: a `META_NEG` por **cliente**
+reconcilia com o `negHoje` bruto da **rota** (a mesma medida agrupada por rota da meta) rota a rota — na E16a de
+01/12/2026, 112 = 1.624,4 × 1.624,4, 131 = 5.096,0 × 5.096,0, 151 = 5.958,6 × 5.958,6, com diferença pequena só
+onde há cliente transferido. A `META_RECUP_ROTA_CONGELADA`, no mesmo recorte, dá 218,3 na rota 111 contra 5.252,6
+e é negativa em 1.361 linhas.
+
+> **Achado da E16 que ainda precisa de decisão (01/12/2026): a meta do dia não é só dos clientes da agenda.** Na
+> amostra G1/AP/IT, **6.593** clientes têm `META_NEG` para hoje, contra **1.538** na agenda (≈ 4x), e por isso a
+> soma do VENDER é **51%** do `negHoje` bruto da BAND (348.704 contra 683.028 cx), com muita variação por gerência
+> (AT 96%, PA 47%, G1 35%, MO 12%). A folha, como está, mostra a meta do dia **dos clientes que o vendedor visita
+> hoje** — coerente com a premissa "clientes = a agenda de hoje". Se a Karen preferir listar **todo cliente com
+> meta para hoje**, muda a lista de clientes da folha, não a conta de nenhum número.
 
 #### O POSITIVAR vem do que o cliente já comprou
 

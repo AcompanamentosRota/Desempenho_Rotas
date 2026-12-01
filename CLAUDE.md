@@ -445,6 +445,13 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   META_NEG; `FX_META_NEG_CXU` é a mesma META_NEG em **Cx Unitária** (G1 em 30/11: 66.952 contra 86.790 em caixa
   padrão) — a decisão fica para a Karen. A rota é a da AGENDA, nunca a da linha de meta (a consulta não leva
   `CD_ROTA_Clien` no groupby). Itens de faturamento (B2B em R$) não entram no VENDER.
+  A favor da premissa, medido na E16a com dado real: a `META_NEG` **por cliente** reconcilia com o `negHoje` bruto
+  da **rota** rota a rota (112 1.624,4 x 1.624,4; 131 5.096,0 x 5.096,0; 151 5.958,6 x 5.958,6; diferença pequena
+  só com cliente transferido). **Achado da E16 que ainda precisa de decisão (01/12/2026): a meta do dia NÃO é só
+  dos clientes da agenda** — na amostra G1/AP/IT, 6.593 clientes têm `META_NEG` de hoje contra 1.538 de agenda (~4x),
+  então a soma do VENDER é 51% do `negHoje` bruto da BAND (348.704 contra 683.028 cx), e varia por gerência (AT 96%,
+  PA 47%, G1 35%, MO 12%). A folha mostra a meta de quem o vendedor visita hoje, que é cerca de metade da meta do
+  dia da rota; se a Karen quiser todo cliente com meta para hoje, muda a LISTA de clientes, não a conta.
   **POSITIVAR é derivado no front** (itens do consultor − cobertos): o gerador entrega o que o cliente já comprou,
   `FX_COBERTURA_REALIZADO` > 0 no mês, sem NF cancelada, por `CD_CLIENTE` x agrupador, **em QUALQUER rota** (o
   vendedor quer saber se o cliente comprou o item no mês, não em que rota a venda caiu). O KS TT **não** é filtrado
