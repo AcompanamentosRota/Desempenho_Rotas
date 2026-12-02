@@ -20,6 +20,8 @@ const {senhasNoTexto, varre: varreSenhas, DIRS: DIRS_GUARDA, N_GRAMAS: N_GRAMAS_
   hashesReais, CHAVES_HASH} = require('./guarda_senha.js');
 // Caderno de Vendas (Parte AR): recontagem independente do payload, sem nenhuma função do front
 const CAD_INV = require('./caderno_invariantes.js');
+// Caderno do vendedor (Parte AS): a variante sintética e a recontagem independente da folha da rota
+const CV_INV = require('./caderno_vendedor_invariantes.js');
 
 /* Números escolhidos para quebrar a ordem do arredondamento (R-QLD-15), na 1ª rota da SV.G2.1 do sintético:
    volume (1 casa) meta 1,25 e real 2,00 -> Dif certa 0,8 e a errada (arredondar antes) 0,7; cobertura (inteiro)
@@ -254,6 +256,19 @@ before(async () => {
   fs.writeFileSync(path.join(cad17, 'payload.json'), JSON.stringify(c17));
   fs.copyFileSync(path.join(DADOS.normal, 'online.json'), path.join(cad17, 'online.json'));
   DADOS.cad17 = cad17;
+  /* Caderno do VENDEDOR (Parte AS): 'cadvend' = o normal com a carteira do dia preenchida (CADERNO_CLIENTES e
+     GERENTE_NOMES fictícios; caderno_vendedor_invariantes.montaCadvend) e 'semcc' = o mesmo sem as duas chaves (o
+     payload de fechamento, de dia não útil ou o antigo). As rotas do sintético não existem na planilha do vendedor:
+     os testes servem o caderno_planilha_cv.js com elas no escoposRota (CV_INV.planilhaCvTeste). */
+  for(const [nome, semChave] of [['cadvend', false], ['semcc', true]]){
+    const dir = path.join(tmp, nome);
+    fs.mkdirSync(dir);
+    const pv = CV_INV.montaCadvend(JSON.parse(fs.readFileSync(path.join(DADOS.normal, 'payload.json'), 'utf-8')));
+    if(semChave){ delete pv.CADERNO_CLIENTES; delete pv.GERENTE_NOMES; }
+    fs.writeFileSync(path.join(dir, 'payload.json'), JSON.stringify(pv));
+    fs.copyFileSync(path.join(DADOS.normal, 'online.json'), path.join(dir, 'online.json'));
+    DADOS[nome] = dir;
+  }
   // aba Executiva (Parte W): o cenário do Todos a Bordo com clientes sem compra no mês (o sintético compra tudo)
   const exec = path.join(tmp, 'exec');
   fs.mkdirSync(exec);
@@ -13443,9 +13458,13 @@ describe('Parte AR — Caderno de Vendas no navegador', {skip: pular}, () => {
       for(const {page} of pgs){ await escolhe(page, 'cadGc', gc); await escolhe(page, 'cadNivel', nivel); }
       assert.equal(await novo.page.textContent('#cadAviso'), await velho.page.textContent('#cadAviso'), `${gc}: aviso`);
       assert.equal(await novo.page.textContent('#boEsc'), await velho.page.textContent('#boEsc'), `${gc}: cabeçalho`);
+      /* o #cadNivel ganhou de propósito a opção "Vendedor" (o caderno do vendedor, PN-78, 02/12/2026): só ela sai da
+         comparação; o resto do seletor tem de ser idêntico */
+      const semVendedor = h => h.replace('<option value="cv">Vendedor (folha da rota)</option>', '');
       for(const campo of ['cadGc', 'cadNivel'])
-        assert.equal(await novo.page.evaluate(c => document.getElementById(c).outerHTML, campo),
+        assert.equal(semVendedor(await novo.page.evaluate(c => document.getElementById(c).outerHTML, campo)),
           await velho.page.evaluate(c => document.getElementById(c).outerHTML, campo), `${gc}/${nivel}: ${campo}`);
+      assert.equal(await novo.page.$$eval('#cadNivel option[value="cv"]', os => os.length), 1, 'a opção nova, uma vez');
       /* o #cadSv muda de propósito desde a R-BO-12 (27/11/2026): a supervisão só de rotas Neutraliza saiu do
          seletor, porque não tem mais folha própria. O que continua igual é a lista SEM ela. */
       const ops = pg => pg.$$eval('#cadSv option', os => os.map(o => o.value));
@@ -13551,6 +13570,520 @@ describe('Parte AR — Caderno de Vendas: PDF real (html2canvas + jsPDF)',
     const kb = Math.round(fs.statSync(arq).size / 1024);
     console.log(`# Caderno de Vendas G2 (sintético): ${n} páginas, ${kb} KB (${Math.round(kb / n)} KB/página)`);
     await page.waitForFunction(() => !document.getElementById('cadPdf').hasAttribute('aria-busy'));
+    assert.deepEqual(erros.filter(e => !/net::ERR_FAILED|cdnjs/.test(e)), []);
+    await ctx.close();
+  });
+});
+
+/* ---------- Parte AS — Caderno do VENDEDOR (PN-78; R-BO-09, R-BO-10, R-BO-11, R-BO-12): tela e PDF ----------
+   montaCadernoVendedor roda no mesmo contexto vm da Parte AR (ONLINE, os campos de hoje e o Date lançam ao serem
+   lidos). As rotas do sintético não estão na planilha do vendedor: o caderno_planilha_cv.js servido (e lido aqui)
+   é o REAL com as rotas do sintético no escoposRota (CV_INV.planilhaCvTeste); os itens do consultor são os reais.
+   A recontagem da carteira e dos itens é a do caderno_vendedor_invariantes.js, que não usa nenhuma função do front. */
+const PLCV_TESTE = () => CV_INV.planilhaCvTeste(fs.readFileSync(path.join(DIR_JS, 'caderno_planilha_cv.js'), 'utf-8'));
+const MAX_CV = CV_INV.maxClientes(DIR_JS);
+const PL_GC = () => CAD_INV.lePlanilha(DIR_JS);
+const ROT_CV = () => CV_INV.rotulos(DIR_JS);
+// main no início desta etapa: o Caderno de GC e de SV tem de sair IDÊNTICO ao dela (tela, PDF e montaCaderno)
+const REF_PRE_CV = 'a070d16';
+const FRONT_PRE_CV = (() => {
+  try {
+    const le = f => execSync(`git show ${REF_PRE_CV}:frontend/${f}`, {cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore']}).toString();
+    return {caderno: le('js/caderno.js'), backoffice: le('js/backoffice.js'), css: le('css/app.css'), html: le('index.html')};
+  } catch(e) { return null; }
+})();
+// `js`/`jsCv` opcionais = outro caderno.js / caderno_vendedor.js (o antes x depois e a troca da constante)
+function contextoCv(js, jsCv){
+  const vm = require('node:vm');
+  const ctx = vm.createContext({console});
+  for(const k of ['ONLINE', 'puxaOnline', 'REVERTIDO_HOJE', 'OPORTUNIDADE_HOJE', 'SEM_COMPRA_HOJE', 'document',
+                  'window', 'sel', 'ACESSO', 'DATA', 'Date'])
+    Object.defineProperty(ctx, k, {get(){ throw new Error(`Caderno do vendedor leu ${k}`); }});
+  const le = f => fs.readFileSync(path.join(FRONT, 'js', f), 'utf-8');
+  vm.runInContext([le('config.js'), le('nucleo.js'), le('caderno_planilha.js'), PLCV_TESTE(),
+    jsCv == null ? le('caderno_vendedor.js') : jsCv, js == null ? le('caderno.js') : js].join('\n;\n') +
+    '\n;globalThis.montaCadernoVendedor = montaCadernoVendedor; globalThis.montaCaderno = montaCaderno;' +
+    '\n;globalThis.cadCvEscopoPdf = cadCvEscopoPdf; globalThis.CAD_CV = CAD_CV; globalThis.cadNomeCurto = cadNomeCurto;' +
+    '\n;globalThis.cadernoCompleto = cadernoCompleto; globalThis.cadCvRotas = cadCvRotas;', ctx);
+  return ctx;
+}
+const montaCv = (p, e, ctx) => JSON.parse(JSON.stringify((ctx || contextoCv()).montaCadernoVendedor(vigiaCad(p), e)));
+const svDa = (p, gc, r) => Object.keys(p.DATA[gc]).find(s => p.DATA[gc][s][r]);
+const rotaCv = (p, gc, r, ctx) => montaCv(p, {gc, sv: svDa(p, gc, r), rota: r}, ctx).rotas[0];
+// texto de cada forma do VENDER e do POSITIVAR, como a tela escreve
+const textoV = c => c.vender == null ? null : c.vender.map(x => `${x.rotulo} ${x.qtd}`);
+
+describe('Parte AS — Caderno do vendedor: montaCadernoVendedor (função pura, sem navegador)', {skip: !temPython && 'sem Python'}, () => {
+  test('(1) não lê ONLINE, os campos de hoje nem o Date (getters que lançam) e não usa o DOM', () => {
+    const p = payloadCad('cadvend'), ctx = contextoCv();
+    const r = rotaCv(p, 'G2', 'G211', ctx);
+    assert.ok(r && r.folhas.length >= 2 && r.clientes.length === 20);
+    // o PDF de uma gerência inteira também
+    const todas = montaCv(p, {rotas: ctx.cadCvEscopoPdf(vigiaCad(p), 'gc', 'G2', '', '')}, ctx);
+    assert.ok(todas.rotas.length >= 4, `rotas da G2 com página (${todas.rotas.length})`);
+    assert.throws(() => contextoCv().Date, /leu Date/);
+    assert.throws(() => contextoCv().ONLINE, /leu ONLINE/);
+  });
+
+  test('(2) itens: cargo CONSULTOR + as linhas TODOS, pelo segmento da rota; Cokenet com o da supervisão', () => {
+    const p = payloadCad('cadvend'), PL = PL_GC(), PLCV = CV_INV.lePlanilhaCv(null, PLCV_TESTE());
+    const casos = [['G2', 'G211', 'MISTA'], ['G2', 'G221', 'SEGMENTADA'], ['G2', 'G222', 'MISTA'],
+                   ['AT', 'AT21', 'SEGMENTADA'], ['AT', 'AT22', 'SEGMENTADA']];
+    for(const [gc, r, seg] of casos){
+      const m = rotaCv(p, gc, r), sv = svDa(p, gc, r);
+      assert.equal(m.segmento, seg, `${r}: segmento`);
+      const esp = CV_INV.itensVendedor(p, PL, PLCV, gc, sv, r);
+      assert.deepEqual(m.placar.map(b => b.tipo), ['VOLUME', 'FATURAMENTO', 'COBERTURA'].filter(t => esp[t].length),
+        `${r}: os blocos Volume, Faturamento e Cobertura, nessa ordem`);
+      for(const b of m.placar) assert.deepEqual(b.linhas.map(l => l.k), esp[b.tipo].map(c => c.chave), `${r}/${b.tipo}`);
+      // selos = todos os programas do item; Venda Zero fora
+      assert.ok(!m.placar.some(b => b.linhas.some(l => /VENDA ?ZERO/i.test(l.k))), `${r}: sem Venda Zero`);
+    }
+    // a Cokenet G222 (segmento null) usa o da SV.G2.2 (MISTA) e a AT21 o da SV.AT.2 (SEGMENTADA)
+    assert.equal(PLCV.escoposRota.G222.segmento, null);
+    assert.equal(PLCV.escoposRota.AT21.segmento, null);
+    // a mista traz o B2B de faturamento num bloco próprio; o macro VOL CERVEJAS na segmentada é UM item com dois selos
+    const mista = rotaCv(p, 'G2', 'G211');
+    assert.deepEqual(mista.placar.find(b => b.tipo === 'FATURAMENTO').linhas.map(l => [l.k, l.fonte]), [['B2B', 'itf']]);
+    const seg = rotaCv(p, 'AT', 'AT22');
+    assert.equal(seg.placar[0].linhas.find(l => l.k === 'VOL CERVEJAS').selo, 'Foco · Todos a Bordo');
+    // tags de segmento de cliente como no Caderno: FOCO no KS TT e FOCO 600 na Cervejas 600ml Retornável
+    const cob = mista.placar.find(b => b.tipo === 'COBERTURA').linhas;
+    assert.equal(cob.find(l => l.k === 'KS TT').tag, 'FOCO');
+    assert.equal(cob.find(l => l.k === 'CERVEJAS 600ML RETORNAVEL').tag, 'FOCO 600');
+    // rota sem página (Neutraliza 251, e as do sintético fora da planilha) não monta folha
+    assert.equal(montaCv(p, {gc: 'G2', sv: 'SV.G2.5', rota: '251'}).rotas.length, 0);
+    assert.equal(montaCv(p, {gc: 'G1', sv: 'SV.G1.1', rota: 'G111'}).rotas.length, 0);
+  });
+
+  test('(3) VENDER: os itens de volume da folha, pelo NOME; sem VOL DEL VALLE FRUT e sem faturamento; null x []', () => {
+    const p = payloadCad('cadvend'), PL = PL_GC(), PLCV = CV_INV.lePlanilhaCv(null, PLCV_TESTE()), ROT = ROT_CV();
+    let nulos = 0, vazios = 0, formas = 0, max = 0;
+    for(const [gc, r] of [['G2', 'G211'], ['G2', 'G222'], ['AT', 'AT21'], ['AT', 'AT22'], ['G2', 'G221']]){
+      const m = rotaCv(p, gc, r), esp = CV_INV.carteiraEsperada(p, PL, PLCV, gc, svDa(p, gc, r), r, ROT);
+      assert.deepEqual(m.clientes.map(textoV), esp.map(c => c.vender), `${r}: VENDER recontado`);
+      for(const c of m.clientes){
+        if(c.vender == null){ nulos++; continue; }
+        if(!c.vender.length) vazios++;
+        formas += c.vender.length; max = Math.max(max, c.vender.length);
+        assert.ok(!c.vender.some(x => x.k === 'VOL DEL VALLE FRUT'), `${r}: o extra do painel nunca no VENDER`);
+        assert.ok(!c.vender.some(x => x.k === 'B2B'), `${r}: faturamento nunca no VENDER`);
+        assert.ok(c.vender.every(x => /^\d{1,3}(\.\d{3})*,\d$/.test(x.qtd)), `${r}: uma casa`);
+        // na ordem da folha
+        const ordem = m.placar.find(b => b.tipo === 'VOLUME').linhas.map(l => l.k);
+        assert.deepEqual(c.vender.map(x => x.k), ordem.filter(k => c.vender.some(x => x.k === k)), `${r}: ordem da folha`);
+      }
+    }
+    // o DEL VALLE FRUT (item da planilha) aparece na segmentada, e uma vez só
+    const at = rotaCv(p, 'AT', 'AT21');
+    assert.ok(at.clientes.some(c => (c.vender || []).some(x => x.k === 'DEL VALLE FRUT')), 'DV FRUT pela planilha');
+    // no payload, até 13 pares por cliente; na folha só os itens de volume dela (10 na mista, 20 na segmentada)
+    const pares = Math.max(...Object.values(p.CADERNO_CLIENTES.ROTAS).flatMap(r => Object.values(r).map(c => (c[0] || []).length)));
+    assert.ok(nulos > 0 && vazios > 0 && pares >= 12 && max >= 8, `null ${nulos}, [] ${vazios}, até ${pares} pares e ${max} formas`);
+    console.log(`# Caderno do vendedor (sintético): VENDER ${formas} formas, ${nulos} clientes com null, ${vazios} com [], até ${max} por cliente`);
+  });
+
+  test('(4) POSITIVAR: só itens de cobertura com meta na rota, KS TT só nos 4 segmentos; positivado / total', () => {
+    const p = payloadCad('cadvend'), PL = PL_GC(), PLCV = CV_INV.lePlanilhaCv(null, PLCV_TESTE()), ROT = ROT_CV();
+    let ksForaSeg = 0, longos = 0;
+    for(const [gc, r] of [['G2', 'G211'], ['G2', 'G222'], ['AT', 'AT21'], ['AT', 'AT22'], ['G2', 'G221']]){
+      const m = rotaCv(p, gc, r), esp = CV_INV.carteiraEsperada(p, PL, PLCV, gc, svDa(p, gc, r), r, ROT);
+      assert.deepEqual(m.clientes.map(c => c.positivar.map(x => x.rotulo)), esp.map(c => c.positivar), `${r}: POSITIVAR`);
+      assert.deepEqual(m.clientes.map(c => `${c.positivado} / ${c.total}`), esp.map(c => c.pos), `${r}: positivado / total`);
+      const seg = {};
+      for(const c of p.CLIENTES_HOJE[r]) seg[c[0]] = p.SEGS[c[2]].toUpperCase();
+      for(const c of m.clientes){
+        // SKYY com meta 0 na rota: nunca
+        assert.ok(!c.positivar.some(x => x.k === 'SKYY'), `${r}: item com meta 0 fora`);
+        if(!CV_INV.KSTT.has(seg[c.pv])){
+          assert.ok(!c.positivar.some(x => x.k === 'KS TT'), `${r}/${seg[c.pv]}: KS TT fora dos 4 segmentos`);
+          ksForaSeg++;
+        }
+        if(c.positivar.length >= 16) longos++;
+      }
+    }
+    assert.ok(ksForaSeg > 0 && longos > 0, `clientes fora do KS TT ${ksForaSeg}, POSITIVAR com 16+ itens ${longos}`);
+    // o B2B (cobertura) aparece quando o cliente não comprou pelo B2B no mês
+    const g = rotaCv(p, 'G2', 'G222');
+    assert.ok(g.clientes.some(c => c.positivar.some(x => x.k === 'B2B')), 'o B2B de cobertura no POSITIVAR');
+  });
+
+  test('(5) placar: cada célula = a da linha da rota no cartão do mesmo item na folha da supervisão', () => {
+    const p = payloadCad('cadvend'), ctx = contextoCv(), nodo = CAD_INV.indices(p);
+    let iguais = 0, rec = 0;
+    for(const [gc, r] of [['G2', 'G211'], ['G2', 'G221'], ['AT', 'AT21']]){
+      const sv = svDa(p, gc, r), m = rotaCv(p, gc, r, ctx);
+      // a folha da supervisão, como a tela a desenha (planilha do Caderno, cargo SUPERVISOR)
+      const fsv = JSON.parse(JSON.stringify(ctx.montaCaderno(vigiaCad(p), {nivel: 'sv', gc, sv})));
+      const cards = {};
+      for(const f of fsv.folhas) for(const c of f.cartoes) cards[f.tipo + '|' + c.fonte + '|' + c.k] = c.linhas.find(l => l.cod === r);
+      for(const b of m.placar) for(const l of b.linhas){
+        const x = cards[(b.tipo === 'COBERTURA' ? 'cob' : 'vol') + '|' + l.fonte + '|' + l.k];
+        if(x){ assert.deepEqual(l.cels, x.cels, `${r}/${l.k}: célula a célula`); assert.equal(l.atras, x.atras); iguais++; }
+        // recontagem direta (caderno_invariantes): Meta e Real
+        const s = CAD_INV.somaCart(p, nodo, {fonte: l.fonte, chave: l.k, tipo: b.tipo}, [r]);
+        if(s){
+          const f = n => b.tipo === 'FATURAMENTO' ? 'R$ ' + CAD_INV.num(n, 0) : CAD_INV.num(n, b.tipo === 'VOLUME' ? 1 : 0);
+          assert.deepEqual([l.cels[1].txt, l.cels[2].txt], [f(s.meta), f(s.real)], `${r}/${l.k}: Meta e Real`); rec++;
+        } else assert.ok(l.semMeta, `${r}/${l.k}: sem o item = linha sem meta/sem dado`);
+      }
+    }
+    assert.ok(iguais >= 20 && rec >= 20, `itens iguais à folha da SV: ${iguais}; Meta/Real recontados: ${rec}`);
+  });
+
+  test('(6) folhas: até CAD_CV.maxClientes e até a altura; cliente nunca partido; verso quando ímpar (R-BO-10)', () => {
+    const p = payloadCad('cadvend'), ctx = contextoCv();
+    assert.equal(ctx.CAD_CV.maxClientes, MAX_CV, 'a constante única do topo do arquivo');
+    const cabe = ctx.CAD_CV.corpo - ctx.CAD_CV.carteira.titulo;
+    const conta = (gc, r) => { const m = rotaCv(p, gc, r, ctx);
+      return [m.folhas.filter(f => !f.verso).length, m.folhas.length, m]; };
+    // os três casos do pedido, com clientes de perfil simples (uma linha de formas em cima e uma embaixo)
+    assert.deepEqual(conta('G2', 'G211').slice(0, 2), [1, 2], '20 clientes: 1 folha + o verso');
+    assert.deepEqual(conta('G2', 'G212').slice(0, 2), [2, 2], '21 clientes: 2 folhas');
+    assert.deepEqual(conta('G2', 'G221').slice(0, 2), [3, 4], '41 clientes: 3 folhas + o verso');
+    for(const [gc, r] of [['G2', 'G211'], ['G2', 'G212'], ['G2', 'G221'], ['G2', 'G222'], ['AT', 'AT21'], ['AT', 'AT22']]){
+      const [n, total, m] = conta(gc, r);
+      assert.equal(total % 2, 0, `${r}: número par de folhas`);
+      assert.equal(m.folhas.some(f => f.verso), n % 2 === 1, `${r}: verso só com número ímpar`);
+      const v = m.folhas.find(f => f.verso);
+      if(v){ assert.equal(v.parte, total); assert.deepEqual([v.clientes.length, v.placar.length], [0, 0], `${r}: verso só com o cabeçalho`); }
+      const normais = m.folhas.filter(f => !f.verso);
+      assert.deepEqual(normais.flatMap(f => f.clientes.map(c => c.pv)), m.clientes.map(c => c.pv), `${r}: ninguém some nem repete`);
+      for(const f of normais){
+        assert.ok(f.clientes.length <= MAX_CV, `${r}/${f.parte}: ${f.clientes.length} > ${MAX_CV}`);
+        assert.ok(f.clientes.reduce((a, c) => a + c.altura, 0) <= cabe || f.clientes.length === 1, `${r}/${f.parte}: cabe na altura`);
+        assert.deepEqual(f.placar, normais[0].placar, `${r}: o placar se repete`);
+      }
+    }
+    // a rota pesada leva MENOS clientes por folha (2ª linha de formas): a quebra é pela altura
+    const [, , g] = conta('G2', 'G222');
+    assert.ok(g.folhas.filter(f => !f.verso)[0].clientes.length < Math.min(MAX_CV, g.clientes.length),
+      'cliente mais alto = menos clientes na folha');
+    // a constante é o único botão: com 5 por folha, os 20 da G211 viram 4 folhas (par: sem verso)
+    const js = fs.readFileSync(path.join(DIR_JS, 'caderno_vendedor.js'), 'utf-8');
+    assert.equal((js.match(/maxClientes:\s*\d+/g) || []).length, 1, 'um lugar só');
+    const ctx5 = contextoCv(null, js.replace(/maxClientes:\s*\d+/, 'maxClientes: 5'));
+    const m5 = rotaCv(p, 'G2', 'G211', ctx5);
+    assert.deepEqual(m5.folhas.map(f => f.clientes.length), [5, 5, 5, 5]);
+    // 25 (o valor que a Karen pode querer): com clientes de duas linhas a altura manda e a folha leva menos que 25
+    const ctx25 = contextoCv(null, js.replace(/maxClientes:\s*\d+/, 'maxClientes: 25'));
+    const m25 = rotaCv(p, 'G2', 'G221', ctx25);
+    const porFolha = m25.folhas.filter(f => !f.verso).map(f => f.clientes.length);
+    console.log(`# Caderno do vendedor: com maxClientes 25, 41 clientes de 2 linhas (${m25.clientes[0].altura} px) = ` +
+      `${porFolha.join(' + ')} por folha (altura útil da carteira ${cabe} px)`);
+    assert.ok(porFolha[0] < 25, 'com 25, clientes de duas linhas não cabem todos na altura');
+  });
+
+  test('(7) sem a chave (fechamento, dia não útil, payload antigo): placar e a frase da carteira; fechamento sem Tend.', () => {
+    const q = payloadCad('semcc');
+    const m = rotaCv(q, 'G2', 'G211');
+    assert.equal(m.disponivel, false);
+    assert.deepEqual([m.clientes.length, m.folhas.length, m.folhas[1].verso], [0, 2, true], 'uma folha e o verso');
+    assert.ok(m.placar.length > 0, 'o placar sai mesmo sem a carteira');
+    assert.ok(!m.cab.pessoas.some(([r]) => r === 'Gerente'), 'sem GERENTE_NOMES o rótulo sai');
+    assert.equal(m.cab.dia, `Dia útil ${q.DIA_HOJE} de ${q.TOTAL_DIAS_UTEIS}`, 'sem a chave, só o dia útil');
+    const f = payloadCad('fech');
+    const mf = rotaCv(f, 'G2', 'G211');
+    assert.equal(mf.disponivel, false);
+    assert.equal(mf.cab.barra, `Fechamento ${f.MES_LABEL}`);
+    for(const b of mf.placar) for(const l of b.linhas){
+      assert.equal(l.atras, null, `${l.k}: sem situação no fechamento`);
+      if(!l.semMeta && b.tipo !== 'FATURAMENTO') assert.deepEqual([l.cels[5].txt, l.cels[7].txt], ['—', '—'], `${l.k}: Tend./Ritmo e Meta dia`);
+    }
+  });
+
+  test('(8) cabeçalho: rota, segmento, dia da carteira, Consultor/Supervisor/Gerente com primeiro + último nome', () => {
+    const p = payloadCad('cadvend'), ctx = contextoCv();
+    const m = rotaCv(p, 'G2', 'G211', ctx);
+    assert.equal(m.cab.rota, 'G211');
+    assert.equal(m.cab.segmento, 'MISTA');
+    const [a, mm, d] = p.CADERNO_CLIENTES.DATA.split('-');
+    assert.equal(m.cab.dia, `${d}/${mm}/${a} · ${p.DIA_SEMANA}`);
+    assert.deepEqual(m.cab.pessoas.map(x => x[0]), ['Consultor', 'Supervisor', 'Gerente']);
+    assert.equal(m.cab.pessoas[2][1], 'Gerente Silva', 'primeiro + último nome');
+    assert.equal(m.cab.barra, `Dia útil ${p.DIA_ONTEM} de ${p.TOTAL_DIAS_UTEIS} · ritmo esperado ${p.PACE_ONTEM_PCT}%`);
+    for(const [n, e] of [['RODRIGO ALVES CARVALHO', 'Rodrigo Carvalho'], ['MARIA', 'Maria'], ['ROTA SEM VENDEDOR', 'Sem vendedor'],
+                         ['rota sem vendedor', 'Sem vendedor'], ['', 'Sem vendedor'], [null, 'Sem vendedor']])
+      assert.equal(ctx.cadNomeCurto(n), e, String(n));
+    assert.deepEqual(m.folhas[0].rod.visitas, 20, 'Visitas realizadas ___ / N, N = clientes da carteira');
+    assert.equal(m.folhas[0].rod.rotulo, 'ROTA G211 · SV.G2.1 · GC.G2');
+  });
+
+  test('(9) escopos do PDF: a rota, as rotas com página da supervisão e as da gerência, na ordem da tela', () => {
+    const p = payloadCad('cadvend'), ctx = contextoCv();
+    const lista = (t, gc, sv, r) => JSON.parse(JSON.stringify(ctx.cadCvEscopoPdf(vigiaCad(p), t, gc, sv, r))).map(x => x.rota);
+    assert.deepEqual(lista('rota', 'G2', 'SV.G2.1', 'G211'), ['G211']);
+    assert.deepEqual(lista('rota', 'G2', 'SV.G2.5', '251'), [], 'rota sem página');
+    assert.deepEqual(lista('sv', 'G2', 'SV.G2.2', ''), ['G221', 'G222']);
+    assert.deepEqual(lista('gc', 'G2', '', ''), ['G211', 'G212', 'G221', 'G222'], 'a SV.G2.5 (só Neutraliza) fica fora');
+        // a 411 do sintético tem o mesmo código de uma rota real da planilha (segmentada): ela tem página
+    assert.deepEqual(lista('gc', 'AT', '', ''), ['411', 'AT12', 'AT21', 'AT22']);
+    const m = montaCv(p, {rotas: ctx.cadCvEscopoPdf(vigiaCad(p), 'gc', 'G2', '', '')}, ctx);
+    assert.deepEqual(m.folhas.map(f => f.rota), m.rotas.flatMap(r => r.folhas.map(() => r.rota)), 'cada rota com as suas folhas');
+    assert.ok(m.rotas.every(r => r.folhas.length % 2 === 0), 'cada rota com número par (o verso)');
+  });
+
+  test('(10) o Caderno de GC e de SV fica IDÊNTICO ao da main: montaCaderno e cadernoCompleto, nas 16 gerências',
+    {skip: !FRONT_PRE_CV && `sem o commit ${REF_PRE_CV}`}, () => {
+    const atual = contextoCad(), antes = contextoCad(FRONT_PRE_CV.caderno);
+    let n = 0;
+    for(const nome of ['normal', 'cadvend', 'fech', 'semcad']){
+      const p = payloadCad(nome);
+      for(const gc of Object.keys(p.DATA)){
+        const j = (ctx, e) => JSON.stringify(ctx.montaCaderno(vigiaCad(p), e));
+        assert.equal(j(atual, {nivel: 'gc', gc}), j(antes, {nivel: 'gc', gc}), `${nome}/${gc}`);
+        for(const sv of Object.keys(p.DATA[gc])){
+          assert.equal(j(atual, {nivel: 'sv', gc, sv}), j(antes, {nivel: 'sv', gc, sv}), `${nome}/${sv}`); n++;
+        }
+        assert.equal(JSON.stringify(atual.cadernoCompleto(vigiaCad(p), gc)),
+          JSON.stringify(antes.cadernoCompleto(vigiaCad(p), gc)), `${nome}/${gc}: cadernoCompleto`);
+        n++;
+      }
+    }
+    console.log(`# Caderno de GC e SV contra a main ${REF_PRE_CV}: ${n} escopos idênticos (JSON inteiro de montaCaderno)`);
+  });
+});
+
+describe('Parte AS — Caderno do vendedor no navegador', {skip: pular}, () => {
+  const TROCA_CV = {'/js/caderno_planilha_cv.js': CV_INV.planilhaCvTeste};
+  const escolhe = async (page, campo, valor) => {
+    await page.selectOption('#' + campo, valor);
+    await page.waitForFunction(([c, v]) => document.getElementById(c).value === v, [campo, valor]);
+  };
+  async function abreCv(nome, op = {}){
+    const r = await abre(nome, {entrar: 'bo', ...op, troca: {...TROCA_CV, ...(op.troca || {})}});
+    await r.page.click('#boAba-caderno');
+    await r.page.waitForFunction(() => !document.getElementById('cad').hidden &&
+      document.getElementById('cadFolhas').innerHTML !== '');
+    return r;
+  }
+  async function vaiRota(page, gc, sv, rota){
+    if(await page.inputValue('#cadGc') !== gc) await escolhe(page, 'cadGc', gc);
+    if(await page.inputValue('#cadNivel') !== 'cv') await escolhe(page, 'cadNivel', 'cv');
+    if(await page.inputValue('#cadSv') !== sv) await escolhe(page, 'cadSv', sv);
+    if(rota && await page.inputValue('#cadRota') !== rota) await escolhe(page, 'cadRota', rota);
+    await page.waitForFunction(r => [...document.querySelectorAll('#cadFolhas .cadCv')].every(f => f.dataset.rota === r)
+      && document.querySelector('#cadFolhas .cadCv'), rota || await page.inputValue('#cadRota'));
+  }
+
+  test('(11) o nível Vendedor: rotas com página, rótulo com o consultor, #boEsc; os outros níveis como antes', async () => {
+    const {page, ctx, erros} = await abreCv('cadvend');
+    assert.deepEqual(await page.$$eval('#cadNivel option', os => os.map(o => o.value)), ['gc', 'sv', 'cv']);
+    // nos níveis de sempre nada do vendedor aparece e o botão do Caderno continua
+    for(const nivel of ['gc', 'sv']){
+      await escolhe(page, 'cadNivel', nivel);
+      assert.deepEqual(await page.evaluate(() => [document.getElementById('cadCampoRota').hidden,
+        document.getElementById('cadCvAcoes').hidden, document.getElementById('cadPdf').hidden]), [true, true, false], nivel);
+    }
+    await escolhe(page, 'cadGc', 'G2');
+    await escolhe(page, 'cadNivel', 'cv');
+    assert.deepEqual(await page.evaluate(() => [document.getElementById('cadCampoSv').hidden,
+      document.getElementById('cadCampoRota').hidden, document.getElementById('cadCvAcoes').hidden,
+      document.getElementById('cadPdf').hidden]), [false, false, false, true]);
+    // supervisões COM folha (como hoje); rotas com página, em ordem natural, "<rota> · <primeiro nome>"
+    assert.deepEqual(await page.$$eval('#cadSv option', os => os.map(o => o.value)), ['SV.G2.1', 'SV.G2.2']);
+    assert.deepEqual(await page.$$eval('#cadRota option', os => os.map(o => o.textContent)), ['G211 · Consultor', 'G212 · Consultor']);
+    assert.equal(await page.inputValue('#cadRota'), 'G211', 'a 1ª rota');
+    assert.match(await page.textContent('#boEsc'), /^Rota G211 · /);
+    // trocar de supervisão e de gerência mantém o nível e pega a 1ª rota
+    await escolhe(page, 'cadSv', 'SV.G2.2');
+    assert.equal(await page.inputValue('#cadRota'), 'G221');
+    await escolhe(page, 'cadGc', 'AT');
+    assert.deepEqual([await page.inputValue('#cadNivel'), await page.inputValue('#cadSv'), await page.inputValue('#cadRota')],
+      ['cv', 'SV.AT.1', '411']);
+    await vaiRota(page, 'AT', 'SV.AT.2', 'AT21');
+    assert.equal(await page.$eval('.cadCv .cadCvCab .cadTipo', e => e.textContent), 'SEGMENTADA', 'Cokenet com o segmento da SV');
+    // sem planilha do vendedor para o sintético (servida a real): nenhuma rota
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(12) invariantes por rota (recontagem independente) e geometria: nada cortado, ≤ máximo, folhas pares', async () => {
+    const {page, ctx, erros} = await abreCv('cadvend');
+    const p = payloadCad('cadvend'), PL = PL_GC(), PLCV = CV_INV.lePlanilhaCv(null, PLCV_TESTE()), ROT = ROT_CV();
+    const linhas = [];
+    for(const [gc, sv, rotas] of [['G2', 'SV.G2.1', ['G211', 'G212']], ['G2', 'SV.G2.2', ['G221', 'G222']],
+                                  ['AT', 'SV.AT.2', ['AT21', 'AT22']]]){
+      await escolhe(page, 'cadGc', gc);
+      await escolhe(page, 'cadNivel', 'sv');
+      await escolhe(page, 'cadSv', sv);
+      const cards = {};
+      for(const r of rotas) cards[r] = await page.evaluate(CV_INV.LE_SV_ROTA, r);
+      for(const r of rotas){
+        await vaiRota(page, gc, sv, r);
+        const folhas = await page.evaluate(CV_INV.LE_CV);
+        linhas.push(CV_INV.confereRota(p, PL, PLCV, ROT, gc, sv, r, folhas, cards[r], MAX_CV));
+        assert.deepEqual(await page.evaluate(CV_INV.GEO_CV), [], `${r}: geometria`);
+        assert.ok(folhas.every(f => f.w === 1123), `${r}: A4 paisagem (1123 px)`);
+      }
+    }
+    console.table(linhas);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(13) matinal: o HTML da folha é o mesmo com e sem o online.json', async () => {
+    const html = [];
+    for(const semOnline of [false, true]){
+      const op = semOnline ? {troca: {'/data/online.json': () => '{"updatedAt":null,"rotas":{},"clientes":{},"volume":{}}'}} : {};
+      const {page, ctx, erros} = await abreCv('cadvend', op);
+      await vaiRota(page, 'G2', 'SV.G2.2', 'G222');
+      html.push(await page.innerHTML('#cadFolhas'));
+      assert.deepEqual(erros, [], String(semOnline));
+      await ctx.close();
+    }
+    assert.equal(html[0], html[1]);
+  });
+
+  test('(14) sem a chave e no fechamento: a frase da carteira, nenhum cliente, o placar e o verso', async () => {
+    for(const nome of ['semcc', 'fech']){
+      const {page, ctx, erros} = await abreCv(nome);
+      await vaiRota(page, 'G2', 'SV.G2.1', 'G211');
+      const f = await page.evaluate(CV_INV.LE_CV);
+      assert.deepEqual(f.map(x => [x.verso, x.indisp, x.clientes.length]), [[false, true, 0], [true, false, 0]], nome);
+      assert.equal(await page.textContent('.cadCvIndisp'),
+        'Carteira do dia indisponível (fechamento, dia não útil ou dado não carregado)');
+      assert.ok(f[0].placar.length > 0, `${nome}: o placar sai`);
+      if(nome === 'fech') assert.ok(f[0].placar.every(l => l.seta === ''), 'fechamento sem ▼/△');
+      assert.deepEqual(await page.evaluate(CV_INV.GEO_CV), [], nome);
+      assert.deepEqual(erros, [], nome);
+      await ctx.close();
+    }
+  });
+
+  test('(15) 360, 390, 1000 e 1440 px: sem rolagem lateral na página; a folha rola dentro da caixa', async () => {
+    for(const largura of [360, 390, 1000, 1440]){
+      const {page, ctx, erros} = await abreCv('cadvend', {largura});
+      await vaiRota(page, 'G2', 'SV.G2.2', 'G222');
+      const r = await page.evaluate(() => ({
+        pagina: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+        larguras: [...new Set([...document.querySelectorAll('.cadCv')].map(f => Math.round(f.getBoundingClientRect().width)))],
+      }));
+      assert.equal(r.pagina, false, `${largura} px: rolagem lateral na página`);
+      assert.deepEqual(r.larguras, [1123], `${largura} px: a folha continua uma A4 paisagem`);
+      assert.deepEqual(await page.evaluate(CV_INV.GEO_CV), [], `${largura} px`);
+      assert.deepEqual(erros, [], String(largura));
+      await ctx.close();
+    }
+  });
+
+  test('(16) composição do PDF: rota, supervisão e gerência (cada rota com as suas folhas e o verso) e Folha X de Y', async () => {
+    const {page, ctx, erros} = await abreCv('cadvend');
+    await vaiRota(page, 'G2', 'SV.G2.2', 'G221');
+    const r = await page.evaluate(() => Object.fromEntries(['rota', 'sv', 'gc'].map(t =>
+      [t, CV.paginas(P, t, CAD.escopoCaderno()).map(f => f.rota + (f.verso ? '*' : ''))])));
+    assert.deepEqual(r.rota, ['G221', 'G221', 'G221', 'G221*']);
+    assert.deepEqual([...new Set(r.sv.map(x => x.replace('*', '')))], ['G221', 'G222']);
+    assert.deepEqual([...new Set(r.gc.map(x => x.replace('*', '')))], ['G211', 'G212', 'G221', 'G222']);
+    // página: a folha crua (sem a .cadRola) e o "Folha X de Y" do PDF inteiro
+    const html = await page.evaluate(() => CV.paginaHtml(CV.paginas(P, 'rota', CAD.escopoCaderno())[0], 1, 4));
+    assert.match(html, /^<div class="cadCvPag"><section class="cadCv"/);
+    assert.match(html, /<div class="cadFolio">Folha 1 de 4<\/div><\/div>$/);
+    // nome do arquivo: a data da carteira (payload), nunca o relógio
+    assert.equal(await page.evaluate(() => CV.diaArq(P)), payloadCad('cadvend').CADERNO_CLIENTES.DATA.replace(/-/g, ''));
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(17) antes x depois (main a070d16, mesmo payload): Caderno de GC e SV, aba Tabela e o painel idênticos',
+    {skip: !FRONT_PRE_CV && `sem o commit ${REF_PRE_CV}`}, async () => {
+    const ANTES = {'/js/caderno.js': () => FRONT_PRE_CV.caderno, '/js/backoffice.js': () => FRONT_PRE_CV.backoffice,
+      '/css/app.css': () => FRONT_PRE_CV.css, '/index.html': () => FRONT_PRE_CV.html};
+    const fotos = [];
+    for(const troca of [TROCA_CV, ANTES]){
+      const {page, ctx, erros} = await abre('cadvend', {entrar: 'bo', troca});
+      const out = {tabela: await page.innerHTML('#boCorpo')};
+      await page.click('#boAba-caderno');
+      await page.waitForFunction(() => document.getElementById('cadFolhas').innerHTML !== '');
+      for(const gc of ['G2', 'AT', 'G3', 'RI']){
+        await escolhe(page, 'cadGc', gc);
+        await escolhe(page, 'cadNivel', 'gc');
+        out[gc] = await page.innerHTML('#cadFolhas');
+        out[gc + ':esc'] = await page.textContent('#boEsc');
+        await escolhe(page, 'cadNivel', 'sv');
+        for(const sv of await page.$$eval('#cadSv option', os => os.map(o => o.value))){
+          await escolhe(page, 'cadSv', sv);
+          out[sv] = await page.innerHTML('#cadFolhas');
+          out[sv + ':esc'] = await page.textContent('#boEsc');
+        }
+      }
+      // o painel (Gerência G2): Executiva e os cards da aba ICS GC
+      await page.click('#boCasa');
+      await entra(page, {perfil: 'gc', gc: 'G2'}, null);
+      await page.waitForFunction(() => (document.getElementById('exGauges') || {}).innerHTML);
+      out.exec = await page.innerHTML('#exec');
+      await vaiAba(page, 'ICS_GC');
+      await page.waitForFunction(() => document.getElementById('lista').innerHTML !== '');
+      out.lista = await page.innerHTML('#lista');
+      assert.deepEqual(erros, []);
+      fotos.push(out);
+      await ctx.close();
+    }
+    const chaves = Object.keys(fotos[1]);
+    assert.deepEqual(Object.keys(fotos[0]), chaves);
+    for(const k of chaves) assert.equal(fotos[0][k], fotos[1][k], k);
+    console.log(`# Caderno do vendedor: antes x depois contra ${REF_PRE_CV}: ${chaves.length} telas idênticas ` +
+      `(${chaves.filter(k => /^SV\./.test(k) && !k.endsWith(':esc')).length} folhas de SV, Tabela, Executiva e cards)`);
+  });
+});
+
+describe('Parte AS — Caderno do vendedor: PDF real (html2canvas + jsPDF)',
+  {skip: pular || (!LIBS_PDF && 'html2canvas/jspdf não instalados (npm)')}, () => {
+  test('rota G221 e supervisão SV.G2.2: páginas, A4 PAISAGEM, nenhuma em branco, nome e propriedades', async () => {
+    const {page, ctx, erros} = await abre('cadvend', {entrar: 'bo', altura: 900,
+      troca: {'/js/caderno_planilha_cv.js': CV_INV.planilhaCvTeste}});
+    await page.route(/cdnjs\.cloudflare\.com/, r => {
+      const arq = /html2canvas/.test(r.request().url()) ? LIBS_PDF.html2canvas : LIBS_PDF.jspdf;
+      r.fulfill({status: 200, contentType: 'text/javascript', body: fs.readFileSync(arq),
+        headers: {'access-control-allow-origin': '*'}});
+    });
+    await page.click('#boAba-caderno');
+    await page.waitForFunction(() => document.getElementById('cadFolhas').innerHTML !== '');
+    for(const [c, v] of [['cadGc', 'G2'], ['cadNivel', 'cv'], ['cadSv', 'SV.G2.2'], ['cadRota', 'G221']]){
+      await page.selectOption('#' + c, v);
+      await page.waitForFunction(([c, v]) => document.getElementById(c).value === v, [c, v]);
+    }
+    await page.evaluate(async () => {
+      for(const lib of [CONFIG.CDN.html2canvas, CONFIG.CDN.jspdf]) await new Promise((ok, erro) => {
+        const s = document.createElement('script'); s.src = lib.src; s.integrity = lib.integrity;
+        s.crossOrigin = 'anonymous'; s.onload = ok; s.onerror = erro; document.head.appendChild(s);
+      });
+      const add = window.jspdf.jsPDF.API.addImage;
+      window.__imgs = [];
+      window.jspdf.jsPDF.API.addImage = function(img, ...r){ window.__imgs.push(img); return add.call(this, img, ...r); };
+    });
+    const P = payloadCad('cadvend'), dia = P.CADERNO_CLIENTES.DATA.replace(/-/g, '');
+    for(const [esc, nome] of [['rota', 'G221'], ['sv', 'SV.G2.2']]){
+      await page.selectOption('#cadCvEsc', esc);
+      const n = await page.evaluate(e => CV.paginas(P, e, CAD.escopoCaderno()).length, esc);
+      await page.evaluate(() => { window.__imgs = []; });
+      page.removeAllListeners('dialog');
+      page.on('dialog', d => d.accept());        // só pergunta acima de 12 páginas
+      const [baixado] = await Promise.all([page.waitForEvent('download', {timeout: 600000}), page.click('#cadCvPdf')]);
+      const bytes = fs.readFileSync(await baixado.path()).toString('latin1');
+      assert.equal(baixado.suggestedFilename(), `Caderno_Vendedor_${nome.replace(/[^\w.+-]+/g, '_')}_${dia}.pdf`);
+      assert.equal((bytes.match(/\/Type\s*\/Page\b(?!s)/g) || []).length, n, `${esc}: uma página do PDF por folha`);
+      // 1123 x 794 px = 842,25 x 595,5 pt, paisagem
+      const caixas = bytes.match(/\/MediaBox \[[^\]]*\]/g) || [];
+      assert.ok(caixas.length === n && caixas.every(c => /0 0 842\.25 595\.5\]/.test(c)), `${esc}: ${caixas.slice(0, 2)}`);
+      assert.match(bytes, /\/Title \(Caderno do Vendedor/);
+      assert.match(bytes, /\/Author \(Comercial Bandeirantes\)/);
+      const tinta = await page.evaluate(imgs => Promise.all(imgs.map(src => new Promise(ok => {
+        const im = new Image();
+        im.onload = () => { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
+          const cx = c.getContext('2d'); cx.drawImage(im, 0, 0);
+          const d = cx.getImageData(0, 0, im.width, im.height).data; let k = 0;
+          for(let i = 0; i < d.length; i += 16) if(d[i] < 200 || d[i + 1] < 200 || d[i + 2] < 200) k++;
+          ok([im.width, im.height, k / (d.length / 16)]); };
+        im.src = src;
+      }))), await page.evaluate(() => window.__imgs));
+      assert.equal(tinta.length, n);
+      // 1123 x 794 px na escala 1,5 (1684,5 x 1191: o canvas arredonda a largura)
+      tinta.forEach(([w, h, t], i) => { assert.ok([1684, 1685].includes(w) && h === 1191, `${esc} página ${i + 1}: ${w}x${h}`);
+        assert.ok(t > 0.002, `${esc} página ${i + 1} em branco (${t})`); });
+      console.log(`# Caderno do vendedor (${esc} ${nome}, sintético): ${n} páginas, ${Math.round(bytes.length / 1024)} KB`);
+      await page.waitForFunction(() => !document.getElementById('cadCvPdf').hasAttribute('aria-busy'));
+    }
     assert.deepEqual(erros.filter(e => !/net::ERR_FAILED|cdnjs/.test(e)), []);
     await ctx.close();
   });

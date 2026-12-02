@@ -1639,4 +1639,81 @@ body.boAtivo{padding-left:0}
 @media (max-width:640px){
   .cadAcoes{margin-left:0}
 }
+/* ---- Caderno do VENDEDOR (js/caderno_vendedor.js; R-BO-09, R-BO-10): A4 PAISAGEM (1123 x 794 px), preto e branco ----
+   Uma folha por rota: cabeçalho numa faixa, o corpo em duas colunas (placar | carteira) com altura FIXA (--cv-corpo,
+   o CAD_CV.corpo do js: a quebra em folhas é calculada para ela) e o rodapé colado no pé. Nenhuma letra abaixo de
+   6,5 px. Nada depende de cor: ▼/△, a forma cinza (VENDER), a forma preta (POSITIVAR) e o negrito levam o sentido. */
+.cadCv{box-sizing:border-box;width:1123px;height:794px;padding:14px 20px 14px;background:#fff;color:#111;
+  display:grid;grid-template-rows:auto var(--cv-corpo) 1fr;--cv-corpo:660px;row-gap:6px;
+  font-family:var(--sans);font-variant-numeric:lining-nums tabular-nums;
+  border:1px solid var(--linha);border-radius:4px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.cadCv .cadTag{font-size:6.5px;padding:0 3px}
+.cadCvCab{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1.5px solid #111;padding-bottom:5px}
+.cadCvRota{display:flex;align-items:baseline;gap:5px;white-space:nowrap}
+.cadCvRota span{font-size:9px;font-weight:700;letter-spacing:.08em}
+.cadCvRota b{font-size:22px;font-weight:800;line-height:1}
+.cadCvDia{font-size:9px;font-weight:700;white-space:nowrap}
+.cadCvPessoas{display:flex;gap:4px 12px;flex-wrap:wrap;font-size:8.5px;min-width:0}
+.cadCvPessoas span{white-space:nowrap}
+.cadCvPessoas small{font-size:7px;letter-spacing:.04em;text-transform:uppercase;color:#444}
+.cadCvBarra{margin-left:auto;border:1px solid #111;border-radius:6px;padding:3px 8px;font-size:8.5px;font-weight:700;
+  white-space:nowrap}
+.cadCvCorpo{display:grid;grid-template-columns:520px 1fr;column-gap:16px;min-height:0}
+.cadCvPlacar,.cadCvCart{min-width:0}
+.cadCvTit{margin:0 0 3px;height:13px;box-sizing:border-box;font-size:8px;font-weight:800;letter-spacing:.06em;
+  text-transform:uppercase;border-bottom:1px solid #111;line-height:11px}
+/* placar: uma linha por item, o nome e, embaixo e menores, os selos (os programas). As larguras das colunas saem do
+   maior texto de todas as rotas do payload real (02/12/2026: "R$ -111.185" na Dif do B2B, "1.084,2%" no %), com
+   folga para o dia útil (Tend. e Meta dia, que no fechamento são "—") */
+.cadCvTab{width:100%;table-layout:fixed;border-collapse:collapse}
+.cadCvCItem{width:150px}
+.cadCvC-ma,.cadCvC-dia{width:44px}
+.cadCvC-meta,.cadCvC-real{width:51px}
+.cadCvC-dif{width:54px}
+.cadCvC-pct{width:50px}
+.cadCvC-tend{width:36px}
+.cadCvC-pv{width:40px}
+.cadCvBlocoCab th{height:13px;box-sizing:border-box;background:#ececec;font-size:6.5px;font-weight:700;
+  letter-spacing:.02em;text-transform:uppercase;text-align:right;padding:0 2px;white-space:nowrap;line-height:13px}
+.cadCvTab th.cadCvItem{text-align:left;font-weight:800}
+.cadCvTab tbody tr:not(.cadCvBlocoCab) th.cadCvItem{font-size:7.5px;font-weight:700;line-height:9.5px;padding:0 2px;
+  text-transform:none;letter-spacing:0;background:none;vertical-align:top}
+.cadCvItem b{font-weight:800}
+.cadCvItem .cadTag{margin-right:2px}
+.cadCvSelos{display:block;font-size:6.5px;font-weight:600;line-height:7.5px;color:#555}
+.cadCvTab td{font-size:7px;text-align:right;padding:0 2px;white-space:nowrap;line-height:9.5px;vertical-align:top;
+  border-top:.5px solid #d4d4d4}
+.cadCvTab th.cadCvItem{border-top:.5px solid #d4d4d4}
+.cadCvTab td.cadCvSemMeta{text-align:center;color:#555;font-style:italic}
+.cadCvSeta{margin-left:2px;font-size:7px}
+/* carteira: um cliente por linha, separados por um traço cinza (sem zebra) */
+.cadCvCli{display:grid;grid-template-columns:150px 1fr 40px;column-gap:6px;row-gap:2px;padding:3px 0;
+  border-bottom:.5px solid #b5b5b5;align-items:start}
+.cadCvNome{font-size:7.5px;font-weight:700;line-height:12px;overflow-wrap:anywhere}
+.cadCvCel{vertical-align:-1.5px;margin-right:3px}
+/* uma linha = 12 px (a forma tem 10 e o vão entre linhas 2; o nome tem line-height 12): a conta do js é essa */
+.cadCvA,.cadCvB{display:flex;flex-wrap:wrap;gap:2px 3px;align-content:flex-start;min-width:0;padding-top:1px}
+.cadCvB{grid-column:1/3;padding-top:0}
+.cadCvPos{text-align:right;font-size:7.5px;line-height:12px;white-space:nowrap}
+.cadCvF{display:inline-block;box-sizing:border-box;height:10px;padding:0 3px;border-radius:2px;font-size:6.5px;
+  line-height:10px;white-space:nowrap}
+.cadCvVender{background:#d6d6d6;color:#111;font-weight:500}
+.cadCvVender b{font-weight:800}
+.cadCvPositivar{background:#111;color:#fff;font-weight:700}
+.cadCvNada{font-size:6.5px;line-height:10px;color:#555;font-style:italic;white-space:nowrap}
+.cadCvIndisp{margin:8px 0 0;font-size:8px;color:#555;font-style:italic}
+.cadCvRod{align-self:end;border-top:.5px solid #cfccc5;padding-top:4px;font-size:6.5px;line-height:1.35;color:#333}
+.cadCvRod p{margin:0}
+.cadCvLeg .cadCvF{vertical-align:-1px}
+.cadCvLeg .cadCvCel{vertical-align:-2px;margin-right:1px}
+.cadCvPe{display:flex;align-items:baseline;gap:12px;font-size:8px;font-weight:700;margin-top:2px}
+.cadCvPg{margin-left:auto;white-space:nowrap}
+/* o verso (R-BO-10): só o cabeçalho */
+.cadCvVerso{grid-template-rows:auto;align-content:start}
+/* PDF do vendedor: o palco e a página em paisagem */
+.cadFiltros .cadCvAcoes{display:flex;align-items:center;gap:8px}
+.cadFiltros .cadCvAcoes[hidden],.cadAcoes .boBtn[hidden]{display:none}
+.cadCvPalco{width:1123px}
+.cadCvPag{position:relative;box-sizing:border-box;width:1123px;height:794px;overflow:hidden;background:#fff}
+.cadCvPag .cadCv{border:0;border-radius:0;box-shadow:none;height:100%}
 /* fim do Caderno de Vendas */

@@ -255,7 +255,9 @@ const BO = (()=>{
     const gcs = gcsDoEscopo();
     // na aba "Caderno" o escopo do cabeçalho é o dos seletores dele (uma gerência, ou a supervisão aberta)
     const ec = cad ? CAD.escopoCaderno() : null;
-    $$('boEsc').textContent = `${ec ? (ec.nivel==='sv' ? ec.sv : rotuloGc(ec.gc)) : rotuloEscopo()}` +
+    // (nível Vendedor do Caderno: a rota da folha aberta)
+    $$('boEsc').textContent = `${ec ? (ec.nivel==='cv' ? 'Rota ' + ec.rota : ec.nivel==='sv' ? ec.sv
+      : rotuloGc(ec.gc)) : rotuloEscopo()}` +
       ` · ${P.MES_LABEL} · dia útil ${P.DIA_ONTEM}/${P.TOTAL_DIAS_UTEIS}`;
     if(cad){ CAD.render(); _rotas = null; return; }
     if(temCaderno()) CAD.estado();                  // a aba "Tabela" voltou: esconde a caixa do Caderno
