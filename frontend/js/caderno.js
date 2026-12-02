@@ -124,6 +124,14 @@ function cadSoNeutraliza(P, gc, sv){
   const rs = cadRotasSv(P, gc, sv).filter(r => !NUCLEO.ehVirtual(P, r));
   return rs.length > 0 && rs.every(r => neutras.has(r));
 }
+/* Supervisões com FOLHA PRÓPRIA no Caderno: as do payload, menos a das rotas ocultas das EV* e menos a que só tem
+   rotas Neutraliza (R-BO-12), em ordem natural. É a lista do seletor #cadSv — nos níveis Supervisão e Vendedor — e a
+   do PDF do caderno do vendedor por gerência: a regra mora aqui, uma vez só. */
+function cadSvsComFolha(P, gc){
+  const D = ((P && P.DATA) || {})[gc] || {}, evs = new Set((P && P.EVENTUAIS_ROTAS) || []);
+  return Object.keys(D).filter(s => { const rs = Object.keys(D[s] || {});
+    return rs.length && !rs.every(r => evs.has(r)) && !cadSoNeutraliza(P, gc, s); }).sort(NUCLEO.ordemNatural);
+}
 
 /* ---------- a planilha de segmentação decide QUAIS cartões a folha tem (R-BO-08, R-BO-12) ----------
    `CAD_PLANILHA` (frontend/js/caderno_planilha.js, gerado da planilha da Karen e congelado) traz, para cada
@@ -150,10 +158,17 @@ function cadCartoesPlanilha(gc, sv, macros){
   const PL = typeof CAD_PLANILHA !== 'undefined' ? CAD_PLANILHA : null;
   if(!PL || !Array.isArray(PL.itens) || !Array.isArray(PL.ordemProgramas)) return null;
   const cargo = sv ? 'SUPERVISOR' : 'GERENTE COMERCIAL', seg = cadSegmento(gc, sv);
-  const ordem = p => { const i = PL.ordemProgramas.indexOf(p); return i < 0 ? PL.ordemProgramas.length : i; };
+  return cadCartoesDe(PL.itens, l => l.cargo === cargo || l.cargo === 'TODOS', seg, macros, PL.ordemProgramas);
+}
+/* O miolo da regra acima, num lugar só: as linhas da planilha que passam no filtro de CARGO (`cargoOk`) e no de
+   SEGMENTO (o da folha ou `TODOS`) viram um cartão por par fonte+chave, na ordem dos programas, com os macros na
+   frente. O Caderno do VENDEDOR (caderno_vendedor.js, R-BO-09) usa a MESMA função com as linhas do cargo CONSULTOR
+   (caderno_planilha_cv.js) mais as de cargo TODOS: a ordem e a junção dos selos não são reescritas lá. */
+function cadCartoesDe(linhas, cargoOk, seg, macros, ordemProgramas){
+  const ordem = p => { const i = ordemProgramas.indexOf(p); return i < 0 ? ordemProgramas.length : i; };
   const mapa = new Map();
-  PL.itens.forEach((l, i) => {
-    if(l.cargo !== cargo && l.cargo !== 'TODOS') return;
+  linhas.forEach((l, i) => {
+    if(!cargoOk(l)) return;
     if(l.segmento !== seg && l.segmento !== 'TODOS') return;
     const id = l.fonte + '|' + l.chave;
     if(!mapa.has(id)) mapa.set(id, {fonte: l.fonte, chave: l.chave, tipo: l.tipo, i, progs: []});
@@ -371,7 +386,10 @@ function montaCaderno(P, escopo){
      cartões do painel, em vez de a página ficar em branco. */
   const G = (P.GROUPS) || {};
   const incentivo = CONFIG.INCENTIVO_ATIVO !== false && !!G.INCENTIVO;
-  const daPlanilha = cadCartoesPlanilha(gc, nivel === 'sv' ? sv : '', G.VOLUME || []);
+  /* `escopo.cartoes` (opcional, {segmento, vol, cob} na forma do cadCartoesPlanilha) troca a lista da planilha por
+     outra: é como o Caderno do VENDEDOR pede a folha da supervisão com os itens do CONSULTOR, para ler a linha da
+     rota de cada cartão por ESTA função (R-BO-09: nenhuma conta nova). Sem ele, nada muda. */
+  const daPlanilha = e.cartoes || cadCartoesPlanilha(gc, nivel === 'sv' ? sv : '', G.VOLUME || []);
   function itensFixos(tipo){
     if(tipo === 'vol') return [...(G.VOLUME || []),
       ...Object.keys(P.VOLUME_EXTRA || {}).filter(k => indEscopo[k] && !indEscopo[k].unavailable)]
@@ -515,30 +533,41 @@ function cadernoCompleto(P, gc){
   return out;
 }
 
+/* Rodapé da folha: as definições das colunas, num lugar só. "Dif = Real − Meta" e "% = Real ÷ Meta" são as mesmas
+   contas do montaCaderno — aqui é só o texto que explica a tabela ao leitor. A folha do vendedor (caderno_vendedor.js)
+   repete o MESMO texto: por isso a constante fica fora do CAD. */
+const CAD_DEFINICOES = 'Dif = Real − Meta · % = Real ÷ Meta, sem o online (caderno matinal) · ' +
+  'Ritmo = % ÷ ritmo esperado · R. M.A = real do mês anterior inteiro · Pré-v. = último dia útil fechado. ' +
+  'Item em mais de um grupo aparece uma vez, com todos os selos.';
+// as logos do cabeçalho (as mesmas na folha do vendedor): classe, arquivo, texto alternativo, largura e altura
+const CAD_LOGOS = [['cadLogoCoca', 'assets/coca-bandeirantes-preto.png', 'Coca-Cola Bandeirantes', 560, 251],
+                   ['cadLogoIm', 'assets/logo-im.png', 'Inteligência de Mercado', 241, 240]];
+
 /* ---------- a tela (navegador) ---------- */
 const CAD = (()=>{
   const NIVEIS = [['gc', 'Gerência (aberta por supervisão)'], ['sv', 'Supervisão (aberta por rota)']];
+  /* O nível Vendedor (a folha da rota, caderno_vendedor.js) só existe com a planilha do vendedor e o próprio arquivo
+     carregados: um index.html antigo no cache continua com os dois níveis de sempre, sem erro. */
+  const temVendedor = () => typeof CAD_PLANILHA_CV !== 'undefined' && typeof CV !== 'undefined' &&
+    typeof montaCadernoVendedor === 'function';
+  const niveis = () => temVendedor() ? [...NIVEIS, ['cv', 'Vendedor (folha da rota)']] : NIVEIS;
   /* PDF: A4 retrato a 96 dpi, as medidas da .cadFolha do app.css (o "Folha X de Y" é absoluto, não entra no fluxo).
      CONFIRMA = acima disso o navegador pergunta antes de gerar, como o Painel de Ritmo faz na Diretoria "Todas". */
   const LARG = CAD_PAG.larg, ALT = CAD_PAG.alt, ESCALA = 1.5, QUALIDADE = 0.85, CONFIRMA = 12;
   const TXT = {botao: 'Caderno em PDF', dica: 'Gerar o caderno completo da gerência em PDF (só dados do payload)',
     semConexao: 'Sem conexão para gerar o PDF', erro: 'Não foi possível gerar o PDF',
     vazio: 'Nada para exportar nesta gerência'};
-  /* Rodapé da folha: as definições das colunas, num lugar só. "Dif = Real − Meta" e "% = Real ÷ Meta" são as mesmas
-     contas do montaCaderno — aqui é só o texto que explica a tabela ao leitor. */
-  const DEFINICOES = 'Dif = Real − Meta · % = Real ÷ Meta, sem o online (caderno matinal) · ' +
-    'Ritmo = % ÷ ritmo esperado · R. M.A = real do mês anterior inteiro · Pré-v. = último dia útil fechado. ' +
-    'Item em mais de um grupo aparece uma vez, com todos os selos.';
+  const DEFINICOES = CAD_DEFINICOES;
   const LEG_SIT = [['atras', 'tendência/ritmo abaixo de 100%; na linha, o % em fundo preto marca a unidade atrás'],
                    ['ritmo', '100% ou mais']];
-  const LOGOS = [['cadLogoCoca', 'assets/coca-bandeirantes-preto.png', 'Coca-Cola Bandeirantes', 560, 251],
-                 ['cadLogoIm', 'assets/logo-im.png', 'Inteligência de Mercado', 241, 240]];
-  let ST = null;        // {gc, nivel:'gc'|'sv', sv}
+  const LOGOS = CAD_LOGOS;
+  let ST = null;        // {gc, nivel:'gc'|'sv'|'cv', sv, rota}
   let ligado = false, ocupado = false;
 
   const $$ = id => document.getElementById(id);
   const ativo = () => !!ST && !!ACESSO && ACESSO.perfil === 'bo';
-  const escopoCaderno = () => ST ? {nivel: ST.nivel, gc: ST.gc, sv: ST.nivel === 'sv' ? ST.sv : ''} : null;
+  const escopoCaderno = () => !ST ? null : ST.nivel === 'cv' ? {nivel: 'cv', gc: ST.gc, sv: ST.sv, rota: ST.rota}
+    : {nivel: ST.nivel, gc: ST.gc, sv: ST.nivel === 'sv' ? ST.sv : ''};
 
   /* ---------- gerências e supervisões dos seletores ----------
      As 16 SEPARADAS (nunca grupos, nunca a MATRIZ) e todas habilitadas, como a 2ª etapa da entrada do Back Office
@@ -547,17 +576,15 @@ const CAD = (()=>{
   /* supervisões com FOLHA PRÓPRIA no Caderno: as do payload, menos a das rotas ocultas das EV* e menos a que só
      tem rotas Neutraliza (R-BO-12; essa continua na folha da gerência como a linha "Neutraliza · <rotas>").
      É a mesma lista que o cadernoCompleto percorre, pela mesma função pura: a regra não é duplicada aqui. */
-  function svsCad(gc){
-    const svs = Object.keys((DATA || {})[gc] || {}), evs = new Set((P && P.EVENTUAIS_ROTAS) || []);
-    return svs.filter(s => { const rs = Object.keys(DATA[gc][s] || {});
-      return rs.length && !rs.every(r => evs.has(r)) && !cadSoNeutraliza(P, gc, s); }).sort(ordemNatural);
-  }
+  const svsCad = gc => cadSvsComFolha(P, gc);
   const primeiraCad = () => gcsCad().find(g => DATA[g]) || gcsCad()[0] || '';
   function ajusta(){
     if(!ST) return;
     if(!gcsCad().includes(ST.gc) || !DATA[ST.gc]) ST.gc = primeiraCad();
     const svs = svsCad(ST.gc);
-    if(ST.nivel === 'sv' && !svs.includes(ST.sv)) ST.sv = svs[0] || '';
+    if((ST.nivel === 'sv' || ST.nivel === 'cv') && !svs.includes(ST.sv)) ST.sv = svs[0] || '';
+    // nível Vendedor: as rotas COM PÁGINA da supervisão; trocar de gerência ou de supervisão pega a 1ª delas
+    if(ST.nivel === 'cv'){ const rs = cadCvRotas(P, ST.gc, ST.sv); if(!rs.includes(ST.rota)) ST.rota = rs[0] || ''; }
   }
 
   /* ---------- desenho ---------- */
@@ -573,10 +600,16 @@ const CAD = (()=>{
     el.innerHTML = `<div class="cadFiltros">
       <div class="boCampo"><label class="boRot" for="cadGc">Gerência</label><select id="cadGc"></select></div>
       <div class="boCampo"><label class="boRot" for="cadNivel">Nível</label><select id="cadNivel">${
-        NIVEIS.map(([v, r]) => `<option value="${v}">${esc(r)}</option>`).join('')}</select></div>
+        niveis().map(([v, r]) => `<option value="${v}">${esc(r)}</option>`).join('')}</select></div>
       <div class="boCampo" id="cadCampoSv"><label class="boRot" for="cadSv">Supervisão</label>
-        <select id="cadSv"></select></div>
-      <div class="cadAcoes"><button id="cadPdf" class="boBtn boPri" type="button">${esc(TXT.botao)}</button>
+        <select id="cadSv"></select></div>${temVendedor() ? `
+      <div class="boCampo" id="cadCampoRota" hidden><label class="boRot" for="cadRota">Rota</label>
+        <select id="cadRota"></select></div>` : ''}
+      <div class="cadAcoes"><button id="cadPdf" class="boBtn boPri" type="button">${esc(TXT.botao)}</button>${
+        temVendedor() ? `<span class="cadCvAcoes" id="cadCvAcoes" hidden><label class="sr-only" for="cadCvEsc">` +
+        `Escopo do PDF do vendedor</label><select id="cadCvEsc">${CV.ESCOPOS.map(([v, r]) =>
+        `<option value="${v}">${esc(r)}</option>`).join('')}</select><button id="cadCvPdf" class="boBtn boPri" ` +
+        `type="button">${esc(CV.TXT.botao)}</button></span>` : ''}
         <span id="cadMsg" class="sr-only" role="status" aria-live="polite"></span></div></div>
       <p class="cadAviso" id="cadAviso"></p>
       <div class="cadFolhas" id="cadFolhas"></div>`;
@@ -593,8 +626,10 @@ const CAD = (()=>{
     ligado = true;
     $$('cadGc').onchange = ev => { ST = {...ST, gc: ev.target.value}; ajusta(); repinta(); };
     $$('cadNivel').onchange = ev => { ST = {...ST, nivel: ev.target.value}; ajusta(); repinta(); };
-    $$('cadSv').onchange = ev => { ST = {...ST, sv: ev.target.value}; repinta(); };
+    $$('cadSv').onchange = ev => { ST = {...ST, sv: ev.target.value}; ajusta(); repinta(); };
     $$('cadPdf').onclick = () => exporta();     // sem o MouseEvent como 1º argumento
+    if($$('cadRota')) $$('cadRota').onchange = ev => { ST = {...ST, rota: ev.target.value}; repinta(); };
+    if($$('cadCvPdf')) $$('cadCvPdf').onclick = () => CV.exporta(P, $$('cadCvEsc').value, escopoCaderno());
   }
   function pintaFiltros(){
     const g = $$('cadGc');
@@ -607,7 +642,17 @@ const CAD = (()=>{
     const htmlSv = svs.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('');
     if(s.dataset.html !== htmlSv){ s.innerHTML = htmlSv; s.dataset.html = htmlSv; }
     s.value = ST.sv;
-    $$('cadCampoSv').hidden = ST.nivel !== 'sv';
+    $$('cadCampoSv').hidden = ST.nivel !== 'sv' && ST.nivel !== 'cv';
+    if(!temVendedor()) return;
+    // nível Vendedor: as rotas com página, rotuladas "<rota> · <primeiro nome do consultor>", e o PDF do vendedor
+    const cv = ST.nivel === 'cv', r = $$('cadRota');
+    const htmlR = cv ? cadCvRotas(P, ST.gc, ST.sv).map(x => `<option value="${esc(x)}">${esc(x)} · ${
+      esc(cadPrimeiroNome((((DATA[ST.gc] || {})[ST.sv] || {})[x] || {}).consultor))}</option>`).join('') : '';
+    if(r.dataset.html !== htmlR){ r.innerHTML = htmlR; r.dataset.html = htmlR; }
+    r.value = ST.rota || '';
+    $$('cadCampoRota').hidden = !cv;
+    $$('cadPdf').hidden = cv;
+    $$('cadCvAcoes').hidden = !cv;
   }
 
   /* ---------- o HTML de um cartão ----------
@@ -792,6 +837,7 @@ const CAD = (()=>{
     pintaFiltros();
     pintaBotao();
     $$('cad').hidden = false;
+    if(ST.nivel === 'cv' && temVendedor()){ renderVendedor(); return; }
     const m = montaCaderno(P, escopoCaderno());
     $$('cadAviso').textContent = m.unidades.length
       ? `Relatório matinal: só os dados do payload (sem os pedidos de hoje). ${m.unidades.length} ` +
@@ -799,6 +845,20 @@ const CAD = (()=>{
         ` · ${P.MES_LABEL} · dia útil ${P.DIA_ONTEM}/${P.TOTAL_DIAS_UTEIS}`
       : 'Nada neste filtro.';
     $$('cadFolhas').innerHTML = m.folhas.map(f => folhaHtml(f)).join('');
+  }
+  /* nível Vendedor: a(s) folha(s) da rota escolhida, com o verso quando o número de folhas é ímpar (R-BO-10). O
+     desenho é do caderno_vendedor.js (CV.folhaHtml); aqui só o aviso de cima. */
+  function renderVendedor(){
+    const e = escopoCaderno();
+    const m = e.rota ? montaCadernoVendedor(P, e) : {rotas: [], folhas: []};
+    const r = m.rotas[0];
+    $$('cadAviso').textContent = r
+      ? `Relatório matinal: só os dados do payload (sem os pedidos de hoje). Rota ${r.rota} · ` +
+        `${r.disponivel ? r.clientes.length + (r.clientes.length === 1 ? ' cliente' : ' clientes') + ' na carteira'
+          : 'carteira do dia indisponível'} · ${m.folhas.length} ${m.folhas.length === 1 ? 'folha' : 'folhas'}` +
+        ` · ${P.MES_LABEL} · dia útil ${P.DIA_ONTEM}/${P.TOTAL_DIAS_UTEIS}`
+      : 'Nenhuma rota com página nesta supervisão.';
+    $$('cadFolhas').innerHTML = m.folhas.map(f => CV.folhaHtml(f)).join('');
   }
   // esconde a caixa do Caderno (a aba "Tabela" voltou); nada é recalculado
   function estado(){
@@ -808,7 +868,7 @@ const CAD = (()=>{
   /* Ao entrar no Back Office a caixa já é criada (escondida): assim o #cad existe desde o começo, mesmo antes de
      alguém abrir a aba. Padrão: a 1ª gerência com dados, aberta por supervisão. */
   function entra(a){
-    ST = {gc: primeiraCad(), nivel: 'gc', sv: ''};
+    ST = {gc: primeiraCad(), nivel: 'gc', sv: '', rota: ''};
     ajusta();
     if(caixa()) liga();
   }
