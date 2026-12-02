@@ -5,7 +5,7 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
 
 ## Estrutura e comandos
 
-- `frontend/`: site publicado. JS clássico (sem build, sem módulos ES): `config.js` → `nucleo.js` → `app.js` → `resumo.js` → `ritmo.js` → `backoffice.js` → `caderno_planilha.js` (dados da planilha de segmentação, gerado) → `caderno.js` → `main.js`,
+- `frontend/`: site publicado. JS clássico (sem build, sem módulos ES): `config.js` → `nucleo.js` → `app.js` → `resumo.js` → `ritmo.js` → `backoffice.js` → `caderno_planilha.js` (dados da planilha de segmentação, gerado) → `caderno_planilha_cv.js` (a do caderno do vendedor, cargo CONSULTOR, gerado) → `caderno_vendedor.js` → `caderno.js` → `main.js`,
   todos com `defer` e compartilhando globais (`P`, `DATA`, `sel`, `RS`, `RT`, `BO`, `CAD`, `NUCLEO`...). Dados em `frontend/data/` (gerados, não editar à mão).
 - `backend/`: `odata/` (cópia do kit `C:\Users\luan.arantes\Documents\Teste_ODATA`, sem pandas), `gerador/`, `scripts/`, `tests/`.
 - Testes (sem rede, stdlib `unittest`): `cd backend && python -m unittest discover -s tests -t .`
@@ -421,10 +421,11 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `caderno_itens_espera_s` no log e no `GITHUB_OUTPUT`.
   `GERENTE_NOMES` e `CADERNO_CLIENTES` (caderno do vendedor, 01/12/2026; `gerador/caderno_clientes.py`, README
   "Caderno do vendedor"; R-BO-09, R-BO-11, PN-78): as DUAS ÚLTIMAS chaves do payload, opcionais, DEPOIS da
-  `CADERNO_ITENS` e fora de `CHAVES_PAYLOAD`. **Nenhuma tela lê ainda** — o front as ignora, como já ignora
-  `negHoje`; a folha A4 por rota (uma por vendedor, com VENDER e POSITIVAR por cliente) é o PR seguinte, e quem
-  decide os itens de cada rota é o front, pela planilha de segmentação (cargo CONSULTOR + segmento da rota): o
-  gerador entrega TODOS os itens das tabelas de índice e não lê a planilha. Publicar dado por cliente no site
+  `CADERNO_ITENS` e fora de `CHAVES_PAYLOAD`. **Quem lê, desde 02/12/2026: o nível Vendedor da aba Caderno**
+  (`frontend/js/caderno_vendedor.js`; bloco "Caderno do vendedor (tela e PDF)" abaixo) — a folha A4 por rota, com
+  VENDER e POSITIVAR por cliente; quem decide os itens de cada rota é o front, pela planilha de segmentação (cargo
+  CONSULTOR + segmento da rota, `caderno_planilha_cv.js`): o gerador entrega TODOS os itens das tabelas de índice e
+  não lê a planilha. Publicar dado por cliente no site
   público foi **autorizado** pela Carol e pelo Helder em 27/11/2026 (PN-79).
   Forma: `GERENTE_NOMES` = `{gc: nome}` na ordem do painel; `CADERNO_CLIENTES` = `{DATA, IND_VOL, IND_COB,
   ROTAS: {rota: {pv: [vender, cobertos, b2b]}}}`, com `vender` = pares `[índice em IND_VOL, meta do dia]` (1 casa,
@@ -948,6 +949,59 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   (241 KB/página). Testes: Partes AR (13) e (24)-(28) do `front.test.js`, a Parte AR do **PDF real** (só com os
   pacotes npm nas versões do `CONFIG.CDN`) e o bloco (j) do `conferencia_real.test.js` (composição, uma página por
   folha e **cada célula das páginas = a da tela**, folha por folha, em cinco gerências, com a tabela de medição).
+- **Caderno do VENDEDOR (tela e PDF; PN-78, R-BO-09, R-BO-10, R-BO-11, R-BO-12; 02/12/2026; `frontend/js/caderno_vendedor.js`,
+  globais `CV`, `CAD_CV`, `montaCadernoVendedor`; README, "Caderno do vendedor (tela e PDF)")**: nível **Vendedor** no
+  `#cadNivel` da aba Caderno (só com `CAD_PLANILHA_CV` e o arquivo carregados: index.html antigo = os dois níveis de
+  sempre). `#cadSv` = as supervisões com folha (`cadSvsComFolha`, a regra única que o `svsCad` passou a usar) e o novo
+  `#cadRota` = as rotas da supervisão com `CAD_PLANILHA_CV.escoposRota[r].pagina === true` (`cadCvRotas`; rota fora da
+  planilha, Neutraliza, virtuais e EV* = sem página), em `ordemNatural`, `<rota> · <primeiro nome>`. Trocar gc/sv mantém o
+  nível e pega a 1ª rota. `#boEsc` = "Rota <código>" (a ÚNICA mudança no `backoffice.js`: a linha do `#boEsc`, que sem ela
+  mostraria a gerência numa folha de rota). Arquivo próprio porque é outra folha (paisagem, quebra por cliente, outra
+  chave); do `caderno.js` ele só USA `montaCaderno`, `cadCartoesDe`, `cadSegmento`, `cadSvsComFolha`, `CAD_ROTULOS`,
+  `CAD_PROGRAMAS`, `CAD_TAG_SEGMENTO`, `CAD_SEM_DADO`, `CAD_DEFINICOES` e `CAD_LOGOS` (as duas últimas saíram de dentro do
+  `CAD` para o topo; mesmo texto). Carrega ANTES do `caderno.js`: nada do `caderno.js` é lido no topo do arquivo.
+  **O Caderno de GC e SV não muda** (Parte AS (10) e (17): `montaCaderno`/`cadernoCompleto` em JSON e as telas contra a
+  main `a070d16`; com dado real, 56 telas idênticas): o `caderno.js` ganhou (1) `cadCartoesDe` (o miolo do
+  `cadCartoesPlanilha`, que agora o chama), (2) `escopo.cartoes` opcional no `montaCaderno` (sem ele, nada muda) e (3) o
+  nível no CAD (`renderVendedor`, `#cadRota`, `#cadCvAcoes`; `#cadPdf` escondido só no nível Vendedor).
+  **Segmento** = `escoposRota[r].segmento`; `null` (as 12 Cokenet) = `cadSegmento(gc, sv)` (o da SV, senão o da GC).
+  **Itens** = cargo CONSULTOR do `CAD_PLANILHA_CV.itens` + cargo TODOS do `CAD_PLANILHA.itens`, pelo segmento, pela MESMA
+  `cadCartoesDe` (ordem dos programas do `CAD_PLANILHA.ordemProgramas`; o arquivo do vendedor não traz a sua); só VOLUME,
+  FATURAMENTO e COBERTURA (Venda Zero fora).
+  **Placar (esquerda, repetido em toda folha)**: blocos Volume, Faturamento, Cobertura; colunas R. M.A · Meta · Real · Dif ·
+  % · Tend. (cobertura: Ritmo) · Pré-v. · Meta dia; ▼ atrás / △ no ritmo ao lado do % pelo `atras` da linha. **Cada
+  célula = a da linha da rota no cartão da folha da SUPERVISÃO**: `montaCaderno(P, {nivel:'sv', gc, sv, cartoes})` com os
+  itens do consultor, e o placar lê a linha `cod === rota` de cada cartão — nenhuma conta nova (memo por sv+segmento).
+  **Carteira (direita)**: clientes de `CADERNO_CLIENTES.ROTAS[rota]` na ordem do `CLIENTES_HOJE` (quem não está na agenda
+  vai para o fim); nome do `CLIENTES_HOJE`/`CLIENT_ROSTER`. ícone de celular (SVG em traço) com `b2b === 1`. VENDER (formas
+  cinza, rótulo `CAD_ROTULOS` + qtd em negrito, 1 casa) = itens de VOLUME da folha no `vender` com meta > 0, pelo NOME em
+  `IND_VOL`, ordem da folha; nunca faturamento nem `VOL DEL VALLE FRUT` (`CAD_CV_FORA_VENDER`); `null` = "meta do dia não
+  carregada", `[]` = nada. POSITIVAR (formas pretas) = itens de COBERTURA da folha com bit 0 em `cobertos` (índice do NOME
+  em `IND_COB`; item fora do `IND_COB` sai da conta, nunca "não comprou" inventado), só os que a rota tem com meta > 0 (o
+  indicador da rota ou o bloco `c` da `CADERNO_ITENS`), KS TT só nos 4 segmentos (`CAD_CV_KSTT`, pelo `CLIENT_ROSTER`).
+  positivado / total = dos itens válidos para o cliente. Mista: nome + VENDER em cima, POSITIVAR embaixo; segmentada:
+  nome + POSITIVAR em cima, VENDER embaixo, na largura toda. Sem a chave ou rota sem clientes nela: `CAD_CV_SEM_CARTEIRA`
+  e a folha só com o placar. **O payload da main de 02/12/2026 está em fechamento e sem a chave** (só o caminho
+  indisponível foi conferido com dado real; a carteira, com o sintético 'cadvend' e com uma carteira SIMULADA sobre as
+  agendas reais, só para a geometria).
+  **Quebra e verso**: `CAD_CV.maxClientes` (20) é a CONSTANTE ÚNICA (quebra, testes e documentação leem dela; os testes
+  leem o número do próprio arquivo); a quebra também é pela ALTURA, por constantes (`CAD_CV.corpo` 660 = `--cv-corpo` do
+  CSS, título da carteira 16, cliente = 8 + 12 por linha), com as larguras estimadas POR CIMA (`CAD_CV_EM`, a Inter no peso
+  800, medida no Chromium, +2%); a Parte AS e a conferência real medem que nenhum cliente fica mais alto que o previsto
+  (`data-alt`). Cliente nunca partido; placar repetido; rota com número ÍMPAR de folhas ganha o verso (`verso: true`, só o
+  cabeçalho). 20 clientes de duas linhas (32 px) = 640 de 644 px úteis: cabem; 25 não (só se forem de uma linha). Placar
+  maior que o corpo (não acontece hoje) = a folha cresce, nunca corta.
+  **PDF**: `#cadCvPdf` + `#cadCvEsc` (rota | supervisão | gerência; `cadCvEscopoPdf`, pura), A4 PAISAGEM 1123x794,
+  molde do `exporta` do Caderno; `Caderno_Vendedor_<ROTA|SV|GC>_AAAAMMDD.pdf` com a data de `CADERNO_CLIENTES.DATA` (sem
+  ela, `RT.diaArq()`), `title` = `Caderno do Vendedor · <escopo> · dia útil D/T`, `.cadFolio` "Folha X de Y" do PDF.
+  **Matinal e puro**: `montaCadernoVendedor(P, {gc, sv, rota} | {rotas:[...]})` sem DOM, ONLINE, campos de hoje nem Date.
+  CSS: no bloco do Caderno, seletores `.cadCv*` (e `.cadCv .cadTag` a 6,5 px; nenhuma letra abaixo de 6,5 px na folha).
+  Testes: Parte AS do front.test.js (variantes `cadvend`/`semcc`; planilha do vendedor servida com as rotas do sintético
+  por `CV_INV.planilhaCvTeste` — a 411 do sintético coincide com uma rota real e tem página), `frontend/tests/
+  caderno_vendedor_invariantes.js` (recontagem independente: itens, carteira, folhas; `LE_SV_ROTA`/`LE_CV`/`GEO_CV`;
+  `carteiraSimulada`) e o bloco "Caderno do vendedor com dado real" do `conferencia_real.test.js` ((1)-(8): células = a folha
+  da SV em G2, AT, GU, RI e PO, as 213 rotas com página, 360-1440 px, composição do PDF, pior caso simulado e o antes x
+  depois).
 - **Aba Todos a Bordo ("Todos a Bordo 3.0", cobertura de cervejas; chave interna INCENTIVO, era "Incentivo" até
   21/10/2026)**: `M.GROUPS['INCENTIVO']` = CERVEJAS, INC HEINEKEN,
   INC EISENBAHN 600ML, INC HEINEKEN 600ML, CERVEJAS 600ML RETORNAVEL (CERVEJAS e CERVEJAS 600ML RETORNAVEL são os do ICS,

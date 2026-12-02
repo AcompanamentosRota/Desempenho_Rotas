@@ -589,6 +589,117 @@ datado de ontem, que é o que ele de fato mostra.
 caderno do mês fechado é justamente o que interessa imprimir, e a folha já troca `Tend. %`, `Ritmo` e `Dia` por
 `—` e põe `Fechamento <mês>` no cabeçalho.
 
+### Caderno do vendedor (tela e PDF)
+
+> Frente 2, PN-78 (R-BO-09, R-BO-10, R-BO-11, R-BO-12), 02/12/2026. Uma folha **A4 paisagem por rota**, impressa de
+> manhã em **preto e branco**, frente e verso, para o consultor levar na rota. Ainda **não** é usada pelas equipes:
+> está pronta para a Karen validar o formato. A medida do VENDER (meta do dia por cliente) ainda vai ser conferida
+> contra o painel num dia útil de dezembro — a tela só mostra o que a chave `CADERNO_CLIENTES` trouxer.
+
+**Onde fica.** Back Office → aba **Caderno de Vendas** → **Nível: Vendedor (folha da rota)**. Aparecem o seletor
+**Supervisão** (as supervisões com folha, como no nível Supervisão) e o seletor **Rota**, com as rotas da
+supervisão que têm página, em ordem natural, rotuladas `<rota> · <primeiro nome do consultor>`. Trocar de gerência
+ou de supervisão mantém o nível e escolhe a 1ª rota. Os níveis Gerência e Supervisão ficam exatamente como antes.
+Código em `frontend/js/caderno_vendedor.js` (arquivo próprio: a folha do vendedor tem outra orientação, outra
+quebra e outra chave do payload, e assim o `caderno.js` das folhas de GC e SV ficou como estava — ele só ganhou o
+nível no seletor e três ganchos sem efeito nas folhas de GC e SV).
+
+**Quais rotas têm página.** As que a planilha do vendedor (`frontend/js/caderno_planilha_cv.js`, gerada da
+planilha, só leitura) marca com `pagina: true`: mistas, segmentadas e as 12 Cokenet (decisão da Karen de 26/11).
+Neutraliza, virtuais e as rotas ocultas das EV* não têm; rota que não está na planilha (hoje a U31, Neutraliza da
+UR) também não.
+
+**Segmento da folha** (a caixa preta MISTA / SEGMENTADA): o da rota na planilha do vendedor; nas Cokenet (segmento
+vazio na planilha), o da supervisão e, se também vazio, o da gerência — a mesma premissa do Caderno da supervisão.
+
+**Quais itens.** As linhas de cargo **CONSULTOR** da planilha do vendedor com o segmento da rota, mais as linhas de
+cargo **TODOS** do `caderno_planilha.js` (valem para todos os níveis). Um item por par (fonte, chave), com todos os
+programas como selos, na **mesma ordem dos cartões do Caderno** (os 5 macros na frente, depois a ordem dos
+programas, empate pela ordem da planilha) — a regra é a mesma função do Caderno (`cadCartoesDe`), não uma cópia.
+Venda Zero não entra. Tags FOCO (KS TT) e FOCO 600 (Cervejas 600ml Retornável) como no Caderno.
+
+**Cabeçalho** (uma faixa): as duas logos do Caderno; `ROTA <código>`; a caixa MISTA/SEGMENTADA; o dia da carteira
+(`CADERNO_CLIENTES.DATA` em dd/mm/aaaa + `DIA_SEMANA`; sem a chave, `Dia útil <DIA_HOJE> de <T>`); **Consultor**,
+**Supervisor** e **Gerente** (`GERENTE_NOMES`; sem a chave, o rótulo sai) com primeiro + último nome ("ROTA SEM
+VENDEDOR" ou vazio = "Sem vendedor"); e a caixa "Dia útil `DIA_ONTEM` de `T` · ritmo esperado `PACE_ONTEM_PCT`%"
+(no fechamento, "Fechamento `<mês>`").
+
+**À esquerda: "Desempenho da rota no mês"** — repetido em todas as folhas da rota. Blocos **Volume**,
+**Faturamento** (B2B em R$) e **Cobertura**; uma linha por item, o nome e, embaixo e menores, os selos. Colunas
+**R. M.A · Meta · Real · Dif · % · Tend. (cobertura: Ritmo) · Pré-v. · Meta dia**. Ao lado do %: **▼ cheio = atrás**
+e **△ contorno = no ritmo** (a regra do ATRÁS/NO RITMO do cartão, com os valores crus; no fechamento e sem meta,
+nada). **Nenhuma conta nova: cada célula é a célula da linha desta rota no cartão do mesmo item na folha da
+supervisão.** O placar chama o próprio `montaCaderno` da folha da supervisão, só que com os itens do consultor
+(`escopo.cartoes`), e lê de lá a linha da rota — mesmo valor e mesmo formato (volume com 1 casa, cobertura inteira,
+R$ inteiro, Tend./Ritmo inteiros, "—" sem meta, "sem dado" sem o item; no fechamento Tend., Ritmo e Meta dia em
+"—"). Item que a rota não tem: a linha com "sem meta" / "sem dado", como no cartão.
+
+**À direita: "Carteira de clientes · o que falta hoje"** — os clientes de `CADERNO_CLIENTES.ROTAS[rota]`, na ordem
+do `CLIENTES_HOJE` da rota (quem está na chave e não na agenda vai para o fim), com o nome do `CLIENTES_HOJE` ou do
+`CLIENT_ROSTER`. Um cliente por linha, separados por um traço cinza:
+
+- **ícone de celular** antes do nome com `b2b = 1` (Digitalizado B2B = Sim); com 0 ou sem informação, o nome direto;
+- **VENDER** (formas **cinza**, rótulo curto + quantidade em **negrito**, 1 casa): os itens de **volume** da folha
+  que estão no `vender` do cliente com meta > 0, na ordem da folha, achados pelo **nome** em `IND_VOL` (nunca pela
+  posição). O faturamento nunca entra; o `VOL DEL VALLE FRUT` (extra do painel) nunca aparece — quem aparece é o
+  `DEL VALLE FRUT` que a planilha pede, para o item não sair duas vezes. `vender = null` (meta do dia não carregada)
+  = o texto cinza "meta do dia não carregada"; `[]` = nada;
+- **POSITIVAR** (formas **pretas**, texto branco): os itens de **cobertura** da folha que o cliente ainda não comprou
+  no mês (bit 0 no `cobertos`, pelo índice do **nome** em `IND_COB`), só os que a **rota** tem com meta > 0 (o
+  indicador da rota no payload, ou o bloco do item na `CADERNO_ITENS`), e o **KS TT só para cliente de Lanchonete,
+  Boteco, Restaurante e Padarias** (segmento do `CLIENT_ROSTER`). O B2B de cobertura aparece quando o cliente não
+  comprou pelo B2B no mês. Item que não está no `IND_COB` fica fora (não dá para saber se comprou: nunca "não comprou"
+  inventado);
+- à direita, **positivado / total**: dos itens de cobertura válidos para o cliente (os mesmos do POSITIVAR), quantos
+  ele já comprou / quantos são.
+
+Na **mista** o nome divide a 1ª linha com o VENDER e o POSITIVAR vem embaixo; na **segmentada** o nome divide a 1ª
+linha com o POSITIVAR e o VENDER vem embaixo, na largura toda.
+
+**Sem a carteira** (fechamento, dia não útil, payload antigo ou rota sem clientes na chave): a coluna da direita traz
+só "Carteira do dia indisponível (fechamento, dia não útil ou dado não carregado)" e a folha sai com o placar. Nunca
+valor simulado. **Hoje (02/12/2026) o payload da main está em fechamento e sem a `CADERNO_CLIENTES`**: a carteira com
+dado real só aparece depois do primeiro "Atualizar dados" num dia útil com o gerador do PR #72.
+
+**Rodapé**: legenda (VENDER cinza, POSITIVAR preto, ▼/△, o ícone do B2B, positivado / total e as tags), as
+definições das colunas (o mesmo texto do Caderno), **"Visitas realizadas ______ / N"** (N = clientes da carteira) e
+`ROTA · SV · GC · folha i/n`.
+
+**Folhas e verso (R-BO-09, R-BO-10).** **No máximo 20 clientes por folha** — a constante única `CAD_CV.maxClientes`
+no topo do `caderno_vendedor.js` (a quebra, os testes e esta documentação leem dela: para 25, troque só essa linha).
+O que passa vai para a folha seguinte, com o placar repetido. **Nada é cortado**: cliente cuja linha não cabe ganha
+uma 2ª (ou 3ª) linha de formas e a folha leva **menos** clientes — a quebra é pela altura, calculada com constantes
+(como o `cadLinhasGrade` dos cartões): cada linha tem 12 px, o cliente tem 8 px de borda e padding, e a carteira tem
+644 px úteis (o corpo da folha tem altura fixa de 660 px, `CAD_CV.corpo` = `--cv-corpo` do CSS). As larguras dos
+textos são estimadas **por cima** (tabela da Inter no peso 800, `CAD_CV_EM`), então o navegador nunca precisa de mais
+linhas do que a conta previu (os testes medem). O cliente nunca é partido entre folhas. **Rota com número ímpar de
+folhas ganha no fim uma folha em branco só com o cabeçalho da rota** (o verso).
+
+- **20 cabem; 25 não**, no caso típico: um cliente "de duas linhas" (nome + VENDER em cima e POSITIVAR embaixo) tem
+  32 px, e 20 × 32 = 640 px cabem nos 644 px; 25 precisariam de 800 px. Com `maxClientes: 25`, a folha levaria 25
+  só se os clientes fossem de uma linha (20 px cada), e 20 quando forem de duas. Com uma carteira simulada no pior
+  caso sobre as agendas e os nomes reais (VENDER com todos os itens e POSITIVAR cheio alternados), a folha leva 14.
+
+**Tudo preto e branco**: nada depende de cor (▼/△, forma cinza x forma preta e o negrito levam o sentido). Nenhuma
+letra abaixo de 6,5 px.
+
+**PDF.** No nível Vendedor, o botão **Caderno do vendedor em PDF** com um seletor ao lado: **a rota**, **todas as
+rotas da supervisão** ou **todas as rotas da gerência** (na ordem da tela, cada rota com as suas folhas e o verso
+quando ímpar). Mesmo molde do PDF do Caderno (palco fora da tela, fontes carregadas, html2canvas escala 1,5, JPEG
+0,85, uma página por vez, pergunta acima de 12 páginas antes de carregar as bibliotecas, "Sem conexão para gerar o
+PDF" na falha), em **A4 paisagem** (1123 × 794 px). Nome `Caderno_Vendedor_<ROTA|SV|GC>_AAAAMMDD.pdf` com a data do
+**payload** (`CADERNO_CLIENTES.DATA`; sem ela, a do último dia útil fechado), título `Caderno do Vendedor · <escopo> ·
+dia útil D/T`, autor Comercial Bandeirantes e `Folha X de Y` do PDF inteiro no pé. Com o payload real de 02/12/2026
+(sem a carteira: uma folha + o verso por rota): G2 com 18 rotas = 36 páginas, GU 28, RI 28, PO 18.
+
+**Matinal**, como o Caderno: só o `payload.json` (nada do `online.json` nem dos campos de hoje) e nenhum relógio — a
+data vem do payload. `montaCadernoVendedor(P, escopo)` é pura (sem DOM, sem `ONLINE`, sem `Date`).
+
+**Como validar o formato** (sugestão para a Karen, quando houver carteira no payload): uma **mista** (ex.: 211, na
+SV.G2.1), uma **segmentada** (ex.: 411, na AT) e uma **Cokenet** (ex.: T07 na SV.G3.3, que herda o segmento da G3,
+ou T24 na SV.PA.4). Hoje, sem a carteira, dá para ver o placar, o cabeçalho, o rodapé, a frase de indisponível e o
+verso.
+
 ### Telas
 
 - **Gerência**: filtros de supervisão e rota (a gerência é a da entrada; num grupo, também o seletor Total / uma
@@ -2247,9 +2358,9 @@ por **rota**, impressa de manhã: à esquerda o desempenho da rota no mês (que 
 daquele cliente) e o que **POSITIVAR** (itens de cobertura que o cliente ainda não comprou no mês), o ícone de
 celular quando o cliente tem *Digitalizado B2B = Sim*, e consultor, supervisor e **gerente** no cabeçalho.
 
-> **Nenhuma tela lê estas chaves.** O front as ignora, como já ignora `negHoje`, a `PRE_VENDA`, a `MES_ANT_CHEIO` e
-> a `CADERNO_ITENS`; a folha é o PR seguinte. Depois do merge é preciso rodar **"Atualizar dados" (opção `tudo`)**:
-> a etapa mexe no gerador e no payload, então o site não se atualiza sozinho. Nada muda para o usuário.
+> **Quem lê estas chaves** (desde 02/12/2026): o nível **Vendedor** da aba Caderno do Back Office — ver "Caderno
+> do vendedor (tela e PDF)". Quando a etapa do gerador foi mesclada (01/12), nenhuma tela as lia; foi preciso rodar
+> **"Atualizar dados" (opção `tudo`)**, porque a etapa mexeu no gerador e no payload.
 
 Quem decide **quais itens** aparecem em cada rota é o **front**, pela planilha de segmentação (cargo CONSULTOR +
 segmento da rota): o gerador **não lê a planilha** — entrega todos os itens das duas tabelas de índice. Publicar
