@@ -13458,9 +13458,13 @@ describe('Parte AR — Caderno de Vendas no navegador', {skip: pular}, () => {
       for(const {page} of pgs){ await escolhe(page, 'cadGc', gc); await escolhe(page, 'cadNivel', nivel); }
       assert.equal(await novo.page.textContent('#cadAviso'), await velho.page.textContent('#cadAviso'), `${gc}: aviso`);
       assert.equal(await novo.page.textContent('#boEsc'), await velho.page.textContent('#boEsc'), `${gc}: cabeçalho`);
+      /* o #cadNivel ganhou de propósito a opção "Vendedor" (o caderno do vendedor, PN-78, 02/12/2026): só ela sai da
+         comparação; o resto do seletor tem de ser idêntico */
+      const semVendedor = h => h.replace('<option value="cv">Vendedor (folha da rota)</option>', '');
       for(const campo of ['cadGc', 'cadNivel'])
-        assert.equal(await novo.page.evaluate(c => document.getElementById(c).outerHTML, campo),
+        assert.equal(semVendedor(await novo.page.evaluate(c => document.getElementById(c).outerHTML, campo)),
           await velho.page.evaluate(c => document.getElementById(c).outerHTML, campo), `${gc}/${nivel}: ${campo}`);
+      assert.equal(await novo.page.$$eval('#cadNivel option[value="cv"]', os => os.length), 1, 'a opção nova, uma vez');
       /* o #cadSv muda de propósito desde a R-BO-12 (27/11/2026): a supervisão só de rotas Neutraliza saiu do
          seletor, porque não tem mais folha própria. O que continua igual é a lista SEM ela. */
       const ops = pg => pg.$$eval('#cadSv option', os => os.map(o => o.value));
