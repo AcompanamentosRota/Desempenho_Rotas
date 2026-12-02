@@ -1658,17 +1658,21 @@ body.boAtivo{padding-left:0}
 .cadCvPessoas small{font-size:7px;letter-spacing:.04em;text-transform:uppercase;color:#444}
 .cadCvBarra{margin-left:auto;border:1px solid #111;border-radius:6px;padding:3px 8px;font-size:8.5px;font-weight:700;
   white-space:nowrap}
-.cadCvCorpo{display:grid;grid-template-columns:500px 1fr;column-gap:16px;min-height:0}
+.cadCvCorpo{display:grid;grid-template-columns:520px 1fr;column-gap:16px;min-height:0}
 .cadCvPlacar,.cadCvCart{min-width:0}
 .cadCvTit{margin:0 0 3px;height:13px;box-sizing:border-box;font-size:8px;font-weight:800;letter-spacing:.06em;
   text-transform:uppercase;border-bottom:1px solid #111;line-height:11px}
-/* placar: uma linha por item, o nome e, embaixo e menores, os selos (os programas) */
+/* placar: uma linha por item, o nome e, embaixo e menores, os selos (os programas). As larguras das colunas saem do
+   maior texto de todas as rotas do payload real (02/12/2026: "R$ -111.185" na Dif do B2B, "1.084,2%" no %), com
+   folga para o dia útil (Tend. e Meta dia, que no fechamento são "—") */
 .cadCvTab{width:100%;table-layout:fixed;border-collapse:collapse}
-.cadCvCItem{width:165px}
-.cadCvC-ma,.cadCvC-pv,.cadCvC-dia{width:39px}
-.cadCvC-meta,.cadCvC-real,.cadCvC-dif{width:44px}
-.cadCvC-pct{width:47px}
-.cadCvC-tend{width:34px}
+.cadCvCItem{width:150px}
+.cadCvC-ma,.cadCvC-dia{width:44px}
+.cadCvC-meta,.cadCvC-real{width:51px}
+.cadCvC-dif{width:54px}
+.cadCvC-pct{width:50px}
+.cadCvC-tend{width:36px}
+.cadCvC-pv{width:40px}
 .cadCvBlocoCab th{height:13px;box-sizing:border-box;background:#ececec;font-size:6.5px;font-weight:700;
   letter-spacing:.02em;text-transform:uppercase;text-align:right;padding:0 2px;white-space:nowrap;line-height:13px}
 .cadCvTab th.cadCvItem{text-align:left;font-weight:800}

@@ -82,6 +82,29 @@ function montaCadvend(p){
   p.GERENTE_NOMES = {G1: 'GERENTE FICTICIO UM', G2: 'GERENTE FICTICIA DOIS SILVA', AT: 'GERENTE TESTE TRES'};
   return p;
 }
+/* Carteira SIMULADA sobre um payload real, SÓ para a geometria (conferencia_real.test.js): a agenda real
+   (CLIENTES_HOJE, com os nomes e segmentos reais) e, por cliente, o pior caso alternado — todos os itens de volume
+   no VENDER e nada comprado (POSITIVAR cheio), ou o contrário. Nunca vai para a tela real: é para provar que nomes
+   reais de até 35 letras e o VENDER/POSITIVAR cheios não cortam nada nem passam da folha. As tabelas de índice são
+   as do gerador (M.INDICADORES_CADERNO_CLIENTES_VOL / _COB, 01/12/2026). */
+const IND_CC_VOL = ['VOL REFRIGERANTES', 'VOL CERVEJAS', 'VOL STILL', 'VOL AGUA MINERAL', 'VOL DEST+ART+CND',
+  'VOL DEL VALLE FRUT', 'SABORES TT', 'REFRI ZERO', 'APERITIVO', 'REFRI SS', 'REFRI SABORES ZERO', 'REFRI RETORNAVEIS',
+  'SPRITE', 'SUCOS', 'POWERADE', 'KAPO', 'ARTD KO', 'MONSTER', 'SOL', 'EISENBAHN', 'EISENBAHN ESTILOS', 'DEL VALLE FRUT'];
+const IND_CC_COB = ['CCTM 2L PET', 'KS TT', 'REFRI SABORES ZERO', 'CERVEJAS 600ML RETORNAVEL', 'CERVEJAS', 'EISENBAHN',
+  'KAPO', 'POWERADE', 'ARTD KO', 'CAMPARI', 'DREHER', 'PERFETTI TT', 'APEROL', 'INC HEINEKEN', 'INC EISENBAHN 600ML',
+  'INC HEINEKEN 600ML', 'SPRITE INDIVIDUAL', 'FINI', 'ARTD 3 SKUS', 'SKYY', 'B2B'];
+function carteiraSimulada(P){
+  const q = JSON.parse(JSON.stringify(P)), rotas = {};
+  for(const [r, ag] of Object.entries(P.CLIENTES_HOJE || {})){
+    if(!ag || !ag.length || (P.VIRTUAIS_ROTAS || []).includes(r)) continue;
+    rotas[r] = Object.fromEntries(ag.map((c, i) => [String(c[0]), i % 2 === 0
+      ? [IND_CC_VOL.map((_, j) => [j, 1234.5 + j]), 0, 1] : [[], Math.pow(2, IND_CC_COB.length) - 1, 0]]));
+  }
+  q.CADERNO_CLIENTES = {DATA: P.DATA_ONTEM || '2026-12-01', IND_VOL: IND_CC_VOL, IND_COB: IND_CC_COB, ROTAS: rotas};
+  // o cabeçalho com o rótulo Gerente (a chave real ainda não existe no payload da main)
+  q.GERENTE_NOMES = Object.fromEntries(Object.keys(P.DATA).map(g => [g, 'GERENTE COM NOME BASTANTE COMPRIDO DE TESTE']));
+  return q;
+}
 /* o caderno_planilha_cv.js servido no teste: o arquivo REAL (os itens do consultor não mudam) com as rotas do
    sintético no escoposRota (as rotas reais não existem no sintético) */
 function planilhaCvTeste(texto){
@@ -285,4 +308,4 @@ function confereRota(P, PL, PLCV, ROT, gc, sv, rota, folhas, cardsSv, max){
 }
 
 module.exports = {lePlanilhaCv, montaCadvend, planilhaCvTeste, itensVendedor, carteiraEsperada, rotulos,
-  maxClientes, LE_CV, LE_SV_ROTA, GEO_CV, confereRota, ROTAS_CV, KSTT};
+  maxClientes, LE_CV, LE_SV_ROTA, GEO_CV, confereRota, ROTAS_CV, KSTT, carteiraSimulada};

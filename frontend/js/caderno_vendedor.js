@@ -40,14 +40,14 @@ const CAD_CV = Object.freeze({
   maxClientes: 20,
   larg: 1123, alt: 794,
   corpo: 660,                 // altura da faixa do meio (placar | carteira) = --cv-corpo do app.css
-  // carteira: largura da coluna (o CSS dá 567 px; a conta usa um pouco menos), título, borda+padding de cada
+  // carteira: largura da coluna (o CSS dá 547 px; a conta usa um pouco menos), título, borda+padding de cada
   // cliente, altura de UMA linha (nome ou formas), coluna do nome, coluna positivado/total e o vão entre colunas
-  carteira: Object.freeze({larg: 560, titulo: 16, pad: 8, linha: 12, nome: 150, posTot: 40, gapCol: 6}),
+  carteira: Object.freeze({larg: 540, titulo: 16, pad: 8, linha: 12, nome: 150, posTot: 40, gapCol: 6}),
   forma: Object.freeze({px: 6.5, pad: 7, gap: 3}),   // pad = as duas bordas internas da forma, somadas
   nome: Object.freeze({px: 7.5, icone: 11}),
   // placar: título, cabeçalho de cada bloco, linha do nome do item e cada linha de selos embaixo dele; `item` é a
   // largura da coluna do item (os selos quebram nela) menos o padding
-  placar: Object.freeze({titulo: 16, bloco: 13, nome: 9.5, selo: 7.5, item: 160}),
+  placar: Object.freeze({titulo: 16, bloco: 13, nome: 9.5, selo: 7.5, item: 146}),
 });
 // os 4 segmentos do KS TT (M.SEGMENTOS_KS_TT do back-end; o mesmo KSTT_SEG do app.js)
 const CAD_CV_KSTT = new Set(['LANCHONETE', 'RESTAURANTE', 'BOTECO', 'PADARIAS']);
