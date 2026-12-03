@@ -1809,6 +1809,18 @@ function caixaOnline(k, rotas, b){
     return `<div class="obox ${ok?'ok':'no'}">${numObox(Math.round(volHoje).toLocaleString('pt-BR'))}
       <span>${batida ? META_BATIDA : 'meta do dia '+Math.round(metaDia).toLocaleString('pt-BR')}</span></div>`;
   }
+  /* Fechamento do mês (R-MES-08): o mês está fechado — não há meta do dia — e o online continua sendo o de HOJE (do
+     mês novo). A caixa mostra SÓ o online do dia, neutra e sem comparação, como já fazem o volume (b.metaDia vem null
+     do agrega) e a cascata (metricas: md = fech ? null : metaDiaCobertura). ICS GC, Novos Negócios e Todos a Bordo
+     passam todos por aqui, então os três ficam iguais. Sem esta guarda, a "meta do dia" da caixa era o gap do mês
+     FECHADO (no fechamento DIA_HOJE = TOTAL_DIAS_UTEIS, então metaDiaCobertura devolve Meta − Real): um número parado
+     em todas as rodadas do fechamento, que ainda pintava a caixa de verde ("no ritmo"). */
+  if(P.FECHAMENTO){
+    if(!ONLINE) return `<div class="obox nd"><b>—</b><span>online hoje</span></div>`;
+    const onl = rotas.reduce((a,r)=>a+(((ONLINE.rotas||{})[r]||{})[k]||0),0);
+    return `<div class="obox nd">${numObox(onl)}
+    <span>online hoje</span></div>`;
+  }
   // Meta do dia: fora do ritmo é o próprio "faltam X"; no ritmo é teto(Meta / dias úteis) (NUCLEO.metaDiaCobertura).
   const metaDia = NUCLEO.metaDiaCobertura(b, P.TOTAL_DIAS_UTEIS);
   const batida = coberturaBatida(b);

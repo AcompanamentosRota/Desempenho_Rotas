@@ -2698,7 +2698,7 @@ describe('Parte K — "Meta batida!"', {skip: pular}, () => {
     await ctx.close();
   });
 
-  test('fechamento sem "Meta batida!" (volume e coberturas como antes)', async () => {
+  test('fechamento sem "Meta batida!": volume e coberturas mostram só o online do dia', async () => {
     const {page, ctx, erros} = await abre('fech', {entrar: {perfil: 'gc', gc: 'G1'}});
     const k = 'VOL REFRIGERANTES';
     // volume: metaDia null no fechamento (mesmo com valores <= 0 nas rotas) -> "online hoje"
@@ -2708,10 +2708,12 @@ describe('Parte K — "Meta batida!"', {skip: pular}, () => {
     await cascata(page, k, 'VOLUME');
     assert.ok((await meioLinhas(page)).every(l => l[1] === 'cOn nd' && l[3] === 'online hoje'));
     await page.keyboard.press('Escape');
-    // coberturas: mesmo com Real >= Meta, o rótulo de antes
+    // coberturas (Parte AU, 03/12/2026): no fechamento a caixa é a do volume — só o online do dia, neutra, nem com
+    // Real >= Meta (até 02/12 ela comparava o online de hoje com a "meta do dia" do mês FECHADO: "no ritmo"/"meta do dia N")
     await page.evaluate(() => { for(const r of rotasAtuais()) Object.assign(nodo('', r).indicators['CCTM 2L PET'], {meta: 2, real: 3}); });
     await filtra(page, {aba: 'ICS_GC'});
-    assert.match((await caixaCard(page, 'CCTM 2L PET')).rot, /^(no ritmo|meta do dia \d+)$/);
+    assert.deepEqual([(await caixaCard(page, 'CCTM 2L PET')).cls, (await caixaCard(page, 'CCTM 2L PET')).rot],
+                     ['obox nd', 'online hoje']);
     await cascata(page, 'CCTM 2L PET', 'ICS_GC');
     assert.ok((await meioLinhas(page)).every(l => l[1] === 'cOn nd' && l[3] === 'online hoje'));
     await page.keyboard.press('Escape');
@@ -3443,6 +3445,21 @@ const INSTALA_MEDIDAS = () => {
 /* tira o font-size que o encaixa() grava nos [data-fit] (o tamanho de partida é o da escala): nos "antes x depois" no PC contra
    fronts de antes da Etapa 7 do pacote v3 (PC ~90%), só o tamanho muda de propósito; texto e estrutura continuam comparados */
 const semTam = h => String(h).replace(/ style="font-size: [\d.]+px;"/g, '');
+/* "antes x depois" contra fronts de antes de 03/12/2026 (a caixa Online das coberturas no fechamento; Parte AU):
+   no FECHAMENTO a caixa Online dos cards de ICS GC, Novos Negócios e Todos a Bordo deixou de comparar o online de hoje
+   com a "meta do dia" do mês FECHADO e passou a mostrar só o online do dia. Muda a classe da `.obox` (`ok`/vazia/`nd`
+   -> `nd`) e o texto do `<span>` ("no ritmo" / "meta do dia N" / "Meta batida!" -> "online hoje"); o NÚMERO e todo o
+   resto do card continuam comparados byte a byte. Leva o HTML do front ANTIGO à forma de hoje, e só em cenário de
+   FECHAMENTO (`dados` terminado em 'fech'): fora dele a caixa é a mesma nos dois fronts, a função não é chamada e nada
+   fica mascarado. O volume no fechamento já dizia "online hoje" (não casa) e a Venda Zero diz "revertidos". */
+const OBOX_FECH = /<div class="obox (?:ok|nd|)">(<b[^>]*>[^<]*<\/b>)(\s*)<span>(?:no ritmo|meta do dia [\d.]+|Meta batida!)<\/span><\/div>/g;
+function comOnlineFech(x, dados){
+  if(!String(dados).endsWith('fech')) return x;
+  if(Array.isArray(x)) return x.map(v => comOnlineFech(v, dados));
+  if(x && typeof x === 'object') return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, comOnlineFech(v, dados)]));
+  if(typeof x !== 'string') return x;
+  return x.replace(OBOX_FECH, '<div class="obox nd">$1$2<span>online hoje</span></div>');
+}
 /* Etapa 7 do pacote v3 (PC ~90%/~85% por variáveis): o trecho do app.css atual entre "PC mais compacto" e "fim do PC mais
    compacto" (o mesmo ESCALA_PC_CSS do conferencia_real.test.js). Os "antes x depois" de HTML contra fronts de antes dela o
    acrescentam ao CSS do front antigo (comEscalaPc), para os dois fronts terem os mesmos tamanhos de partida (o encaixa()
@@ -8503,7 +8520,7 @@ describe('Parte AC — gaveta "Categoria por unidade" na Executiva', {skip: pula
           // (sem o botão "Clientes" da Etapa 4 do pacote v3, que o front de lá não tem)
           const tela = p => p.evaluate(() => ({topo: document.getElementById('abaTopo').innerHTML
             .replace(/\s*<button class="abCli"[^>]*>[\s\S]*?<\/button>/, ''), lista: document.getElementById('lista').innerHTML}));
-          assert.deepEqual(...igualSemFalta(await tela(novo.page), await tela(velho.page)), `${onde} ${ab}: cabeçalho e cards`);
+          assert.deepEqual(...igualSemFalta(await tela(novo.page), comOnlineFech(await tela(velho.page), dados)), `${onde} ${ab}: cabeçalho e cards`);
           const ks = (await novo.page.$$eval('#lista .ind[data-k]', els => els.map(x => x.dataset.k))).slice(0, 2);
           for(const k of ks){
             for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
@@ -9379,7 +9396,7 @@ describe('Parte AG — cascata com Dif (Real + Online), selo e cards com Diferen
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
         for(const {page} of [novo, velho]) await filtra(page, {aba});
         const cards = p => p.innerHTML('#lista').then(semTam);
-        assert.equal(CASC_INV.desfazCasc(await cards(novo.page)), await cards(velho.page), `${quem} ${aba}: cards (sem a linha nova)`);
+        assert.equal(CASC_INV.desfazCasc(await cards(novo.page)), comOnlineFech(await cards(velho.page), dados), `${quem} ${aba}: cards (sem a linha nova)`);
         // cascata: desfeito só o que a etapa trocou (desfazCasc), o HTML de cada nível = o de antes; a Venda Zero inteira igual.
         // Na Diretoria só o 1º nível (lá a gerência abre direto a lista de clientes)
         for(const k of (await novo.page.$$eval('#lista .ind[data-k]', els => els.map(e => e.dataset.k)))){
@@ -9522,7 +9539,7 @@ describe('Parte AG — cascata com Dif (Real + Online), selo e cards com Diferen
         for(const {page} of [novo, velho]) await filtra(page, {aba});
         // cabeçalho das abas e cards: idênticos (sem nenhum desfaz)
         assert.equal(await novo.page.innerHTML('#abaTopo'), await velho.page.innerHTML('#abaTopo'), `${quem} ${aba}: cabeçalho`);
-        assert.equal(await novo.page.innerHTML('#lista'), await velho.page.innerHTML('#lista'), `${quem} ${aba}: cards`);
+        assert.equal(await novo.page.innerHTML('#lista'), comOnlineFech(await velho.page.innerHTML('#lista'), dados), `${quem} ${aba}: cards`);
         for(const k of await novo.page.$$eval('#lista .ind[data-k]', els => els.map(e => e.dataset.k))){
           for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
           for(let nivel = 0; nivel < 5; nivel++){
@@ -11040,7 +11057,7 @@ describe('Parte AN — medidor com Real + Online e coluna "Real + Online" na gav
         if(await novo.page.isHidden(`.tab[data-g="${aba}"]`)) continue;
         for(const {page} of [novo, velho]) await filtra(page, {aba});
         assert.equal(await novo.page.innerHTML('#abaTopo'), await velho.page.innerHTML('#abaTopo'), `${quem} ${aba}: cabeçalho`);
-        assert.equal(await novo.page.innerHTML('#lista'), await velho.page.innerHTML('#lista'), `${quem} ${aba}: cards`);
+        assert.equal(await novo.page.innerHTML('#lista'), comOnlineFech(await velho.page.innerHTML('#lista'), dados), `${quem} ${aba}: cards`);
         for(const k of await novo.page.$$eval('#lista .ind[data-k]', els => els.map(e => e.dataset.k))){
           for(const {page} of [novo, velho]) await abreDrw(page, p => p.click(`#lista .ind[data-k="${k}"]`));
           for(let nivel = 0; nivel < 5; nivel++){
@@ -11244,7 +11261,7 @@ describe('Parte AN — medidor com Real + Online e coluna "Real + Online" na gav
         if(await novo.page.isHidden(`.tab[data-g="${aba}"]`)) continue;
         for(const {page} of [novo, velho]) await filtra(page, {aba});
         assert.equal(await novo.page.innerHTML('#abaTopo'), await velho.page.innerHTML('#abaTopo'), `${quem} ${aba}: cabeçalho`);
-        assert.equal(await novo.page.innerHTML('#lista'), await velho.page.innerHTML('#lista'), `${quem} ${aba}: cards`);
+        assert.equal(await novo.page.innerHTML('#lista'), comOnlineFech(await velho.page.innerHTML('#lista'), dados), `${quem} ${aba}: cards`);
         for(const k of await novo.page.$$eval('#lista .ind[data-k]', els => els.map(e => e.dataset.k))){
           for(const {page} of [novo, velho]) await abreDrw(page, p => p.click(`#lista .ind[data-k="${k}"]`));
           for(let nivel = 0; nivel < 5; nivel++){
@@ -11799,7 +11816,7 @@ describe('Parte AP — Back Office (Frente 1)', {skip: pular}, () => {
         if(await novo.page.isHidden(`.tab[data-g="${aba}"]`)) continue;
         for(const {page} of [novo, velho]) await filtra(page, {aba});
         assert.equal(await novo.page.innerHTML('#abaTopo'), await velho.page.innerHTML('#abaTopo'), `${quem} ${aba}: cabeçalho`);
-        assert.equal(await novo.page.innerHTML('#lista'), await velho.page.innerHTML('#lista'), `${quem} ${aba}: cards`);
+        assert.equal(await novo.page.innerHTML('#lista'), comOnlineFech(await velho.page.innerHTML('#lista'), dados), `${quem} ${aba}: cards`);
         for(const k of await novo.page.$$eval('#lista .ind[data-k]', els => els.map(e => e.dataset.k))){
           for(const {page} of [novo, velho]){ await page.click(`#lista .ind[data-k="${k}"]`); await drwOn(page, true); }
           assert.equal(await novo.page.innerHTML('#drw'), await velho.page.innerHTML('#drw'), `${quem} ${aba} ${k}: cascata`);
@@ -14485,5 +14502,127 @@ describe('Parte AT — Back Office para staff', {skip: pular}, () => {
     }
     assert.deepEqual([...pn.erros, ...pv.erros], []);
     await pn.ctx.close(); await pv.ctx.close();
+  });
+});
+
+/* ---------- Parte AU — a caixa Online dos cards no fechamento do mês (relato da Karen, 02/12/2026) ----------
+   R-MES-08: no fechamento TODO o payload é do mês fechado e o online continua sendo o de HOJE, então ele aparece SÓ no
+   quadro Online, sem entrar no Real, na Diferença, no % nem no "Real + Online". O volume (b.metaDia vem null do agrega) e
+   a cascata (metricas: md = fech ? null : …) já faziam isso; o ramo de COBERTURA do caixaOnline não tinha a guarda e, no
+   fechamento, comparava o online de hoje com NUCLEO.metaDiaCobertura(b, TOTAL_DIAS_UTEIS) — que ali é o gap do mês
+   FECHADO (DIA_HOJE = TOTAL, logo Meta − Real): um número parado em todas as rodadas do fechamento, que ainda pintava a
+   caixa de verde ("no ritmo"). Valia para ICS GC, Novos Negócios e Todos a Bordo, que passam pelo mesmo caminho.
+   (a) falhava antes: no fechamento as quatro abas mostram só o online do dia, caixa neutra e rótulo "online hoje", com o
+       NÚMERO recontado dos dois JSONs (nenhum número muda);
+   (b) fora do fechamento nada muda: a caixa das coberturas segue a regra de antes, recontada aqui;
+   (c) no fechamento a cascata diz o mesmo que o card ("online hoje"), em todas as abas;
+   (d) no fechamento sem online.json: "—" com "online hoje". */
+describe('Parte AU — a caixa Online dos cards no fechamento do mês', {skip: pular}, () => {
+  // caixas Online dos cards da aba: [{k, num, rot, cls}]
+  const caixas = page => page.$$eval('#lista .ind[data-k]', els => els.map(el => ({
+    k: el.dataset.k,
+    num: (el.querySelector('.obox b') || {}).textContent,
+    rot: (el.querySelector('.obox span') || {}).textContent,
+    cls: (el.querySelector('.obox') || {}).className})));
+
+  test('(a) fechamento: as quatro abas mostram só o online do dia ("online hoje", caixa neutra) e o número não muda', async () => {
+    const {page, ctx, erros} = await abre('incfech', {entrar: {perfil: 'gc', gc: 'IT+MO'}, aba: 'VOLUME'});
+    assert.equal(await page.evaluate(() => !!P.FECHAMENTO), true, 'o cenário é o do fechamento');
+    let comOnline = 0;
+    for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
+      await filtra(page, {aba});
+      // recontagem independente do caixaOnline, direto do online.json
+      const esp = await page.evaluate(() => {
+        const out = {};
+        [...document.querySelectorAll('#lista .ind[data-k]')].forEach(el => {
+          const k = el.dataset.k;
+          if(k === 'VENDAZERO') return;
+          const rs = aba === 'INCENTIVO' ? rotasInc(k, rotasAtuais()) : rotasAtuais();
+          out[k] = ehVolume(k)
+            ? Math.round(rs.reduce((a, r) => a + ((((ONLINE || {}).volume || {})[r] || {})[k] || 0), 0)).toLocaleString('pt-BR')
+            : String(rs.reduce((a, r) => a + ((((ONLINE || {}).rotas || {})[r] || {})[k] || 0), 0));
+        });
+        return out;
+      });
+      for(const c of await caixas(page)){
+        if(c.k === 'VENDAZERO') continue;
+        assert.equal(c.rot, 'online hoje', `${aba} ${c.k}: rótulo da caixa Online no fechamento`);
+        assert.equal(c.cls, 'obox nd', `${aba} ${c.k}: caixa neutra no fechamento`);
+        assert.equal(c.num, esp[c.k], `${aba} ${c.k}: o número é o online de hoje recontado`);
+        if(Number(String(esp[c.k]).replace(/\./g, '')) > 0) comOnline++;
+      }
+      // nada de "meta do dia", "no ritmo" nem "Meta batida!" no fechamento
+      assert.deepEqual(await page.$$eval('#lista .ind[data-k] .obox span',
+        els => els.map(e => e.textContent).filter(t => /meta do dia|no ritmo|Meta batida/.test(t))), [], `${aba}: sem comparação`);
+    }
+    assert.ok(comOnline > 3, `caixas com online de hoje no fechamento (${comOnline})`);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(b) fora do fechamento a caixa Online das coberturas segue a regra de antes (recontada)', async () => {
+    const {page, ctx, erros} = await abre('inc', {entrar: {perfil: 'gc', gc: 'IT+MO'}, aba: 'ICS_GC'});
+    assert.equal(await page.evaluate(() => !!P.FECHAMENTO), false);
+    let comparadas = 0;
+    for(const aba of ['ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
+      await filtra(page, {aba});
+      const esp = await page.evaluate(() => {
+        const out = {};
+        [...document.querySelectorAll('#lista .ind[data-k]')].forEach(el => {
+          const k = el.dataset.k;
+          if(k === 'VENDAZERO' || ehVolume(k)) return;
+          const rs = aba === 'INCENTIVO' ? rotasInc(k, rotasAtuais()) : rotasAtuais();
+          const b = agrega(rs).ind[k];
+          if(!b || b.unavailable) return;
+          const md = NUCLEO.metaDiaCobertura(b, P.TOTAL_DIAS_UTEIS), batida = coberturaBatida(b);
+          const soma = rs.reduce((a, r) => a + ((((ONLINE || {}).rotas || {})[r] || {})[k] || 0), 0);
+          const ok = batida || soma >= md;
+          out[k] = {num: String(soma), rot: batida ? 'Meta batida!' : ok ? 'no ritmo' : `meta do dia ${md}`,
+                    cls: `obox ${ok ? 'ok' : ''}`};
+        });
+        return out;
+      });
+      for(const c of await caixas(page)){
+        if(!esp[c.k]) continue;
+        assert.deepEqual({num: c.num, rot: c.rot, cls: c.cls}, esp[c.k], `${aba} ${c.k}: caixa Online fora do fechamento`);
+        comparadas++;
+      }
+    }
+    assert.ok(comparadas > 8, `caixas de cobertura comparadas (${comparadas})`);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(c) fechamento: a cascata diz o mesmo que o card ("online hoje") nas quatro abas', async () => {
+    const {page, ctx, erros} = await abre('incfech', {entrar: {perfil: 'gc', gc: 'IT+MO'}, aba: 'VOLUME'});
+    for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
+      await filtra(page, {aba});
+      for(const k of await page.$$eval('#lista .ind[data-k]', els => els.map(e => e.dataset.k))){
+        if(k === 'VENDAZERO') continue;
+        await page.click(`#lista .ind[data-k="${k}"]`);
+        await page.waitForFunction(() => document.getElementById('drw').classList.contains('on'));
+        const rots = await page.$$eval('#dCorpo .cLin:not(.off) .cMeio small', els => [...new Set(els.map(e => e.textContent))]);
+        assert.deepEqual(rots, rots.length ? ['online hoje'] : [], `${aba} ${k}: cascata no fechamento`);
+        await page.click('#dX');
+        await page.waitForFunction(() => !document.getElementById('drw').classList.contains('on'));
+      }
+    }
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(d) fechamento sem online.json: "—" com "online hoje"', async () => {
+    const {page, ctx, erros} = await abre('incfech', {entrar: {perfil: 'gc', gc: 'IT+MO'}, aba: 'ICS_GC'});
+    await page.evaluate(() => { ONLINE = null; render(); });
+    for(const aba of ['ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
+      await filtra(page, {aba});
+      for(const c of await caixas(page)){
+        if(c.k === 'VENDAZERO') continue;
+        assert.deepEqual({num: c.num, rot: c.rot, cls: c.cls}, {num: '—', rot: 'online hoje', cls: 'obox nd'},
+                         `${aba} ${c.k}: sem online.json no fechamento`);
+      }
+    }
+    assert.deepEqual(erros, []);
+    await ctx.close();
   });
 });

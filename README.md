@@ -1835,6 +1835,14 @@ calendário completo (dia útil = total, ritmo 100%), Venda Zero indisponível e
 hoje. O 1º/2º dia útil vem do calendário do Datasphere (ou do cálculo local, se ele falhar). O input
 `fechamento` do workflow só troca o rótulo da tag e não é necessário no dia a dia.
 
+**O quadro Online no fechamento** (relato da Karen, 02/12/2026): em TODAS as abas (Volume, ICS GC, Novos Negócios e
+Todos a Bordo) o quadro mostra **só o número do online de hoje**, com o rótulo "online hoje" e sem cor de
+avaliação — não há "meta do dia", "no ritmo" nem "Meta batida!" com o mês fechado. É o mesmo que a cascata já
+mostrava. Até 02/12/2026 os cards das três abas de **cobertura** comparavam o online de hoje com a "meta do dia"
+calculada do mês FECHADO (no fechamento o dia útil é o total, então aquela conta dá Meta − Real): um número que
+não mudava em nenhuma rodada do fechamento e que ainda pintava o quadro de verde. O Volume já estava certo.
+Nenhum número mudou: Meta, Real, Diferença, %, "faltam N hoje" e o próprio número do online continuam iguais.
+
 Para conferir com os dados reais (sem publicar nada): **Actions → Conferir tendência → Run workflow**
 (opcional: `hoje` = 2026-11-01, 2026-11-03...). O artifact traz `relatorio_tendencia.md` (só totais e códigos de
 rota/supervisão) e o `payload.json`/`online.json` que o gerador publicaria naquela data.
