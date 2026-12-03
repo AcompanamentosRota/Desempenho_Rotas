@@ -451,9 +451,8 @@ async function entra(page, entrar, aba = 'ICS_GC'){
   // Back Office (Frente 1): senha própria e, depois dela, a gerência (as 16 separadas, sem grupos)
   if(perfil === 'bo'){
     await digitaSenhaBo(page);
-    await page.click(`#entOpcoes [data-gc="${gc}"]`);
-    await page.waitForFunction(() => !document.getElementById('bo').hidden &&
-      document.getElementById('boCorpo').innerHTML !== '');
+    await gcDoBo(page, gc);
+    await vaiTabelaBo(page, entrar.tela);
     return;
   }
   if(perfil === 'dir') await digitaSenha(page);
@@ -466,12 +465,43 @@ async function entra(page, entrar, aba = 'ICS_GC'){
   }
   if(aba) await vaiAba(page, aba);
 }
+/* Back Office para staff (backoffice_staff.js): a página abre no Resumo do menu lateral. Os testes da Tabela (R-BO-03) e
+   do Caderno partem da aba Tabela, como antes: `tela` undefined = vai para ela pelo item do menu (#boAba-tabela, o mesmo
+   id da barra de antes); null = fica onde a página abriu (o Resumo). Front sem o BOS (antes x depois) já abre na Tabela. */
+async function vaiTabelaBo(page, tela){
+  await page.waitForFunction(() => !document.getElementById('bo').hidden &&
+    (document.getElementById('boCorpo').innerHTML !== '' || !!(document.getElementById('bosCorpo') || {}).innerHTML));
+  if(tela === null) return;
+  await page.evaluate(() => { const e = typeof BOS !== 'undefined' && BOS.estado();
+    if(e && e.tela !== 'tabela') document.getElementById('boAba-tabela').click(); });
+  await page.waitForFunction(() => document.getElementById('boCorpo').innerHTML !== '' &&
+    !!document.getElementById('boCorpo').offsetParent);
+}
 /* Back Office: digita a senha de teste na caixa aberta e espera a 2ª etapa (a lista das gerências). Nenhum literal de
    senha aqui: ela vem de SENHA_BO (senha_teste.js), fictícia, como as da Diretoria. */
 async function digitaSenhaBo(page, senha = SENHA_BO){
   await page.fill('#entSenha', senha);
   await page.press('#entSenha', 'Enter');
-  await page.waitForSelector('#entOpcoes [data-gc]');
+  // desde 02/12/2026 a página abre direto depois da senha; o front antigo (antes x depois) ainda pede a gerência
+  await page.waitForFunction(() => !document.getElementById('bo').hidden ||
+    !!document.querySelector('#entOpcoes [data-gc]'));
+}
+/* escopo da Tabela do Back Office (gerência, MATRIZ ou par): pelo filtro do menu (#bosGcMenu, que vale para todas as
+   páginas desde 02/12/2026; o #boGc da Tabela fica escondido e segue o mesmo valor); sem o menu, pelo #boGc */
+async function escopoBo(page, v){
+  await page.selectOption(await page.$('#bosGcMenu') ? '#bosGcMenu' : '#boGc', v);
+}
+/* Back Office: a gerência. Front antigo: a 2ª etapa da caixa. Atual: o filtro "Gerência" do menu (#bosGcMenu), que
+   vale para todas as páginas; sem ele (index.html sem o backoffice_staff.js), o seletor da Tabela. */
+async function gcDoBo(page, gc){
+  if(await page.isVisible('#entOpcoes [data-gc]')){ await page.click(`#entOpcoes [data-gc="${gc}"]`); return; }
+  await page.waitForFunction(() => !document.getElementById('bo').hidden);
+  if(!gc) return;
+  const campo = await page.$('#bosGcMenu') ? '#bosGcMenu' : '#boGc';
+  if(await page.inputValue(campo) !== 'gc:' + gc){
+    await page.selectOption(campo, 'gc:' + gc);
+    await page.waitForFunction(([c, v]) => document.querySelector(c).value === v, [campo, 'gc:' + gc]);
+  }
 }
 /* volta para a entrada pela casa e entra de novo */
 async function vaiPara(page, entrar, aba){
@@ -11397,7 +11427,7 @@ describe('Parte AP — Back Office (Frente 1)', {skip: pular}, () => {
   }
   const tabelaBo = async (page, g, k) => (await page.evaluate(LE_BO)).find(t => t.g === g && t.k === k);
   const trocaFiltro = async (page, escopo, nivel) => {
-    await page.selectOption('#boGc', escopo);
+    await escopoBo(page, escopo);
     await page.selectOption('#boNivel', nivel);
     await page.waitForFunction(([e, n]) => document.getElementById('boGc').value === e &&
       document.getElementById('boNivel').value === n && document.getElementById('boCorpo').innerHTML !== '', [escopo, nivel]);
@@ -11431,28 +11461,35 @@ describe('Parte AP — Back Office (Frente 1)', {skip: pular}, () => {
       const e = await estado(page);
       assert.deepEqual([e.entrada, e.acesso, e.guardado], [true, null, null], 'continua na entrada, sem guardar nada');
     }
-    // senha certa: 2ª etapa com as 16 gerências SEPARADAS, todas habilitadas e nenhum grupo
+    // senha certa (pedido da Karen, 02/12/2026): SÓ a senha — sem 2ª etapa, a página abre direto na 1ª gerência com
+    // dados (sem acesso guardado)
+    const primeira = await page.evaluate(() => primeiraGc());
     await digitaSenhaBo(page);
-    const gcs = (await caixa(page)).gcs;
-    assert.deepEqual(gcs.map(g => g[0]), await page.evaluate(() => todasGcs()), 'as 16 na ordem do painel');
-    assert.equal(gcs.length, 16);
-    assert.ok(gcs.every(g => !g[0].includes('+')), 'nenhum grupo na entrada do Back Office');
-    assert.ok(gcs.every(g => g[2] === false), 'todas habilitadas');
-    await page.click('#entOpcoes [data-gc="G2"]');
+    assert.equal(await page.$('#entOpcoes [data-gc]'), null, 'nenhuma escolha de gerência na entrada do Back Office');
     await page.waitForFunction(() => !document.getElementById('bo').hidden);
-    const e = await estado(page);
-    assert.deepEqual(e.acesso, ['bo', 'G2', '', ''], 'acesso Back Office na gerência escolhida');
+    let e = await estado(page);
+    assert.deepEqual(e.acesso, ['bo', primeira, '', ''], 'abre na 1ª gerência com dados');
+    assert.equal(e.entrada, false);
+    // a gerência se escolhe no filtro do menu (as 16 separadas e as agrupadas); vale para o acesso guardado
+    const opc = await page.$$eval('#bosGcMenu optgroup', gs => gs.map(g => [g.label, [...g.children].map(o => o.value)]));
+    assert.deepEqual(opc[0], ['Gerência', (await page.evaluate(() => todasGcs())).map(g => 'gc:' + g)]);
+    assert.deepEqual(opc[1], ['Agrupada', ['grp:MATRIZ', 'grp:PA+DI', 'grp:GU+PO', 'grp:IT+MO', 'grp:UR+RI']]);
+    await page.selectOption('#bosGcMenu', 'gc:G2');
+    await page.waitForFunction(() => ACESSO && ACESSO.gc === 'G2');
+    e = await estado(page);
+    assert.deepEqual(e.acesso, ['bo', 'G2', '', ''], 'acesso Back Office na gerência do filtro');
     assert.deepEqual([e.guardado.perfil, e.guardado.gc, e.guardado.v], ['bo', 'G2', 2], 'guardado com a versão da sessão');
     assert.equal(e.guardado.quem, undefined, 'nada de nome nem de senha no acesso guardado');
     assert.equal(await page.isHidden('#lado'), true, 'o painel lateral sai da tela');
     assert.equal(await page.textContent('#boTit'), 'Back Office');
-    assert.match(await page.textContent('#boEsc'), /^GC\.G2/);
+    await page.click('#boAba-tabela');
+    await page.waitForFunction(() => /^GC\.G2/.test(document.getElementById('boEsc').textContent));
     // recarregar no mesmo dia não pede a senha de novo
     await page.reload();
     await page.waitForFunction(() => !document.getElementById('bo').hidden);
     assert.deepEqual((await estado(page)).acesso, ['bo', 'G2', '', '']);
-    // a casa apaga o acesso e volta para a entrada
-    await page.click('#boCasa');
+    // a casa apaga o acesso e volta para a entrada (no Resumo, a casa do menu; na Tabela, a do cabeçalho de sempre)
+    await page.click(await page.isVisible('#boCasa') ? '#boCasa' : '#bosCasa');
     const f = await estado(page);
     assert.deepEqual([f.entrada, f.acesso, f.guardado], [true, null, null]);
     assert.equal(await page.isHidden('#bo'), true, 'a página do Back Office sai da tela');
@@ -11468,6 +11505,18 @@ describe('Parte AP — Back Office (Frente 1)', {skip: pular}, () => {
     assert.equal(e.entrada, true);
     assert.equal(e.guardado, null, 'o acesso antigo é apagado');
     assert.match(e.msg, /Back Office/);
+    // a senha abre direto na gerência do acesso guardado (pedido da Karen, 02/12/2026)
+    await page.click('#entrada [data-perfil="bo"]');
+    await digitaSenhaBo(page);
+    await page.waitForFunction(() => !document.getElementById('bo').hidden);
+    assert.deepEqual((await estado(page)).acesso, ['bo', 'G1', '', ''], 'abre na gerência guardada');
+    assert.equal(await page.inputValue('#bosGcMenu'), 'gc:G1', 'o filtro do menu mostra a gerência');
+    // depois da casa (que apaga o acesso), a próxima entrada volta para a 1ª gerência com dados
+    await page.click('#bosCasa');
+    await page.click('#entrada [data-perfil="bo"]');
+    await digitaSenhaBo(page);
+    await page.waitForFunction(() => !document.getElementById('bo').hidden);
+    assert.deepEqual((await estado(page)).acesso, ['bo', await page.evaluate(() => primeiraGc()), '', '']);
     assert.deepEqual(erros, []);
     await ctx.close();
   });
@@ -12813,8 +12862,11 @@ describe('Parte AR — Caderno de Vendas no navegador', {skip: pular}, () => {
       document.getElementById('cadFolhas').innerHTML !== '');
     return r;
   }
+  // a gerência do Caderno segue o filtro do menu do Back Office (o #cadGc fica escondido, 02/12/2026): com o menu,
+  // escolhe por ele; front antigo (antes x depois), pelo #cadGc como antes
   const escolhe = async (page, campo, valor) => {
-    await page.selectOption('#' + campo, valor);
+    if(campo === 'cadGc' && await page.$('#bosGcMenu')) await page.selectOption('#bosGcMenu', 'gc:' + valor);
+    else await page.selectOption('#' + campo, valor);
     await page.waitForFunction(([c, v]) => document.getElementById(c).value === v, [campo, valor]);
   };
   const escondido = page => page.evaluate(() => ({
@@ -12827,18 +12879,21 @@ describe('Parte AR — Caderno de Vendas no navegador', {skip: pular}, () => {
 
   test('(15) a troca de abas: a "Tabela" volta byte a byte e os filtros e o Excel reaparecem', async () => {
     const {page, ctx, erros} = await abre('normal', {entrar: 'bo'});
-    assert.deepEqual(await page.$$eval('#boAbas .boAba', bs => bs.map(b => [b.textContent,
-      b.getAttribute('aria-selected'), b.getAttribute('role')])),
-      [['Tabela', 'true', 'tab'], ['Caderno de Vendas', 'false', 'tab']]);
-    assert.equal(await page.getAttribute('#boAbas', 'role'), 'tablist');
+    // desde o Back Office para staff a barra de abas virou o menu lateral: os dois itens "Já existentes" têm os ids de
+    // antes (o #cad continua rotulado pelo #boAba-caderno) e o item aberto leva aria-current="page"
+    assert.equal(await page.$('#boAbas'), null, 'a barra de abas saiu');
+    const itens = () => page.$$eval('#bosMenu #boAba-tabela, #bosMenu #boAba-caderno', bs => bs.map(b => [b.id,
+      b.textContent.trim(), b.getAttribute('aria-current')]));
+    assert.deepEqual(await itens(), [['boAba-tabela', 'Tabela por categoria', 'page'],
+      ['boAba-caderno', 'Caderno de Vendas', null]]);
+    assert.equal(await page.getAttribute('#cad', 'aria-labelledby'), 'boAba-caderno');
     const antes = await page.innerHTML('#boCorpo');
     const filtrosAntes = await page.evaluate(() => document.querySelector('#bo .boFiltros').outerHTML);
     assert.deepEqual(await escondido(page), {filtros: false, nota: false, corpo: false, xlsx: false, cad: true});
     await page.click('#boAba-caderno');
     await page.waitForFunction(() => !document.getElementById('cad').hidden);
     assert.deepEqual(await escondido(page), {filtros: true, nota: true, corpo: true, xlsx: true, cad: false});
-    assert.deepEqual(await page.$$eval('#boAbas .boAba', bs => bs.map(b => b.getAttribute('aria-selected'))),
-                     ['false', 'true']);
+    assert.deepEqual((await itens()).map(i => i[2]), [null, 'page']);
     // o corpo da tabela não é redesenhado nem apagado enquanto o Caderno está aberto
     assert.equal(await page.innerHTML('#boCorpo'), antes, 'o HTML da tabela fica como estava');
     await page.click('#boAba-tabela');
@@ -12847,11 +12902,12 @@ describe('Parte AR — Caderno de Vendas no navegador', {skip: pular}, () => {
     assert.equal(await page.innerHTML('#boCorpo'), antes, 'a aba Tabela volta byte a byte');
     assert.equal(await page.evaluate(() => document.querySelector('#bo .boFiltros').outerHTML), filtrosAntes,
       'os filtros voltam intactos');
-    // setas do tablist
-    await page.focus('#boAba-tabela');
-    await page.keyboard.press('ArrowRight');
+    // pelo teclado: os itens do menu são botões (Enter abre)
+    await page.focus('#boAba-caderno');
+    await page.keyboard.press('Enter');
     await page.waitForFunction(() => !document.getElementById('cad').hidden);
-    await page.keyboard.press('ArrowLeft');
+    await page.focus('#boAba-tabela');
+    await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.getElementById('cad').hidden);
     assert.deepEqual(erros, []);
     await ctx.close();
@@ -13043,9 +13099,13 @@ describe('Parte AR — Caderno de Vendas no navegador', {skip: pular}, () => {
     await escolhe(page, 'cadSv', svs[1]);
     assert.ok((await esc()).startsWith(svs[1]), `trocar de supervisão repinta: esperado ${svs[1]}, veio "${await esc()}"`);
     assert.ok((await page.textContent('.cadFolha[data-folha="vol"] .cadEsc')).startsWith(svs[1] + ' · '));
-    // 6. de volta à Tabela: o cabeçalho volta ao escopo dela e nada da aba Tabela mudou
+    // 6. de volta à Tabela: desde 02/12/2026 a gerência é UMA para todas as páginas (o filtro do menu do Back Office):
+    // a Tabela vem na gerência B escolhida no Caderno; voltando à A pelo menu, ela fica byte a byte a de antes
     await page.click('#boAba-tabela');
     await page.waitForFunction(() => document.getElementById('cad').hidden);
+    assert.ok((await esc()).startsWith(await rot(b)), `a Tabela segue a gerência do filtro (${b}): "${await esc()}"`);
+    await page.selectOption('#bosGcMenu', 'gc:' + a);
+    await page.waitForFunction(v => document.getElementById('boGc').value === v, 'gc:' + a);
     assert.equal(await esc(), escTabela, 'o cabeçalho volta ao escopo da tabela');
     assert.equal(await page.innerHTML('#boCorpo'), corpoAntes, 'a aba Tabela continua byte a byte');
     assert.equal(await page.evaluate(() => document.querySelector('#bo .boFiltros').outerHTML), filtrosAntes,
@@ -13522,7 +13582,7 @@ describe('Parte AR — Caderno de Vendas: PDF real (html2canvas + jsPDF)',
     await page.click('#boAba-caderno');
     await page.waitForFunction(() => !document.getElementById('cad').hidden &&
       document.getElementById('cadFolhas').innerHTML !== '');
-    await page.selectOption('#cadGc', 'G2');
+    await escopoBo(page, 'gc:G2');
     await page.waitForFunction(() => document.getElementById('cadGc').value === 'G2');
     await page.evaluate(async () => {
       for(const lib of [CONFIG.CDN.html2canvas, CONFIG.CDN.jspdf]) await new Promise((ok, erro) => {
@@ -13846,8 +13906,11 @@ describe('Parte AS — Caderno do vendedor: montaCadernoVendedor (função pura,
 
 describe('Parte AS — Caderno do vendedor no navegador', {skip: pular}, () => {
   const TROCA_CV = {'/js/caderno_planilha_cv.js': CV_INV.planilhaCvTeste};
+  // a gerência do Caderno segue o filtro do menu do Back Office (o #cadGc fica escondido, 02/12/2026): com o menu,
+  // escolhe por ele; front antigo (antes x depois), pelo #cadGc como antes
   const escolhe = async (page, campo, valor) => {
-    await page.selectOption('#' + campo, valor);
+    if(campo === 'cadGc' && await page.$('#bosGcMenu')) await page.selectOption('#bosGcMenu', 'gc:' + valor);
+    else await page.selectOption('#' + campo, valor);
     await page.waitForFunction(([c, v]) => document.getElementById(c).value === v, [campo, valor]);
   };
   async function abreCv(nome, op = {}){
@@ -14040,7 +14103,7 @@ describe('Parte AS — Caderno do vendedor: PDF real (html2canvas + jsPDF)',
     await page.click('#boAba-caderno');
     await page.waitForFunction(() => document.getElementById('cadFolhas').innerHTML !== '');
     for(const [c, v] of [['cadGc', 'G2'], ['cadNivel', 'cv'], ['cadSv', 'SV.G2.2'], ['cadRota', 'G221']]){
-      await page.selectOption('#' + c, v);
+      if(c === 'cadGc') await escopoBo(page, 'gc:' + v); else await page.selectOption('#' + c, v);
       await page.waitForFunction(([c, v]) => document.getElementById(c).value === v, [c, v]);
     }
     await page.evaluate(async () => {
@@ -14086,5 +14149,341 @@ describe('Parte AS — Caderno do vendedor: PDF real (html2canvas + jsPDF)',
     }
     assert.deepEqual(erros.filter(e => !/net::ERR_FAILED|cdnjs/.test(e)), []);
     await ctx.close();
+  });
+});
+
+/* =====================================================================
+   Parte AT — Back Office para staff (backoffice_staff.js, 02/12/2026): menu lateral, faixa de filtros, Resumo com
+   prioridades e as telas por item. Invariantes em backoffice_staff_invariantes.js (recontagem INDEPENDENTE do payload,
+   as mesmas da conferência com dado real). A entrada pede só a senha e a gerência vem do filtro do menu (pedido da
+   Karen, 02/12/2026). Antes x depois contra a main antes da etapa (REF_PRE_BOS): Tabela, Caderno, Executiva e cards.
+   ===================================================================== */
+const BOS_INV = require('./backoffice_staff_invariantes.js');
+const REF_PRE_BOS = '0e09f32';
+const FRONT_PRE_BOS = (() => {
+  try {
+    const arq = f => execSync(`git show ${REF_PRE_BOS}:frontend/${f}`, {cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore']}).toString();
+    const fs_ = ['index.html', 'css/app.css', 'js/app.js', 'js/backoffice.js'].map(f => [f, arq(f)]);
+    return Object.fromEntries(fs_.map(([f, t]) => ['/' + f, () => t]));
+  } catch(e) { return null; }
+})();
+describe('Parte AT — Back Office para staff', {skip: pular}, () => {
+  const abreBo = (nome, op = {}) => abre(nome, {entrar: {perfil: 'bo', gc: op.gc || '', tela: null}, aba: null,
+    largura: op.largura || 1440, altura: op.altura || 900, ...(op.troca ? {troca: op.troca} : {})});
+  const payload = page => page.evaluate(() => P);
+  const faixa = async (page, {sv = '', rota = ''} = {}) => {
+    await page.selectOption('#bosSv', sv);
+    await page.waitForFunction(v => BOS.estado().sv === v, sv);
+    if(rota){ await page.selectOption('#bosRota', rota); await page.waitForFunction(v => BOS.estado().rota === v, rota); }
+  };
+  const vai = async (page, t) => { await page.click(`#bosMenu [data-tela="${t}"]`);
+    await page.waitForFunction(t => BOS.estado().tela === t, t); };
+  const SECOES = ['Visão geral', 'Clientes', 'Volume', 'Coberturas', 'Outros', 'Já existentes'];
+
+  test('(1) a senha abre direto no Resumo; menu com as seções e as telas na ordem e os números da recontagem', async () => {
+    const {page, ctx, erros} = await abreBo('vol5');
+    const m = await page.evaluate(() => ({
+      secs: [...document.querySelectorAll('#bosMenu .bosMSecT')].map(s => s.textContent),
+      itens: [...document.querySelectorAll('#bosMenu .bosMIt')].map(b => [b.dataset.tela, (b.querySelector('.bosMItN') || {}).textContent || '']),
+      on: document.querySelector('#bosMenu .bosMIt.on').dataset.tela, cur: document.querySelector('#bosMenu [aria-current="page"]').dataset.tela,
+      tit: document.getElementById('bosTit').textContent, marca: document.querySelector('.bosMarca').textContent,
+      rit: document.getElementById('bosMRit').textContent, cred: document.querySelector('.bosMCred').textContent,
+      gc: BOS.estado().gc, topo: !!document.querySelector('.boTopo').offsetParent, faixa: !!document.getElementById('bosFaixa').offsetParent}));
+    assert.deepEqual(m.secs, SECOES);
+    assert.deepEqual(m.itens.map(i => i[0]), ['resumo', 'base', 'semcompra', 'tendencia', 'dim', 'evolucao', 'ics', 'nn', 'tab', 'vz',
+      'estrutura', 'tabela', 'caderno']);
+    assert.deepEqual([m.on, m.cur, m.tit], ['resumo', 'resumo', 'Resumo da gerência']);
+    assert.equal(m.marca, 'Comercial Bandeirantes');
+    assert.equal(m.cred, await page.evaluate(() => CONFIG.CREDITOS));
+    assert.ok(m.topo === false && m.faixa === true, 'no Resumo: faixa de filtros, sem o cabeçalho da Tabela');
+    const P = await payload(page);
+    assert.match(m.rit, new RegExp(`Ritmo esperado ${P.PACE_ONTEM_PCT}%`));
+    assert.match(m.rit, new RegExp(`Dia útil ${P.DIA_HOJE} de ${P.TOTAL_DIAS_UTEIS}`));
+    // números do menu = a recontagem do payload (os mesmos dos cartões do Resumo)
+    const x = BOS_INV.esperado(P, {gc: m.gc}).cards, n = Object.fromEntries(m.itens);
+    assert.equal(n.base, x.base.toLocaleString('pt-BR'));
+    assert.equal(n.semcompra, x.semcompra.toLocaleString('pt-BR'));
+    assert.equal(n.tendencia, x.volume.replace(/ /g, ''));
+    assert.equal(n.vz, x.vz == null ? '' : x.vz.toLocaleString('pt-BR'));
+    assert.match(n.estrutura, /^\d+ rotas$/);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  for(const nome of ['vol5', 'vol5fech'])
+  test(`(2) ${nome}: Resumo = recontagem (cartões, medidores, ICS faltam e cor, NN/TaB, mapa, prioridades) na GC, em cada supervisão e numa rota`, async () => {
+    const {page, ctx, erros} = await abreBo(nome);
+    const P = await payload(page);
+    const tab = [];
+    for(const gc of P.GC_ATIVAS.slice(0, 3)){
+      await page.selectOption('#bosGcMenu', 'gc:' + gc);
+      await page.waitForFunction(g => BOS.estado().gc === g, gc);
+      const svs = await page.evaluate(() => [...document.querySelectorAll('#bosSv option')].map(o => o.value).filter(Boolean));
+      const escopos = [{gc}, ...svs.map(sv => ({gc, sv}))];
+      for(const e of escopos){
+        await faixa(page, e);
+        const r = BOS_INV.compara(P, e, await page.evaluate(BOS_INV.LE_RESUMO));
+        assert.deepEqual(r.dif, [], `${nome} ${gc} ${e.sv || ''}`);
+        tab.push(`${gc}/${e.sv || 'GC'}:${r.x.prios.map(p => p.id).join('+')}`);
+      }
+      // uma rota: a 1ª da 1ª supervisão
+      await faixa(page, {sv: svs[0]});
+      const rota = await page.evaluate(() => [...document.querySelectorAll('#bosRota option')].map(o => o.value).filter(Boolean)[0]);
+      await faixa(page, {sv: svs[0], rota});
+      const r = BOS_INV.compara(P, {gc, sv: svs[0], rota}, await page.evaluate(BOS_INV.LE_RESUMO));
+      assert.deepEqual(r.dif, [], `${nome} rota ${rota}`);
+      assert.equal(await page.textContent('#bosTit'), 'Resumo da rota');
+      await faixa(page, {});
+    }
+    console.log(`# Parte AT (2) ${nome}: ${tab.join(' · ')}`);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(3) prioridades: ordem fixa, numeração seguida, "Abrir … →" leva à tela; fechamento sem Venda Zero', async () => {
+    const ORDEM = ['vz', 'semcompra', 'ics', 'atencao', 'estrutura'];
+    for(const nome of ['vol5', 'vol5fech']){
+      const {page, ctx, erros} = await abreBo(nome);
+      const ps = await page.evaluate(() => BOS.prioridades());
+      assert.ok(ps.length > 0, `${nome}: alguma prioridade`);
+      assert.deepEqual(ps.map(p => p.id), ORDEM.filter(id => ps.some(p => p.id === id)), `${nome}: ordem fixa`);
+      assert.deepEqual(ps.map(p => p.n), ps.map((_, i) => i + 1));
+      const fech = await page.evaluate(() => !!P.FECHAMENTO);
+      if(fech) assert.ok(!ps.some(p => p.id === 'vz'), 'sem Venda Zero no fechamento');
+      for(const p of ps){
+        await page.click(`#bosPrioridades [data-prio="${p.id}"] .bosIr`);
+        await page.waitForFunction(t => BOS.estado().tela === t, p.tela);
+        await vai(page, 'resumo');
+      }
+      assert.deepEqual(erros, []);
+      await ctx.close();
+    }
+  });
+
+  test('(4) faixa de filtros: Dia, Canal e KA só nas telas de clientes; supervisão limita as rotas; a gerência do menu zera os filtros e vale para a Tabela e o Caderno', async () => {
+    const {page, ctx, erros} = await abreBo('vol5');
+    const chip = id => page.evaluate(id => { const s = document.getElementById(id); return [s.disabled, s.title]; }, id);
+    assert.deepEqual(await chip('bosDia'), [true, 'Vale só para as telas de clientes']);
+    assert.equal((await chip('bosCanal'))[0], true);
+    await vai(page, 'base');
+    assert.deepEqual(await chip('bosDia'), [false, '']);
+    assert.equal((await chip('bosKa'))[0], false);
+    await vai(page, 'dim');
+    assert.deepEqual([(await chip('bosDia'))[0], (await chip('bosCanal'))[0]], [true, false]);
+    // supervisão: as rotas dela (sem as virtuais), em ordem
+    const sv = await page.evaluate(() => [...document.querySelectorAll('#bosSv option')].map(o => o.value).filter(Boolean)[0]);
+    await faixa(page, {sv});
+    const P = await payload(page), gc = await page.evaluate(() => BOS.estado().gc);
+    const idx = BOS_INV.indices(P);
+    const rotas = await page.evaluate(() => [...document.querySelectorAll('#bosRota option')].map(o => o.value).filter(Boolean));
+    assert.deepEqual(rotas, BOS_INV.rotasEscopo(P, idx, {gc, sv}).slice().sort((a, b) => a.localeCompare(b, 'pt-BR', {numeric: true})));
+    await page.selectOption('#bosDia', 'Seg').catch(() => {});
+    // outra gerência pelo menu: zera supervisão e rota; a Tabela e o Caderno seguem
+    const outra = P.GC_ATIVAS.find(g => g !== gc);
+    await page.selectOption('#bosGcMenu', 'gc:' + outra);
+    await page.waitForFunction(g => BOS.estado().gc === g, outra);
+    assert.deepEqual(await page.evaluate(() => { const e = BOS.estado(); return [e.sv, e.rota, e.dia, ACESSO.gc]; }), ['', '', 'Todos', outra]);
+    await page.click('#boAba-tabela');
+    await page.waitForFunction(g => new RegExp('^GC\\.' + g).test(document.getElementById('boEsc').textContent), outra);
+    assert.equal(await page.isVisible('#boGc'), false, 'o seletor da Tabela não aparece: vale o do menu');
+    assert.equal(await page.inputValue('#boGc'), 'gc:' + outra);
+    await page.click('#boAba-caderno');
+    await page.waitForFunction(g => !document.getElementById('cad').hidden && document.getElementById('cadGc').value === g, outra);
+    assert.equal(await page.isVisible('#cadGc'), false, 'o seletor do Caderno não aparece: vale o do menu');
+    // visão agrupada (só na Tabela): nas outras páginas vale a 1ª gerência do grupo
+    await page.selectOption('#bosGcMenu', 'grp:MATRIZ');
+    await page.waitForFunction(() => document.getElementById('cadGc').value === 'G1');
+    await page.click('#boAba-tabela');
+    await page.waitForFunction(() => /^MATRIZ/.test(document.getElementById('boEsc').textContent));
+    await vai(page, 'resumo');
+    assert.equal(await page.evaluate(() => BOS.estado().gc), 'G1');
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(5) Clientes: Base e Sem compra = recontagem; virtuais, EV* e ocultas fora; busca; Hoje com o online riscado', async () => {
+    const {page, ctx, erros} = await abreBo('vol5');
+    const P = await payload(page), gc = await page.evaluate(() => BOS.estado().gc), idx = BOS_INV.indices(P);
+    const rotas = BOS_INV.rotasEscopo(P, idx, {gc}).filter(r => !idx.virt.has(r) && !idx.oculta(idx.svDe[r]));
+    const conta = () => page.evaluate(() => Number((document.getElementById('bosConta') || {textContent: '0'}).textContent.replace(/\D/g, '')));
+    await vai(page, 'base');
+    assert.equal(await conta(), rotas.reduce((s, r) => s + (P.CLIENT_ROSTER[r] || []).length, 0), 'Base: o roster das rotas');
+    const lim = await page.evaluate(() => CONFIG.LIMITE_LISTA);
+    assert.ok(await page.$$eval('#bosLista tbody tr', t => t.length) <= lim);
+    const rotasTela = await page.$$eval('#bosPorRota tbody tr', t => t.map(x => x.dataset.rota));
+    assert.deepEqual(rotasTela.slice().sort(), rotas.slice().sort(), 'Por rota: sem virtuais, EV* e ocultas');
+    // busca pelo PV do 1º cliente
+    const pv = String(P.CLIENT_ROSTER[rotas[0]][0][0]);
+    await page.fill('#bosQ', pv);
+    await page.waitForFunction(pv => [...document.querySelectorAll('#bosLista tbody tr')].some(t => t.dataset.pv === pv), pv);
+    await vai(page, 'semcompra');
+    if(P.SEM_COMPRA_MES)
+      assert.equal(await conta(), rotas.reduce((s, r) => s + ((P.SEM_COMPRA_MES[r]) || []).length, 0), 'Todos = SEM_COMPRA_MES');
+    await page.click('[data-sc="Hoje"]');
+    await page.waitForFunction(() => BOS.estado().sc === 'Hoje');
+    const hoje = rotas.reduce((s, r) => { const sc = new Set(P.SEM_COMPRA_HOJE[r] || []);
+      return s + (P.CLIENTES_HOJE[r] || []).filter(c => sc.has(c[0])).length; }, 0);
+    assert.equal(await conta(), hoje, 'Hoje = SEM_COMPRA_HOJE da agenda');
+    const risc = await page.evaluate(() => [...document.querySelectorAll('#bosLista tbody tr')].map(t =>
+      [t.classList.contains('bosRisc'), (((ONLINE || {}).clientes || {})[t.dataset.rota] || {}).QUALQUER || [], t.dataset.pv]));
+    risc.forEach(([r, on, pv]) => assert.equal(r, on.map(String).includes(pv), `riscado = pediu online (${pv})`));
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(6) "em construção" só nos três pontos: tendência por cliente/canal/KA, marca e ano anterior', async () => {
+    const {page, ctx, erros} = await abreBo('vol5');
+    const obras = {};
+    for(const t of ['resumo', 'base', 'semcompra', 'tendencia', 'dim', 'evolucao', 'ics', 'nn', 'tab', 'vz', 'estrutura']){
+      await vai(page, t);
+      obras[t] = await page.$$eval('#bosCorpo .bosObra', os => os.map(o => {
+        const c = o.closest('td, button, p, .bosBSub, span.bosNd'); return c ? c.tagName : 'x'; }).length);
+    }
+    for(const t in obras) if(!['dim', 'evolucao'].includes(t)) assert.equal(obras[t], 0, `${t} sem "em construção"`);
+    await vai(page, 'dim');
+    assert.equal(await page.$eval('[data-dim="marca"]', b => b.disabled), true, 'Marca desabilitada');
+    assert.ok(await page.$$eval('#bosDim tbody tr', t => t.every(r => /em construção/i.test(r.lastElementChild.textContent))),
+      'Tendência por cliente/canal/KA em construção');
+    if(await page.evaluate(() => evolucaoAtiva())){
+      await vai(page, 'evolucao');
+      assert.ok(await page.$$eval('#bosEvo tbody tr', t => t.every(r => /em construção/i.test(r.lastElementChild.textContent))),
+        'ano anterior em construção');
+    }
+    const menu = await page.$$eval('#bosMenu .bosMIt', bs => bs.filter(b => b.querySelector('.bosObra')).map(b => b.dataset.tela));
+    assert.deepEqual(menu, ['dim', 'evolucao']);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(7) fechamento: "Fechamento <mês>" na etiqueta e no menu, "Realizado x Meta" e Venda Zero indisponível', async () => {
+    const {page, ctx, erros} = await abreBo('vol5fech');
+    const mes = await page.evaluate(() => P.MES_LABEL);
+    assert.match(await page.textContent('#bosEtq'), new RegExp(`^Fechamento ${mes}`));
+    assert.match(await page.textContent('#bosMDia'), new RegExp(`Fechamento ${mes}`));
+    assert.match(await page.textContent('#bosCartoes [data-card="vz"]'), /indisponível no fechamento/);
+    await vai(page, 'tendencia');
+    assert.match(await page.textContent('#bosTend .bosBTit'), /Realizado x Meta/);
+    await vai(page, 'vz');
+    assert.equal(await page.textContent('#bosVzAviso'), 'Venda Zero indisponível no fechamento');
+    assert.equal(await page.isDisabled('#bosRitmo'), true, 'Painel de ritmo indisponível no fechamento');
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(8) Excel: a tela e o completo, uma aba por tela + Metadados, números como número, "—" vazio, data do payload', {skip: !LIB_XLSX && 'sem exceljs'}, async () => {
+    const {page, ctx, erros} = await abre('vol5', {entrar: {perfil: 'bo', gc: '', tela: null}, aba: null, largura: 1440,
+      troca: {'/js/config.js': t => t}});
+    await page.unroute(/cdnjs\.cloudflare\.com/);
+    await page.route(/cdnjs\.cloudflare\.com\/.*exceljs/, r => r.fulfill({status: 200, contentType: 'text/javascript',
+      headers: {'access-control-allow-origin': '*'}, body: fs.readFileSync(LIB_XLSX.arq)}));
+    const P = await payload(page), gc = await page.evaluate(() => BOS.estado().gc);
+    const dia = await page.evaluate(() => RT.diaArq());
+    const le = async b => { const wb = new LIB_XLSX.mod.Workbook(); await wb.xlsx.load(b); return wb; };
+    const baixa = async sel => { const [d] = await Promise.all([page.waitForEvent('download'), page.click(sel)]);
+      return [d.suggestedFilename(), await le(fs.readFileSync(await d.path()))]; };
+    let [arq, wb] = await baixa('#bosXlsx');
+    assert.equal(arq, `BackOffice_Resumo_${gc}_${dia}.xlsx`);
+    assert.deepEqual(wb.worksheets.map(w => w.name), ['Prioridades', 'Resumo', 'Volume', 'ICS GC faltam', 'Novos Negócios',
+      'Todos a Bordo', 'Rotas', 'Supervisões', 'Metadados']);
+    // cartões: o valor = a recontagem, como número
+    const x = BOS_INV.esperado(P, {gc}).cards;
+    const res = wb.getWorksheet('Resumo'), val = l => { let v; res.eachRow(r => { if(r.getCell(2).value === l) v = r.getCell(3).value; }); return v; };
+    assert.equal(val('Base de clientes'), x.base);
+    assert.equal(val('Sem compra no mês'), x.semcompra);
+    assert.equal(val('Venda Zero a reverter'), x.vz == null ? null : x.vz);
+    // nenhuma fórmula e nenhum "—" escrito
+    for(const w of wb.worksheets) w.eachRow(r => r.eachCell(c => {
+      assert.ok(!c.formula, `${w.name}: fórmula`); assert.notEqual(c.value, '—', `${w.name}: "—" tem de ser célula vazia`); }));
+    // o completo: uma aba por tela (as 11 do staff) + Metadados, nomes únicos
+    await page.waitForFunction(() => !document.getElementById('bosXlsx').disabled);
+    [arq, wb] = await baixa('#bosTudo');
+    assert.equal(arq, `BackOffice_Completo_${gc}_${dia}.xlsx`);
+    const nomes = wb.worksheets.map(w => w.name);
+    assert.equal(new Set(nomes).size, nomes.length);
+    for(const n of ['Prioridades', 'Base de clientes', 'Sem compra', 'Tendência', 'Cliente canal KA', 'ICS GC por unidade',
+      'Venda Zero', 'Estrutura', 'Metadados']) assert.ok(nomes.includes(n), `aba ${n}`);
+    assert.equal(nomes[nomes.length - 1], 'Metadados');
+    // a lista inteira (sem o limite da tela)
+    const idx = BOS_INV.indices(P);
+    const rotas = BOS_INV.rotasEscopo(P, idx, {gc}).filter(r => !idx.virt.has(r) && !idx.oculta(idx.svDe[r]));
+    assert.equal(wb.getWorksheet('Base de clientes').rowCount - 1, rotas.reduce((s, r) => s + (P.CLIENT_ROSTER[r] || []).length, 0));
+    assert.deepEqual(erros.filter(e => !/net::ERR_FAILED|cdnjs/.test(e)), []);
+    await ctx.close();
+  });
+
+  test('(9) 360/390/1000/1366/1440 px, menu aberto e recolhido: sem rolagem lateral, nada cortado nos números, sem erro', async () => {
+    for(const largura of [360, 390, 1000, 1366, 1440]){
+      const {page, ctx, erros} = await abreBo('vol5', {largura});
+      for(const rec of largura >= 1000 ? [false, true] : [false]){
+        if(rec) await page.click('#bosRecolhe');
+        for(const t of ['resumo', 'base', 'tendencia', 'ics', 'evolucao', 'estrutura']){
+          await page.evaluate(t => BOS.vai(t), t);
+          await page.waitForFunction(t => BOS.estado().tela === t, t);
+          const g = await page.evaluate(() => ({sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth,
+            corta: [...document.querySelectorAll('#bosCorpo .bosCardN, #bosCorpo .bosPrioTx b, #bosMenu .bosMItN')]
+              .filter(e => e.scrollWidth > e.clientWidth + 1).length,
+            menuSobre: (() => { const m = document.getElementById('bosMenu').getBoundingClientRect(),
+              c = document.getElementById('bosCorpo').getBoundingClientRect();
+              return getComputedStyle(document.getElementById('bosMenu')).position === 'fixed' && m.right > c.left + 1; })()}));
+          assert.ok(g.sw <= g.cw, `${largura}${rec ? ' recolhido' : ''} ${t}: rolagem lateral (${g.sw} > ${g.cw})`);
+          assert.equal(g.corta, 0, `${largura} ${t}: número cortado`);
+          assert.equal(g.menuSobre, false, `${largura} ${t}: o menu cobre o conteúdo`);
+        }
+      }
+      assert.deepEqual(erros, [], `${largura}: erro no console`);
+      await ctx.close();
+    }
+  });
+
+  test('(10) os medidores do Resumo = os da Executiva do perfil Gerência no mesmo escopo (HTML)', async () => {
+    const norm = h => semTam(h).replace(/ sel"/g, '"').replace(/aria-pressed="true"/g, 'aria-pressed="false"');
+    const {page, ctx, erros} = await abreBo('vol5');
+    const gc = await page.evaluate(() => BOS.estado().gc);
+    const meu = norm(await page.innerHTML('#bosGauges'));
+    const pa = await abre('vol5', {entrar: {perfil: 'gc', gc}, aba: null, largura: 1440, altura: 900});
+    assert.equal(meu, norm(await pa.page.innerHTML('#exGauges')));
+    // e o #exGauges da página do painel, escondida, ficou como estava (nada do painel mudou)
+    assert.deepEqual(erros, []);
+    await ctx.close(); await pa.ctx.close();
+  });
+
+  test('(11) antes x depois (main 0e09f32): Tabela (cada escopo e nível), Caderno GC/SV, Executiva e cards do painel iguais', {skip: !FRONT_PRE_BOS && 'sem o histórico do git'}, async () => {
+    const novo = await abre('vol5', {entrar: {perfil: 'bo', gc: 'G1'}, aba: null, largura: 1440});
+    const velho = await abre('vol5', {entrar: {perfil: 'bo', gc: 'G1'}, aba: null, largura: 1440, troca: FRONT_PRE_BOS});
+    assert.equal(await velho.page.$('#bosMenu'), null, 'o lado de antes é a main');
+    for(const [escopo, nivel] of [['gc:G1', 'gc'], ['gc:G1', 'sv'], ['gc:G1', 'rota'], ['grp:MATRIZ', 'gc'], ['grp:MATRIZ', 'sv'], ['gc:G2', 'sv']]){
+      for(const {page} of [novo, velho]){
+        await escopoBo(page, escopo);
+        await page.waitForFunction(e => document.getElementById('boGc').value === e, escopo);
+        await page.selectOption('#boNivel', nivel);
+        await page.waitForFunction(n => document.getElementById('boNivel').value === n, nivel);
+      }
+      assert.equal(await novo.page.innerHTML('#boCorpo'), await velho.page.innerHTML('#boCorpo'), `Tabela ${escopo} ${nivel}`);
+      assert.equal(await novo.page.textContent('#boEsc'), await velho.page.textContent('#boEsc'), `#boEsc ${escopo}`);
+    }
+    for(const {page} of [novo, velho]){
+      await escopoBo(page, 'gc:G1');
+      await page.click('#boAba-caderno');
+      await page.waitForFunction(() => !document.getElementById('cad').hidden && document.getElementById('cadFolhas').innerHTML !== '');
+    }
+    // na main o Caderno tinha o seletor próprio (abre na 1ª com dados); aqui ele segue o filtro do menu
+    await velho.page.selectOption('#cadGc', 'G1');
+    await velho.page.waitForFunction(() => document.getElementById('cadGc').value === 'G1');
+    for(const nivel of ['gc', 'sv']){
+      for(const {page} of [novo, velho]){ await page.selectOption('#cadNivel', nivel);
+        await page.waitForFunction(n => document.getElementById('cadNivel').value === n, nivel); }
+      assert.equal(await novo.page.innerHTML('#cadFolhas'), await velho.page.innerHTML('#cadFolhas'), `Caderno ${nivel}`);
+    }
+    await novo.ctx.close(); await velho.ctx.close();
+    // o painel (perfil Gerência): Executiva e cards das abas iguais
+    const pn = await abre('vol5', {entrar: 'gc', aba: null, largura: 1440});
+    const pv = await abre('vol5', {entrar: 'gc', aba: null, largura: 1440, troca: FRONT_PRE_BOS});
+    assert.equal(semTam(await pn.page.innerHTML('#exec')), semTam(await pv.page.innerHTML('#exec')), 'Executiva');
+    for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG']){
+      for(const {page} of [pn, pv]) await vaiAba(page, aba);
+      assert.equal(semTam(await pn.page.innerHTML('#lista')), semTam(await pv.page.innerHTML('#lista')), `cards ${aba}`);
+    }
+    assert.deepEqual([...pn.erros, ...pv.erros], []);
+    await pn.ctx.close(); await pv.ctx.close();
   });
 });

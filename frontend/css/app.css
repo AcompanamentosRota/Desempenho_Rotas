@@ -1717,3 +1717,222 @@ body.boAtivo{padding-left:0}
 .cadCvPag{position:relative;box-sizing:border-box;width:1123px;height:794px;overflow:hidden;background:#fff}
 .cadCvPag .cadCv{border:0;border-radius:0;box-shadow:none;height:100%}
 /* fim do Caderno de Vendas */
+
+/* Back Office para staff */
+/* ============ BACK OFFICE PARA STAFF (02/12/2026) — menu lateral, faixa de filtros e telas (js/backoffice_staff.js) ============
+   Só seletores com prefixo .bos (nenhuma regra existente muda; nada em :root). O menu é fixo à esquerda no PC (>= 1000 px)
+   e vira uma faixa rolável no topo abaixo disso; a página nunca rola na horizontal (as tabelas rolam dentro de .bosRola).
+   Os medidores do Resumo são os da Executiva (.gauges/.gCard globais); as variáveis de espaçamento deles vivem no escopo
+   .lado/.wrap, então o .bosGauges as redefine com os mesmos valores do PC. */
+.bosPag{--bos-menu:236px}
+.bosPag.bosRecolhido{--bos-menu:64px}
+.bosMenu{background:var(--preto);color:var(--escuro-txt);font-size:12.5px;box-sizing:border-box}
+.bosMTopo{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.bosMarca{font-size:9.5px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#fff}
+.bosRecolhe{font:inherit;font-size:14px;line-height:1;background:var(--escuro-2);color:#fff;border:1px solid var(--escuro-borda2);
+  border-radius:7px;padding:4px 8px;cursor:pointer}
+.bosMTit{font-size:20px;font-weight:800;letter-spacing:-.02em;color:#fff;margin-top:8px}
+.bosMSub{font-size:11px;color:var(--topo-sub)}
+.bosMRit{display:flex;flex-direction:column;gap:2px;margin:10px 0 4px;padding:8px 10px;border-radius:9px;background:var(--escuro-2);
+  border:1px solid var(--escuro-borda2);font-size:11px;color:var(--escuro-txt)}
+.bosMRitP{font-size:15px;color:#fff}
+.bosMSec{display:flex;flex-direction:column;gap:2px;margin-top:10px}
+.bosMSecT{font-size:9.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--topo-sub);padding:0 10px 2px}
+.bosMIt{font:inherit;display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;text-align:left;cursor:pointer;
+  background:transparent;color:var(--escuro-txt);border:0;border-radius:8px;padding:7px 10px}
+.bosMIt:hover{background:var(--escuro-2)}
+.bosMIt.on{background:var(--vermelho);color:#fff;font-weight:700}
+.bosMItT{min-width:0}
+.bosMItN{flex:none;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;color:#fff;opacity:.85}
+.bosObra{display:inline-block;font-size:8.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;
+  padding:1px 5px;border-radius:5px;background:var(--alerta-bg);color:var(--alerta);vertical-align:middle}
+.bosMenu .bosObra{background:var(--escuro-borda2);color:#f2c97d}
+.bosMRod{display:flex;flex-direction:column;gap:8px;margin-top:14px;padding-top:10px;border-top:1px solid var(--escuro-borda2)}
+.bosMBtns{display:flex;gap:6px}
+.bosMBtn{font:inherit;font-size:11.5px;font-weight:600;flex:1;cursor:pointer;border-radius:8px;padding:7px 8px;
+  background:var(--escuro-2);color:#fff;border:1px solid var(--escuro-borda2)}
+.bosMBtn:hover{border-color:#fff}
+.bosMBtn:disabled{opacity:.55;cursor:default}
+.bosMCred{font-size:9.5px;color:var(--topo-sub)}
+.bosOff{display:none !important}
+.bosFaixa[hidden],.bosCorpo[hidden]{display:none}
+.bosFaixa{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.bosFRot{font-size:9.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--txt-apoio)}
+.bosChip{display:inline-flex;align-items:center;gap:5px;max-width:100%;min-width:0;border:1px solid var(--linha-forte);
+  background:var(--branco);border-radius:999px;padding:3px 4px 3px 11px;font-size:11.5px}
+.bosChip>span{font-weight:600;color:var(--txt-apoio);white-space:nowrap}
+.bosChip select{font:inherit;font-weight:600;color:var(--txt);border:0;background:transparent;max-width:190px;min-width:0;
+  padding:3px 4px;cursor:pointer}
+.bosChipOff{opacity:.5}
+.bosChipOff select{cursor:not-allowed}
+.bosFAcoes{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap}
+.bosBtn{font:inherit;font-size:11.5px;font-weight:600;border-radius:9px;padding:7px 13px;cursor:pointer;
+  border:1px solid var(--linha-forte);background:var(--branco);color:var(--txt)}
+.bosBtn:hover{border-color:var(--preto)}
+.bosBtn:disabled{cursor:default;opacity:.55}
+.bosBtnPri{background:var(--vermelho);border-color:var(--vermelho);color:#fff}
+.bosCorpo{display:flex;flex-direction:column;gap:14px;min-width:0;font-variant-numeric:lining-nums tabular-nums}
+.bosCab{display:flex;align-items:baseline;gap:6px 12px;flex-wrap:wrap}
+.bosTit{margin:0;font-size:24px;font-weight:800;letter-spacing:-.02em;line-height:1.15;color:var(--txt)}
+.bosEtq{font-size:11.5px;color:var(--txt-apoio);background:var(--branco);border:1px solid var(--linha);border-radius:999px;padding:3px 10px}
+.bosBloco{min-width:0;background:var(--branco);border:1px solid var(--linha);border-radius:12px;padding:13px 14px}
+.bosBCab{display:flex;justify-content:space-between;gap:10px;margin-bottom:10px}
+.bosBTit{margin:0;font-size:15px;font-weight:700;color:var(--txt)}
+.bosBSub{margin:3px 0 0;font-size:11px;color:var(--txt-apoio)}
+.bosVazio,.bosNota,.bosLeg,.bosRodXls,.bosConta{margin:8px 0 0;font-size:11px;color:var(--txt-apoio)}
+.bosRodXls{margin:0}
+.bosAvisoTela{margin:0;padding:14px;border-radius:12px;background:var(--alerta-bg);color:var(--alerta);font-weight:600}
+.bosOkT{color:var(--verdeE)}
+.bosNoT{color:var(--vermelho2)}
+.bosApoio{color:var(--txt-apoio);font-weight:400}
+.bosNd{color:var(--txt-apoio)}
+/* prioridades */
+.bosAgenda{margin-bottom:12px}
+.bosAgBar{display:flex;height:10px;border-radius:999px;overflow:hidden;background:var(--linha)}
+.bosAgBar i{display:block;height:100%}
+.bosAgJa{background:var(--verde)}
+.bosAgSem{background:var(--vermelho2)}
+.bosAgLeg{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:5px;font-size:11px;color:var(--txt-apoio)}
+.bosPrios{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.bosPrio{display:grid;grid-template-columns:26px minmax(0,1fr) auto;align-items:center;gap:10px;padding:9px 10px;
+  border:1px solid var(--linha);border-radius:10px}
+.bosPrioN{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--preto);color:#fff;
+  font-size:12px;font-weight:800}
+.bosPrioTx{min-width:0;overflow-wrap:anywhere}
+.bosPrioTx b{display:block;font-size:13px;color:var(--txt)}
+.bosPrioTx small{display:block;font-size:11px;color:var(--txt-apoio);margin-top:2px}
+.bosIr{font:inherit;font-size:11.5px;font-weight:700;white-space:nowrap;cursor:pointer;border-radius:8px;padding:6px 10px;
+  border:1px solid var(--linha-forte);background:var(--branco);color:var(--txt)}
+.bosIr:hover{border-color:var(--preto)}
+/* cartões */
+.bosCGrps{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.bosCGrpT{font-size:9.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--txt-apoio);margin-bottom:5px}
+.bosCards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.bosCards4{grid-template-columns:repeat(2,minmax(0,1fr))}
+.bosCard{font:inherit;text-align:left;display:flex;flex-direction:column;gap:3px;min-width:0;cursor:pointer;
+  background:var(--branco);border:1px solid var(--linha);border-radius:12px;padding:10px 12px;color:var(--txt)}
+.bosCard:hover{border-color:var(--preto)}
+.bosCardF{cursor:default}
+.bosCardF:hover{border-color:var(--linha)}
+.bosCardL{display:flex;justify-content:space-between;gap:6px;font-size:11px;font-weight:600;color:var(--txt-apoio)}
+.bosCardL i{font-style:normal}
+.bosCardN{font-family:var(--serif);font-size:22px;font-weight:700;line-height:1.1;overflow-wrap:anywhere}
+.bosCardX{font-size:10.5px;color:var(--txt-apoio);overflow-wrap:anywhere}
+.bosGauges{--gauges-gap:12px; --gcard-pad:11px 9px 9px; --gsvg:135px; --gpct-mt:-27px}
+/* tabelas */
+.bosRola{overflow-x:auto;max-width:100%}
+.bosTab{border-collapse:collapse;width:100%;font-size:11.5px}
+.bosTab th,.bosTab td{padding:5px 8px;text-align:left;border-bottom:1px solid var(--linha);white-space:nowrap;vertical-align:middle}
+.bosTab th{font-size:9px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--txt-apoio);
+  border-bottom:1px solid var(--linha-forte)}
+.bosTab tbody tr:nth-child(even){background:#f7f7f9}
+.bosTab .bosNum{text-align:right}
+.bosTab tr.bosTot{background:#e8e8ec;font-weight:700}
+.bosTab tr.bosNeuL td{font-style:italic;color:var(--txt-apoio)}
+.bosTab tr.bosRisc td:first-child b{text-decoration:line-through;color:var(--txt-apoio)}
+.bosTab tr.bosFalta{background:var(--rosa)}
+.bosTabMat td small.bosMR{display:block;font-size:9.5px;color:var(--txt-apoio)}
+.bosTabEst tr.bosNv1 td{font-weight:800}
+.bosTabEst tr.bosNv2 td{font-weight:700}
+.bosTabEst tr.bosNv3 td:first-child{padding-left:20px}
+.bosPill{display:inline-block;min-width:38px;text-align:center;font-weight:700;border-radius:6px;padding:1px 6px}
+.bosV{background:var(--menta);color:var(--verdeE)}
+.bosA{background:var(--alerta-bg);color:var(--alerta)}
+.bosR{background:var(--rosa);color:var(--vermelho2)}
+.bosN{background:var(--linha);color:var(--txt-apoio)}
+.bosSelo{display:inline-block;margin:0 0 8px;font-size:11px;font-weight:700;border-radius:999px;padding:3px 10px;
+  background:var(--papel);border:1px solid var(--linha)}
+.bosTagOn{font-size:9px;font-weight:700;color:var(--verdeE);text-transform:uppercase}
+/* NN e Todos a Bordo lado a lado */
+.bosDupla{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.bosBarras{display:flex;flex-direction:column;gap:7px}
+.bosBarL{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(40px,1fr) auto;grid-template-areas:"n b p" "v v v";
+  align-items:center;gap:2px 8px;font-size:11.5px}
+.bosBarN{grid-area:n;min-width:0;overflow-wrap:anywhere;font-weight:600}
+.bosBar{grid-area:b;height:8px;border-radius:999px;background:var(--linha);overflow:hidden}
+.bosBar i{display:block;height:100%;background:var(--txt-apoio)}
+.bosBar i.bosV{background:var(--verde)}
+.bosBar i.bosA{background:var(--alerta)}
+.bosBar i.bosR{background:var(--vermelho2)}
+.bosBarP{grid-area:p;text-align:right}
+.bosBarV{grid-area:v;font-size:10px;color:var(--txt-apoio)}
+/* mapa de calor */
+.bosMapa{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.bosMB{border:1px solid var(--linha);border-radius:10px;padding:8px;min-width:0}
+.bosMB.bosNeu{background:#fafafa}
+.bosMBCab{display:flex;align-items:center;gap:8px;margin-bottom:4px;font-size:12px;min-width:0;overflow-wrap:anywhere}
+.bosCod{font-weight:800}
+.bosEtqNeu{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;background:var(--linha);
+  color:var(--txt-apoio);border-radius:5px;padding:2px 6px}
+.bosCel{display:inline-block;min-width:34px;text-align:center;border-radius:5px;padding:1px 5px;font-weight:700}
+/* clientes */
+.bosSeg{display:inline-flex;flex-wrap:wrap;gap:6px}
+.bosSegB{font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;border-radius:999px;padding:5px 12px;
+  border:1px solid var(--linha-forte);background:var(--branco);color:var(--txt)}
+.bosSegB[aria-pressed="true"]{background:var(--preto);border-color:var(--preto);color:#fff}
+.bosSegB:disabled{cursor:not-allowed;opacity:.6}
+.bosFerr{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.bosChipCat{padding-left:11px}
+.bosDias{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;align-items:end}
+.bosDia{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px}
+.bosDiaB{display:flex;align-items:flex-end;width:100%;max-width:46px;height:64px;background:var(--papel);border-radius:6px;overflow:hidden}
+.bosDiaB i{display:block;width:100%;background:var(--txt-apoio)}
+.bosDia small{color:var(--txt-apoio)}
+.bosBusca{display:flex;flex-direction:column;gap:4px;margin-bottom:6px}
+.bosBRot{font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--txt-apoio)}
+.bosBusca input{font:inherit;font-size:16px;padding:7px 10px;border-radius:9px;border:1px solid var(--linha-forte);max-width:420px;
+  width:100%;box-sizing:border-box}
+/* evolução */
+.bosEvB{display:flex;flex-direction:column;gap:2px;width:120px}
+.bosEvB i,.bosLeg i{display:block;height:6px;border-radius:3px}
+.bosEvAtu{background:var(--ruim)}
+.bosEvAnt{background:#c9c9cf}
+.bosLeg{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center}
+.bosLeg span{display:inline-flex;align-items:center;gap:5px}
+.bosLeg i{width:18px}
+.bosDet summary{cursor:pointer;font-weight:700;font-size:13px}
+@media (min-width:700px){
+  .bosCGrps{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .bosCards4{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .bosDupla,.bosMapa{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (min-width:1000px){
+  .bosPag{padding-left:calc(var(--bos-menu) + 18px)}
+  .bosMenu{position:fixed;left:0;top:0;bottom:0;width:var(--bos-menu);overflow-y:auto;padding:14px 12px;z-index:40}
+  .bosPag.bosRecolhido .bosMCorpo{display:none}
+  .bosPag.bosRecolhido .bosMarca{display:none}
+}
+@media (max-width:999.98px){
+  .bosMenu{border-radius:12px;padding:10px 12px;min-width:0}
+  .bosRecolhe{display:none}
+  .bosMCorpo{display:flex;align-items:stretch;gap:6px;overflow-x:auto;padding-bottom:4px}
+  .bosMTit,.bosMSub{display:none}
+  .bosMRit{flex:none;margin:0;font-size:10px}
+  .bosMSec{flex:none;flex-direction:row;align-items:center;margin:0;gap:4px}
+  .bosMSecT{display:none}
+  .bosMIt{width:auto;white-space:nowrap;padding:6px 10px}
+  .bosMRod{flex:none;flex-direction:row;align-items:center;margin:0;padding:0 0 0 6px;border-top:0;border-left:1px solid var(--escuro-borda2)}
+  .bosMTudo{white-space:nowrap}
+  .bosMCred{display:none}
+  .bosCards{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .bosTit{font-size:20px}
+  .bosFAcoes{margin-left:0}
+}
+@media (max-width:420px){
+  .bosPrio{grid-template-columns:26px minmax(0,1fr)}
+  .bosPrio .bosIr{grid-column:2;justify-self:start}
+  .bosDias{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+/* filtro de Gerência no menu (vale para todas as páginas, 02/12/2026): os seletores de gerência da Tabela (#boGc) e do
+   Caderno (#cadGc) continuam no HTML, com os mesmos valores, mas não aparecem com o menu */
+.bosMFil{display:flex;flex-direction:column;gap:3px;margin:8px 0 2px;font-size:9.5px;font-weight:700;letter-spacing:.1em;
+  text-transform:uppercase;color:var(--topo-sub)}
+.bosMFil select{font:inherit;font-size:12px;font-weight:600;letter-spacing:0;text-transform:none;color:#fff;max-width:100%;
+  background:var(--escuro-2);border:1px solid var(--escuro-borda2);border-radius:8px;padding:6px 8px}
+.bosPag .boCampo:has(> #boGc),.bosPag .boCampo:has(> #cadGc){display:none}
+.bosFGc{font-size:11.5px;font-weight:700;color:var(--txt);white-space:nowrap}
+@media (max-width:999.98px){
+  .bosMFil{flex:none;flex-direction:row;align-items:center;gap:6px;margin:0}
+  .bosMFil select{max-width:210px}
+}
+/* fim do Back Office para staff */

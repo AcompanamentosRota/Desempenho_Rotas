@@ -1,0 +1,1057 @@
+/* =====================================================================
+   BACK OFFICE PARA STAFF (02/12/2026) — menu lateral, faixa de filtros, Resumo com prioridades e telas por item.
+
+   Só front. NENHUM NÚMERO NOVO: cada valor sai das funções do painel (app.js) e do payload — agrega (NUCLEO.agrega),
+   realOnline/onlineVol (dentro do pintaMedidores), ritmoGrupo, itensEm100, rotasInc, agendaDe, dimDados, evoDe,
+   NUCLEO.mesAnterior, noDia, doRoster, listaClientes, onlineIds, gruposRede, kaDoCliente. Aqui só se escolhe O QUE
+   mostrar (quais unidades, em que ordem, que cor) e se escreve o texto.
+
+   Como as funções do painel leem o filtro global `sel` (rotasAtuais, rotasVisiveis, rotasListas, dimDados), cada
+   desenho roda dentro de comSel(): o `sel` vira o escopo da faixa (gerência → supervisão → rota, as mesmas rotas que o
+   painel usaria naquele nível) e VOLTA ao que era no fim (try/finally). No Back Office o painel está escondido; nada do
+   painel é redesenhado aqui.
+
+   Os medidores do Resumo são os da Executiva: o pintaMedidores do app.js desenha no #exGauges (os nós de lá saem antes,
+   num fragmento, e voltam intactos, com os eventos), o HTML é copiado para cá e o #exGauges fica byte a byte como
+   estava. Nada do app.js mudou.
+
+   Gerência (pedido da Karen, 02/12/2026): a entrada do Back Office pede só a senha e a gerência é escolhida SÓ pelo
+   filtro "Gerência" do menu lateral (#bosGcMenu), que vale para todas as páginas. As opções são as do seletor de sempre
+   da Tabela: as 16 separadas e as visões agrupadas (MATRIZ e os pares), que só valem na Tabela (R-BO-03); nas outras
+   páginas, que são sempre de UMA gerência, um grupo vale como a 1ª gerência dele. O escopo mora no backoffice.js
+   (ST.escopo); aqui só se mostra e se pede a troca. A Tabela e o Caderno são as abas de sempre do backoffice.js e do
+   caderno.js: o menu só as abre.
+
+   Constantes (faixas do mapa de calor, os 10 p.p. do âmbar e o tamanho das listas das prioridades) no topo, aqui; não
+   no config.js.
+   ===================================================================== */
+const BOS = (()=>{
+  /* ---------- constantes ---------- */
+  // mapa de calor por rota: % comprou verde >= 90 · âmbar 80-89 · vermelho < 80; sem compra hoje âmbar 5-9 · vermelho
+  // >= 10; Venda Zero a reverter âmbar 10-19 · vermelho >= 20
+  const FAIXAS_MAPA = Object.freeze({
+    comprou: {verde: 90, ambar: 80},
+    semHoje: {ambar: 5, vermelho: 10},
+    vz: {ambar: 10, vermelho: 20},
+  });
+  // régua das coberturas pelo ritmo do dia: verde = no ritmo (onPace); âmbar = até 10 p.p. abaixo do ritmo esperado
+  // (% >= PACE_ONTEM_PCT - 10); vermelho = mais de 10 p.p. abaixo
+  const AMBAR_PP = 10;
+  // quantas rotas/itens cada prioridade cita
+  const TOP_PRIORIDADE = 3;
+  const TELA_INICIAL = 'resumo';
+
+  /* Telas do menu, na ordem do menu. `nativa` = uma aba de sempre do backoffice.js (a Tabela da R-BO-03 e o Caderno);
+     o id do botão delas continua boAba-<k> (o #cad aponta para ele no aria-labelledby). `arq` = o nome no arquivo. */
+  const TELAS = [
+    {k:'resumo', sec:'Visão geral', rot:'Resumo (ICS)', arq:'Resumo'},
+    {k:'base', sec:'Clientes', rot:'Base de clientes', arq:'Base'},
+    {k:'semcompra', sec:'Clientes', rot:'Análise sem compra', arq:'SemCompra'},
+    {k:'tendencia', sec:'Volume', rot:'Tendência por categoria', arq:'Tendencia'},
+    {k:'dim', sec:'Volume', rot:'Cliente · canal · marca · KA', arq:'ClienteCanalKA', obra:true},
+    {k:'evolucao', sec:'Volume', rot:'Evolução mês e ano', arq:'Evolucao', obra:true},
+    {k:'ics', sec:'Coberturas', rot:'ICS GC', arq:'ICSGC'},
+    {k:'nn', sec:'Coberturas', rot:'Novos Negócios', arq:'NovosNegocios'},
+    {k:'tab', sec:'Coberturas', rot:'Todos a Bordo 3.0', arq:'TodosABordo'},
+    {k:'vz', sec:'Outros', rot:'Venda Zero', arq:'VendaZero'},
+    {k:'estrutura', sec:'Outros', rot:'Estrutura comercial', arq:'Estrutura'},
+    {k:'tabela', sec:'Já existentes', rot:'Tabela por categoria', nativa:true},
+    {k:'caderno', sec:'Já existentes', rot:'Caderno de Vendas', nativa:true},
+  ];
+  const OBRA = 'em construção';
+  // filtros que valem em cada tela (os outros ficam desabilitados com o title)
+  const COM_DIA = new Set(['base', 'semcompra']);
+  const COM_CANAL = new Set(['base', 'semcompra', 'dim']);
+  const DIAS_FILTRO = [['Todos', 'Todos'], ['Hoje', 'Hoje'], ['Seg', 'Seg'], ['Ter', 'Ter'], ['Qua', 'Qua'], ['Qui', 'Qui'],
+    ['Sex', 'Sex'], ['Sab', 'Sáb']];
+  const DIM_MODOS = [['canal', 'Canal'], ['cli', 'Clientes'], ['ka', 'Key Account'], ['marca', 'Marca']];
+  const TXT = {xlsx:'Exportar Excel', tudo:'Exportar tudo (Excel)', exportando:'Exportando…',
+    semConexao:'Sem conexão para gerar o Excel', erro:'Não foi possível gerar o Excel', ritmo:'Painel de ritmo',
+    fechamento:'Indisponível durante o fechamento', soClientes:'Vale só para as telas de clientes',
+    soCanal:'Vale só para as telas de clientes e de cliente · canal · marca · KA'};
+
+  let S = null;        // estado: {gc, sv, rota, dia, canal, ka, sc ('Todos'|'Hoje'), q, dim, cat, recolhido}
+  let ABA = TELA_INICIAL;
+  let TROCA = null;    // a troca de tela do backoffice.js (trocaAba)
+  let CTX = null;      // o escopo do backoffice.js: {escopo ('gc:G2' | 'grp:MATRIZ'...), opcoes (HTML), gc (a 1ª do grupo), muda}
+  let ocupado = false;
+  let _ag = null;      // cache de agrega() dentro de um desenho (o payload não muda no meio)
+
+  const $$ = id => document.getElementById(id);
+  const ativo = () => !!S && !!ACESSO && ACESSO.perfil==='bo';
+  const tela = k => TELAS.find(t => t.k===k);
+  const ehTela = k => !!tela(k) && !tela(k).nativa;
+  const telasDoMenu = () => TELAS.filter(t => (t.k!=='tab' || incentivoAtivo()) && (t.k!=='caderno' || typeof CAD!=='undefined'));
+
+  /* ---------- escopo da faixa (gerência -> supervisão -> rota) ---------- */
+  // o sel do painel com o escopo da faixa, só durante fn(); volta sempre ao que era
+  function comSel(fn){
+    const antes = sel;
+    sel = {...sel, modo:'gc', dgc:'', gc:S.gc, sv:S.sv, rota:S.rota};
+    _ag = new Map();
+    try{ return fn(); }
+    finally{ sel = antes; _ag = null; }
+  }
+  const A = rotas => {
+    const ch = rotas.join('|');
+    if(_ag && _ag.has(ch)) return _ag.get(ch);
+    const a = agrega(rotas);
+    if(_ag) _ag.set(ch, a);
+    return a;
+  };
+  const primeiro = s => { const n = String(s || '').trim();
+    return !n || /SEM VENDEDOR/i.test(n) ? 'Sem vendedor' : titulo(n.split(/\s+/)[0]); };
+  const semNome = s => !String(s || '').trim() || /SEM VENDEDOR/i.test(String(s));
+  const consultor = r => (nodo(S.gc, r) || {}).consultor;
+  const nomeSup = sv => ((P.NOME_SUPERVISOR || {})[sv]);
+  // escopo: {nivel: 'gc'|'sv'|'rota', rotas (as de rotasAtuais), cod, rot (para os textos), neutra}
+  function escopo(){
+    const gc = S.gc;
+    if(S.rota) return {nivel:'rota', rotas:[S.rota], cod:'Rota ' + S.rota, rot:'na rota', neutra:ehNeutraliza(S.rota)};
+    if(S.sv===SV_NEUTRA) return {nivel:'sv', rotas:rotasNeutraliza(gc), cod:SV_NEUTRA, rot:'na Neutraliza', neutra:true};
+    if(S.sv) return {nivel:'sv', rotas:rotasNormais(gc, S.sv), cod:S.sv, rot:'na supervisão'};
+    return {nivel:'gc', rotas:rotasDe(gc, ''), cod:'GC.' + gc, rot:'na GC'};
+  }
+  /* unidades do nível de baixo: na gerência, as supervisões visíveis (svsVisiveis, em ordem natural; com a SV.G3.3, que o
+     painel mostra na cascata) e a linha "Neutraliza" por último; na supervisão, as rotas (sem as virtuais); na rota,
+     nenhuma. `fora` = fora dos rankings (Neutraliza e as ocultas, como o "puxa a média"). */
+  function unidades(e){
+    if(e.nivel==='gc'){
+      const us = svsVisiveis(S.gc).slice().sort(ordemNatural).map(sv => ({cod:sv, rot:sv, nome:primeiro(nomeSup(sv)),
+        semNome:semNome(nomeSup(sv)), rotas:rotasNormais(S.gc, sv), fora:ehOculta(sv)}));
+      const n = rotasNeutraliza(S.gc);
+      if(n.length) us.push({cod:SV_NEUTRA, rot:SV_NEUTRA, nome:n.slice().sort(ordemNatural).join(', '), rotas:n,
+        neutra:true, fora:true});
+      return us;
+    }
+    if(e.nivel==='sv') return e.rotas.filter(r => !ehVirtual(r)).sort(ordemNatural).map(r => ({cod:r, rot:'Rota ' + r,
+      nome:primeiro(consultor(r)), semNome:semNome(consultor(r)), rotas:[r], neutra:ehNeutraliza(r), fora:ehNeutraliza(r)}));
+    return [];
+  }
+  const nomeNivel = e => e.nivel==='gc' ? 'supervisão' : 'rota';
+
+  /* ---------- formatos ---------- */
+  const n0 = v => (v || 0).toLocaleString('pt-BR');
+  const pct1 = v => pctBR(v, 1) + '%';
+  const r1 = v => Math.round(v * 10) / 10;
+  const dataCurtaIso = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? `${m[3]}/${m[2]}` : ''; };
+  const mesCurto = () => { const m = /^(\S+?)\/(\d+)$/.exec(String(P.MES_LABEL || ''));
+    return m ? `${m[1].slice(0, 3)}/${m[2]}` : String(P.MES_LABEL || ''); };
+  const horaOnline = () => ONLINE && ONLINE.updatedAt ? String(ONLINE.updatedAt).slice(11, 16) : '';
+  const lista = (xs, fmt = x => x) => xs.length <= 1 ? xs.map(fmt).join('')
+    : xs.slice(0, -1).map(fmt).join(', ') + ' e ' + fmt(xs[xs.length - 1]);
+  const ICS_ITENS = () => (GROUPS.ICS_GC || []).filter(k => k!=='VENDAZERO' && k!=='IMPERDOAVEIS');
+  // cor da cobertura pelo ritmo do dia (3.4): 'ok' | 'amb' | 'no' | null (sem meta)
+  function corRitmo(b){
+    if(!b || b.unavailable || !(b.meta > 0) || b.pct==null) return null;
+    if(b.onPace) return 'ok';
+    return b.pct >= P.PACE_ONTEM_PCT - AMBAR_PP ? 'amb' : 'no';
+  }
+  const CLS_COR = {ok:'bosV', amb:'bosA', no:'bosR'};
+  const celPct = b => { const c = corRitmo(b);
+    return c ? `<span class="bosPill ${CLS_COR[c]}">${c==='no' ? '▼ ' : ''}${b.pct}%</span>` : '<span class="bosNd">—</span>'; };
+  // volume: no ritmo = tendência >= 100 (no fechamento, realizado >= 100): b.onPace do agrega
+  const pctVol = b => P.FECHAMENTO ? b.pctReal : b.pctTendencia;
+  const vzDe = rotas => { const b = A(rotas).ind.VENDAZERO; return P.FECHAMENTO || !b || b.unavailable ? null : b; };
+
+  /* ---------- etiqueta do dia ---------- */
+  function etiqueta(){
+    const ate = dataCurtaIso(P.DATA_ONTEM);
+    if(P.FECHAMENTO) return `Fechamento ${P.MES_LABEL}${ate ? ` · dados até ${ate}` : ''}`;
+    return `${mesCurto()} · dia útil ${P.DIA_HOJE} de ${P.TOTAL_DIAS_UTEIS}${ate ? ` · dados até ${ate}` : ''}` +
+      ` · ritmo esperado ${P.PACE_ONTEM_PCT}%`;
+  }
+
+  /* ---------- números do menu (os mesmos dos cartões do Resumo) ---------- */
+  function numerosMenu(){
+    const e = escopo(), a = A(e.rotas), ind = a.ind;
+    const v = ritmoGrupo(ind, 'VOLUME'), ics = ritmoGrupo(ind, 'ICS_GC'), nn = ritmoGrupo(ind, 'NOVOS_NEG');
+    const inc = incentivoAtivo() ? itensEm100(itensInc().map(k => [k, rotasInc(k, e.rotas)])) : null;
+    const vz = vzDe(e.rotas);
+    return {base:n0(a.tot.baseTotal), semcompra:a.tot.semCompra==null ? '' : n0(a.tot.semCompra),
+      tendencia:v.n ? `${v.x}/${v.n}` : '', ics:ics.n ? `${ics.x}/${ics.n}` : '', nn:nn.n ? `${nn.x}/${nn.n}` : '',
+      tab:inc && inc.n ? `${inc.nOk}/${inc.n}` : '', vz:vz ? n0(vz.gap) : '',
+      estrutura:`${e.rotas.filter(r => !ehVirtual(r)).length} rotas`};
+  }
+
+  /* ---------- 3.1 Prioridades de hoje ---------- */
+  // cada prioridade: {id, tit, sub, tela, botao}; a que não tem nada a mostrar não entra (a numeração segue)
+  function prioridades(){
+    const e = escopo(), us = unidades(e), out = [];
+    const rotasRank = e.rotas.filter(r => !ehVirtual(r) && !ehNeutraliza(r) && !ehOculta(rotaSv(S.gc, r)));
+    const ordem = (p, q) => q.n - p.n || ordemNatural(p.r, q.r);
+    // 1. Venda Zero: o gap do escopo (o "reverter N" do Painel de Ritmo), em equipamentos; as 3 rotas de maior gap
+    const vz = vzDe(e.rotas);
+    if(vz && vz.gap > 0){
+      const rs = rotasRank.map(r => ({r, b:A([r]).ind.VENDAZERO})).filter(x => x.b && !x.b.unavailable && x.b.gap > 0)
+        .map(x => ({r:x.r, n:x.b.gap})).sort(ordem).slice(0, TOP_PRIORIDADE);
+      const quem = e.nivel==='rota' || !rs.length ? `Venda Zero: ${n0(vz.gap)} equipamentos a reverter`
+        : `Venda Zero: ${rs.length===1 ? 'rota' : 'rotas'} ${lista(rs, x => `${x.r} (${n0(x.n)})`)} ${rs.length===1 ? 'lidera' : 'lideram'}`;
+      out.push({id:'vz', tit:quem, sub:`${n0(vz.gap)} equipamentos a reverter ${e.rot} · meta ${n0(vz.meta)}`,
+        tela:'vz', botao:'Abrir Venda Zero'});
+    }
+    // 2. Clientes sem compra: os da agenda de hoje (SEM_COMPRA_HOJE); em dia não útil, os sem compra no mês
+    const sdu = semDiaUtil();
+    const porRota = r => sdu ? ((nodo(S.gc, r) || {}).semCompra || 0) : ((SEM_COMPRA_HOJE[r] || []).length);
+    const N = sdu ? (A(e.rotas).tot.semCompra || 0) : agendaDe(e.rotas).sem;
+    if(N > 0){
+      const rs = rotasRank.map(r => ({r, n:porRota(r)})).filter(x => x.n > 0).sort(ordem).slice(0, TOP_PRIORIDADE);
+      const neu = e.rotas.filter(ehNeutraliza).reduce((s, r) => s + porRota(r), 0);
+      const sub = [rs.length && e.nivel!=='rota' ? `Mais na ${lista(rs, x => `${x.r} (${n0(x.n)})`)}` : '',
+        neu > 0 && !e.neutra ? `a Neutraliza tem ${n0(neu)}, sem vendedor` : ''].filter(Boolean).join(' · ');
+      out.push({id:'semcompra', tit:sdu ? `${n0(N)} clientes sem compra no mês`
+        : `Visitar os ${n0(N)} clientes sem compra da agenda de hoje`, sub, tela:'semcompra', botao:'Abrir lista',
+        sc:sdu ? 'Todos' : 'Hoje'});
+    }
+    // 3. Maiores oportunidades do ICS GC: itens fora do ritmo, pelos clientes que faltam (Meta - Real)
+    const ind = A(e.rotas).ind;
+    const fora = ICS_ITENS().map((k, i) => ({k, i, b:ind[k]})).filter(x => comMeta(x.b) && !x.b.onPace)
+      .map(x => ({...x, f:x.b.meta - x.b.real})).sort((p, q) => q.f - p.f || p.i - q.i).slice(0, TOP_PRIORIDADE);
+    if(fora.length){
+      const [p1, ...resto] = fora;
+      const rk = us.filter(u => !u.fora);
+      const longe = fora.map(x => {
+        const c = rk.map(u => ({u, b:A(u.rotas).ind[x.k]})).filter(y => comMeta(y.b))
+          .map(y => ({u:y.u, p:y.b.real / y.b.meta})).sort((p, q) => p.p - q.p || ordemNatural(p.u.cod, q.u.cod));
+        return c.length ? c[0].u.rot : null;
+      }).filter(Boolean);
+      const unic = [...new Set(longe)];
+      const nos = fora.length===1 ? '' : fora.length===2 ? ' nos dois' : ' nos três';
+      const dist = !unic.length ? '' : unic.length===1 && longe.length===fora.length
+        ? `${unic[0]} é a mais distante${nos}` : `${lista(unic)} são as mais distantes`;
+      const faltam = resto.length ? resto.map((x, j) => `${rotuloInd(x.k)}${j===0 ? ' faltam' : ''} ${fmtN(r1(x.f))}`)
+        .join(resto.length===2 ? ' e ' : '') : '';
+      out.push({id:'ics', tit:`${rotuloInd(p1.k)}: faltam ${fmtN(r1(p1.f))} clientes para a meta`,
+        sub:[faltam, dist].filter(Boolean).join(' · '), tela:'ics', botao:'Abrir ICS GC', itens:fora.map(x => x.k)});
+    }
+    // 4. Atenção: a unidade com MAIS indicadores abaixo (volume fora da tendência + coberturas fora do ritmo)
+    if(e.nivel!=='rota'){
+      const covs = [...new Set([...(P.COV_GRUPO.ICS_GC || []), ...(P.COV_GRUPO.NOVOS_NEG || [])])];
+      const cand = us.filter(u => !u.fora).map(u => {
+        const ui = A(u.rotas).ind;
+        const vol = GROUPS.VOLUME.filter(k => comMeta(ui[k])), cob = covs.filter(k => comMeta(ui[k]));
+        const vAbx = vol.filter(k => !ui[k].onPace), cAbx = cob.filter(k => !ui[k].onPace);
+        const refri = ui['VOL REFRIGERANTES'];
+        const tr = comMeta(refri) ? (P.FECHAMENTO ? refri.real : refri.tendencia) / refri.meta : null;
+        return {u, x:vAbx.length + cAbx.length, n:vol.length + cob.length, vAbx, cAbx, tr};
+      }).filter(c => c.x > 0);
+      cand.sort((p, q) => q.x - p.x || (p.tr==null) - (q.tr==null) || (p.tr==null ? 0 : p.tr - q.tr)
+        || ordemNatural(p.u.cod, q.u.cod));
+      const c = cand[0];
+      if(c){
+        const det = [c.vAbx.length ? `Volume: ${c.vAbx.map(rotuloInd).join(', ')}` : '',
+          c.cAbx.length ? `Coberturas: ${c.cAbx.map(rotuloInd).join(', ')}` : ''].filter(Boolean).join(' · ');
+        out.push({id:'atencao', tit:`Atenção: ${c.u.rot} · ${c.u.nome} com ${c.x} de ${c.n} indicadores abaixo do ritmo`,
+          sub:det, tela:'tendencia', botao:'Abrir Tendência', unidade:c.u.cod});
+      }
+    }
+    // 5. Estrutura: rota sem vendedor, supervisão sem supervisor, gerência sem gerente
+    const est = faltasEstrutura(e);
+    if(est.rotas.length || est.svs.length || est.gerente){
+      const partes = [];
+      if(est.rotas.length) partes.push(`${est.rotas.length===1 ? 'Rota' : 'Rotas'} ${lista(est.rotas)} sem vendedor`);
+      if(est.svs.length) partes.push(`${lista(est.svs)} sem supervisor`);
+      if(est.gerente) partes.push(`GC.${S.gc} sem gerente`);
+      const base = est.rotas.reduce((s, r) => s + ((nodo(S.gc, r) || {}).baseTotal || 0), 0);
+      const sem = est.rotas.reduce((s, r) => s + ((nodo(S.gc, r) || {}).semCompra || 0), 0);
+      out.push({id:'estrutura', tit:partes.join(' · '),
+        sub:est.rotas.length ? `${n0(base)} clientes na base · ${n0(sem)} sem compra no mês` : '',
+        tela:'estrutura', botao:'Abrir Estrutura', rotas:est.rotas});
+    }
+    return out.map((p, i) => ({...p, n:i + 1}));
+  }
+  // rotas sem vendedor (fora Neutraliza, virtuais e EV*), supervisões visíveis sem supervisor (fora as ocultas) e a
+  // gerência sem GERENTE_NOMES (só quando o payload traz a chave)
+  function faltasEstrutura(e){
+    const rotas = e.rotas.filter(r => !ehVirtual(r) && !ehNeutraliza(r) && semNome(consultor(r))).sort(ordemNatural);
+    const svs = e.nivel==='rota' ? [] : (e.nivel==='gc' ? svsVisiveis(S.gc) : (S.sv && S.sv!==SV_NEUTRA ? [S.sv] : []))
+      .filter(sv => !ehOculta(sv) && semNome(nomeSup(sv))).sort(ordemNatural);
+    const gerente = e.nivel==='gc' && !!P.GERENTE_NOMES && !String(P.GERENTE_NOMES[S.gc] || '').trim();
+    return {rotas, svs, gerente};
+  }
+
+  /* ---------- peças de desenho ---------- */
+  const bloco = (tit, sub, corpo, extra = '') =>
+    `<section class="bosBloco"${extra}><div class="bosBCab"><div><h3 class="bosBTit">${esc(tit)}</h3>` +
+    (sub ? `<p class="bosBSub">${esc(sub)}</p>` : '') + `</div></div>${corpo}</section>`;
+  const botao = (tela, rot, extra = '') => `<button type="button" class="bosIr" data-ir="${esc(tela)}"${extra}>${esc(rot)} →</button>`;
+  // tabela simples a partir do modelo {cab:[...], num:[índices numéricos], linhas:[{cls, cel:[html]}]}
+  const tabelaHtml = (cab, linhas, num = new Set(), cls = '') => `<div class="bosRola"><table class="bosTab ${cls}">` +
+    `<thead><tr>${cab.map((t, i) => `<th scope="col"${num.has(i) ? ' class="bosNum"' : ''}>${esc(t)}</th>`).join('')}</tr></thead>` +
+    `<tbody>${linhas.map(l => `<tr${l.cls ? ` class="${l.cls}"` : ''}${l.attr || ''}>` +
+      l.cel.map((c, i) => `<td${num.has(i) ? ' class="bosNum"' : ''}>${c}</td>`).join('') + '</tr>').join('')}</tbody></table></div>`;
+  // aba do Excel: {nome, cab, linhas (valores: número, texto ou null), regras: [[coluna, regra]]}
+  const aba = (nome, cab, linhas, regras = []) => ({nome, cab, linhas, regras});
+  const vOuNull = v => v==null || (typeof v==='number' && !isFinite(v)) ? null : v;
+
+  /* ---------- cabeçalho de cada tela ---------- */
+  function cabTela(tit){
+    return `<header class="bosCab"><h2 class="bosTit" id="bosTit">${esc(tit)}</h2>` +
+      `<span class="bosEtq" id="bosEtq">${esc(etiqueta())}</span></header>`;
+  }
+  const tituloNivel = (base, e) => `${base} ${e.nivel==='gc' ? 'da gerência' : e.nivel==='sv'
+    ? (e.neutra ? 'da Neutraliza' : 'da supervisão') : 'da rota'}`;
+  const rodXls = abas => `<p class="bosRodXls">Excel desta tela: ${abas.map(a => `<b>${esc(a.nome)}</b>`).join(' · ')} · <b>Metadados</b></p>`;
+
+  /* ================= RESUMO ================= */
+  function telaResumo(){
+    const e = escopo(), a = A(e.rotas), ind = a.ind, us = unidades(e), fech = !!P.FECHAMENTO, abas = [];
+    let html = cabTela(tituloNivel('Resumo', e));
+    // 3.1 prioridades + barra da agenda
+    const ps = prioridades(), ag = agendaDe(e.rotas);
+    const agenda = ag.ag > 0 ? `<div class="bosAgenda" data-ag="${ag.ag}" data-ja="${ag.ja}" data-sem="${ag.sem}">` +
+      `<div class="bosAgBar" aria-hidden="true"><i class="bosAgJa" style="width:${(ag.ja / ag.ag * 100).toFixed(2)}%"></i>` +
+      `<i class="bosAgSem" style="width:${(ag.sem / ag.ag * 100).toFixed(2)}%"></i></div>` +
+      `<div class="bosAgLeg"><span><b class="bosOkT">${n0(ag.ja)}</b> já compraram no mês</span>` +
+      `<span><b class="bosNoT">${n0(ag.sem)}</b> sem compra no mês · visitar hoje</span></div></div>` : '';
+    const prios = ps.length ? `<ol class="bosPrios">${ps.map(p => `<li class="bosPrio" data-prio="${p.id}" data-n="${p.n}">` +
+      `<span class="bosPrioN" aria-hidden="true">${p.n}</span><div class="bosPrioTx"><b>${esc(p.tit)}</b>` +
+      (p.sub ? `<small>${esc(p.sub)}</small>` : '') + `</div>${botao(p.tela, p.botao, p.sc ? ` data-sc="${p.sc}"` : '')}</li>`).join('')}</ol>`
+      : '<p class="bosVazio">Nada a priorizar neste escopo.</p>';
+    html += bloco('Prioridades de hoje', `${P.DIA_SEMANA || ''}${ag.ag ? ` · ${n0(ag.ag)} clientes na agenda` : ''}`,
+      agenda + prios, ' id="bosPrioridades"');
+    abas.push(aba('Prioridades', ['Nº', 'Prioridade', 'Detalhe', 'Tela'], ps.map(p => [p.n, p.tit, p.sub || null,
+      tela(p.tela).rot]), [['Nº', 'ordem fixa: Venda Zero, sem compra, ICS GC, atenção, estrutura; a que não tem nada some']]));
+    // 3.2 cartões
+    const t = a.tot, sch = ag.sem;
+    const v = ritmoGrupo(ind, 'VOLUME'), ics = ritmoGrupo(ind, 'ICS_GC'), nn = ritmoGrupo(ind, 'NOVOS_NEG');
+    const abaixo = GROUPS.VOLUME.filter(k => comMeta(ind[k]) && !ind[k].onPace).map(rotuloInd);
+    const vz = vzDe(e.rotas);
+    const pctBase = x => t.baseTotal && x!=null ? Math.round(x / t.baseTotal * 100) : null;
+    const nSv = e.nivel==='gc' ? svsVisiveis(S.gc).length : 0, nRot = e.rotas.filter(r => !ehVirtual(r)).length;
+    const cards = [
+      {g:'Clientes', id:'base', tela:'base', l:'Base de clientes', n:n0(t.baseTotal), v:t.baseTotal,
+        x:`${nRot} ${nRot===1 ? 'rota' : 'rotas'}${nSv ? ` · ${nSv} ${nSv===1 ? 'supervisão' : 'supervisões'}` : ''}`},
+      {g:'Clientes', id:'compraram', tela:'base', l:'Compraram no mês', n:t.compraram==null ? '—' : n0(t.compraram),
+        v:t.compraram, x:pctBase(t.compraram)==null ? 'sem dado de compra' : `${pctBase(t.compraram)}% da base`, cor:'bosOkT'},
+      {g:'Clientes', id:'semcompra', tela:'semcompra', l:'Sem compra no mês', n:t.semCompra==null ? '—' : n0(t.semCompra),
+        v:t.semCompra, x:t.semCompra==null ? 'sem dado de compra' : `${pctBase(t.semCompra)}% · ${n0(sch)} hoje`, cor:'bosNoT'},
+      {g:'Resultado', id:'volume', tela:'tendencia', l:fech ? 'Volume na meta' : 'Volume na tendência', n:`${v.x} / ${v.n}`,
+        v:v.x, x:abaixo.length ? `${lista(abaixo)} abaixo` : (v.n ? 'todas no ritmo' : 'sem meta'), cor:v.ok ? 'bosOkT' : 'bosNoT'},
+      {g:'Resultado', id:'coberturas', tela:'ics', l:'Coberturas no ritmo', n:`${ics.x + nn.x} / ${ics.n + nn.n}`,
+        v:ics.x + nn.x, x:`${(ics.n + nn.n) - (ics.x + nn.x)} fora do ritmo`, cor:(ics.x + nn.x) * 2 >= (ics.n + nn.n) ? 'bosOkT' : 'bosNoT'},
+      {g:'Resultado', id:'vz', tela:'vz', l:'Venda Zero a reverter', n:vz ? n0(vz.gap) : '—', v:vz ? vz.gap : null,
+        x:vz ? `meta ${n0(vz.meta)}` : (fech ? 'indisponível no fechamento' : 'sem Venda Zero'), cor:vz && vz.gap > 0 ? 'bosNoT' : 'bosOkT'},
+    ];
+    const grupoCards = g => `<div class="bosCGrp"><div class="bosCGrpT">${g}</div><div class="bosCards">` +
+      cards.filter(c => c.g===g).map(c => `<button type="button" class="bosCard" data-ir="${c.tela}" data-card="${c.id}">` +
+        `<span class="bosCardL">${esc(c.l)}<i aria-hidden="true">›</i></span><b class="bosCardN ${c.cor || ''}">${esc(c.n)}</b>` +
+        `<small class="bosCardX">${esc(c.x)}</small></button>`).join('') + '</div></div>';
+    html += `<div class="bosCGrps" id="bosCartoes">${grupoCards('Clientes')}${grupoCards('Resultado')}</div>`;
+    abas.push(aba('Resumo', ['Bloco', 'Cartão', 'Valor', 'Complemento'], cards.map(c => [c.g, c.l,
+      typeof c.v==='number' ? c.v : null, c.x]), [['Valor', 'o mesmo número dos cards e KPIs do painel no mesmo escopo']]));
+    // 3.3 medidores (os da Executiva)
+    html += bloco('Volume por categoria', fech ? 'Real do mês fechado contra a meta do mês'
+      : 'Medidor: (Real + Online) ÷ Meta · tendência e desvio pelo critério do SAC',
+      `<div class="gauges bosGauges" id="bosGauges">${medidoresHtml(e.rotas, ind)}</div>`);
+    abas.push(abaVolume(e, ind));
+    // 3.4 ICS GC · quantos clientes faltam
+    const r34 = icsFaltam(e, us, ind);
+    html += r34.html; abas.push(r34.aba);
+    // 3.5 Novos Negócios e Todos a Bordo
+    const nnB = barrasCob('Novos Negócios', `Cobertura no mês · ${e.cod}`, (GROUPS.NOVOS_NEG || []).map(k => ({k, b:ind[k]})),
+      'bosNN');
+    let dupla = nnB.html;
+    abas.push(nnB.aba);
+    if(incentivoAtivo()){
+      const tb = barrasCob('Todos a Bordo 3.0', 'Cobertura de cervejas · só nas rotas com o item',
+        itensInc().map(k => { const rs = rotasInc(k, e.rotas);
+          return {k, b:rs.length ? A(rs).ind[k] : null, msg:rs.length ? '' : msgSemMetaInc(k)}; }), 'bosTaB');
+      dupla += tb.html; abas.push(tb.aba);
+    }
+    html += `<div class="bosDupla">${dupla}</div>`;
+    // 3.6 mapa de calor
+    const mp = mapa(e, us);
+    html += mp.html; abas.push(mp.aba);
+    // 3.7 por supervisão
+    const ps7 = porUnidade(e, us);
+    html += ps7.html; abas.push(ps7.aba);
+    return {html: html + rodXls(abas), abas};
+  }
+
+  /* medidores: o pintaMedidores da Executiva desenha no #exGauges; os nós de lá saem antes (num fragmento) e voltam
+     intactos, com os eventos. Categoria em análise nenhuma (k = null): nenhum medidor com a borda de selecionado. */
+  function medidoresHtml(rotas, ind){
+    const g = $$('exGauges'), s = $$('exSCat');
+    if(!g || !s) return '';
+    const frag = document.createDocumentFragment(), sub = s.textContent;
+    while(g.firstChild) frag.appendChild(g.firstChild);
+    try{ pintaMedidores(rotas, ind, null); return g.innerHTML; }
+    finally{ g.innerHTML = ''; g.appendChild(frag); s.textContent = sub; }
+  }
+  function abaVolume(e, ind){
+    const fech = !!P.FECHAMENTO;
+    const ls = GROUPS.VOLUME.map(k => {
+      const b = ind[k];
+      if(!comMeta(b)) return [rotuloInd(k), null, null, null, null, null, null];
+      const onl = fech || !ONLINE ? null : onlineVol(e.rotas, k), base = b.real + (onl || 0);
+      return [rotuloInd(k), Math.round(b.meta), Math.round(b.real), onl==null ? null : Math.round(onl),
+        r1(base / b.meta * 100), Math.round(base - b.meta), fech ? null : Math.round(b.tendencia),
+        fech ? r1((b.real / b.meta - 1) * 100) : r1(desvioVol(b) * 100)].slice(0, 8);
+    });
+    return aba('Volume', ['Categoria', 'Meta', 'Real', 'Online', '% (Real + Online) ÷ Meta', 'Real + Online − Meta',
+      fech ? 'Tendência (fechamento: —)' : 'Tendência', 'Desvio %'], ls,
+      [['% (Real + Online) ÷ Meta', 'o % do medidor da Executiva, 1 casa'], ['Tendência', 'critério do SAC (Real + Neg Restante)'],
+       ['Desvio %', 'Tendência ÷ Meta − 1 (fechamento: Real ÷ Meta − 1)']]);
+  }
+  // 3.4: item x (GC + unidades), pelo FALTAM; "meta ok" no fim
+  function icsFaltam(e, us, ind){
+    const cols = us.filter(u => !u.neutra);
+    const itens = ICS_ITENS().map((k, i) => ({k, i, b:ind[k]})).filter(x => x.b && !x.b.unavailable);
+    const falta = x => comMeta(x.b) && x.b.real < x.b.meta ? x.b.meta - x.b.real : null;
+    itens.sort((p, q) => (falta(q) ?? -1) - (falta(p) ?? -1) || (comMeta(q.b) - comMeta(p.b)) || p.i - q.i);
+    const ics = ritmoGrupo(ind, 'ICS_GC'), nn = ritmoGrupo(ind, 'NOVOS_NEG');
+    const cab = ['Item', 'Faltam', 'Real / Meta', e.cod, ...cols.map(u => u.rot)];
+    const linhas = itens.map(x => {
+      const f = falta(x);
+      return {attr:` data-k="${esc(x.k)}"`, cel:[esc(rotuloInd(x.k)),
+        f!=null ? `<b class="bosNoT">${fmtN(r1(f))}</b>` : comMeta(x.b) ? '<span class="bosOkT">meta ok</span>' : '—',
+        `${fmtN(x.b.real)} / ${fmtN(x.b.meta)}`, celPct(x.b),
+        ...cols.map(u => celPct(A(u.rotas).ind[x.k]))]};
+    });
+    const num = new Set(cab.map((_, i) => i).filter(i => i > 0));
+    const html = bloco('ICS GC · quantos clientes faltam',
+      `Ordenado pelos clientes que faltam para a meta · cor pelo ritmo do dia (${P.PACE_ONTEM_PCT}%): verde no ritmo · ` +
+      `âmbar até ${AMBAR_PP} p.p. abaixo · vermelho mais de ${AMBAR_PP} p.p. abaixo · "—" sem meta`,
+      `<p class="bosSelo">${ics.x + nn.x} de ${ics.n + nn.n} no ritmo (ICS GC + Novos Neg.)</p>` +
+      tabelaHtml(cab, linhas, num, 'bosTabIcs'), ' id="bosIcs"');
+    const pctN = b => corRitmo(b) ? b.pct : null;
+    return {html, aba:aba('ICS GC faltam', ['Item', 'Faltam', 'Real', 'Meta', ...cab.slice(3).map(c => `% ${c}`)],
+      itens.map(x => [rotuloInd(x.k), falta(x)==null ? null : r1(falta(x)), vOuNull(x.b.real), vOuNull(x.b.meta), pctN(x.b),
+        ...cols.map(u => pctN(A(u.rotas).ind[x.k]))]),
+      [['Faltam', 'Meta − Real (clientes); vazio = meta ok ou sem meta'],
+       ['%', `Real ÷ Meta; cor pelo ritmo do dia: no ritmo / até ${AMBAR_PP} p.p. abaixo / mais de ${AMBAR_PP} p.p. abaixo`]])};
+  }
+  // 3.5: uma linha por item com a barra, o % (régua do ritmo) e REAL / META
+  function barrasCob(tit, sub, itens, id){
+    const linhas = itens.map(({k, b, msg}) => {
+      const ok = comMeta(b), larg = ok ? Math.max(0, Math.min(100, b.real / b.meta * 100)).toFixed(2) : 0, c = corRitmo(b);
+      return `<div class="bosBarL" data-k="${esc(k)}"><span class="bosBarN">${esc(rotuloInd(k))}</span>` +
+        `<span class="bosBar" aria-hidden="true"><i class="${c ? CLS_COR[c] : ''}" style="width:${larg}%"></i></span>` +
+        `<span class="bosBarP">${ok ? celPct(b) : `<span class="bosNd">${esc(msg || '—')}</span>`}</span>` +
+        `<span class="bosBarV">${b && !b.unavailable ? `${fmtN(b.real)} / ${fmtN(b.meta)}` : ''}</span></div>`;
+    }).join('');
+    return {html:bloco(tit, sub, `<div class="bosBarras">${linhas}</div>`, ` id="${id}"`),
+      aba:aba(tit.replace(' 3.0', ''), ['Item', 'Real', 'Meta', '%'], itens.map(({k, b, msg}) => [rotuloInd(k),
+        b && !b.unavailable ? vOuNull(b.real) : (msg || null), b && !b.unavailable ? vOuNull(b.meta) : null,
+        comMeta(b) ? b.pct : null]), [['%', 'Real ÷ Meta, como o card da aba']])};
+  }
+  // 3.6 mapa de calor por rota
+  function corFaixa(v, f, alto){      // alto = valor alto é ruim (sem compra hoje, VZ)
+    if(v==null) return '';
+    if(alto) return v >= f.vermelho ? 'bosR' : v >= f.ambar ? 'bosA' : 'bosV';
+    return v >= f.verde ? 'bosV' : v >= f.ambar ? 'bosA' : 'bosR';
+  }
+  function linhaMapa(r){
+    const d = nodo(S.gc, r) || {}, comp = d.compraram!=null && d.baseTotal ? Math.round(d.compraram / d.baseTotal * 100) : null;
+    const sch = SEM_COMPRA_HOJE[r] == null ? null : SEM_COMPRA_HOJE[r].length;
+    const vzb = ehNeutraliza(r) ? null : vzDe([r]);
+    return {r, nome:primeiro(d.consultor), semV:semNome(d.consultor), comp, sch, vz:vzb ? vzb.gap : null};
+  }
+  function mapa(e, us){
+    const blocos = e.nivel==='gc' ? us : [{cod:e.cod, rot:e.cod, nome:e.nivel==='sv' && !e.neutra ? primeiro(nomeSup(S.sv)) : '',
+      rotas:e.rotas, neutra:!!e.neutra}];
+    const linhas = [];
+    const html = blocos.map(u => {
+      const rs = u.rotas.filter(r => !ehVirtual(r)).sort(ordemNatural).map(linhaMapa);
+      rs.forEach(x => linhas.push([u.cod, x.r, x.nome, x.comp, x.sch, u.neutra ? null : x.vz]));
+      const cel = (v, cls) => `<td class="bosNum"><span class="bosCel ${u.neutra ? 'bosN' : cls}">${v==null ? '—' : n0(v) + ''}</span></td>`;
+      return `<div class="bosMB${u.neutra ? ' bosNeu' : ''}" data-u="${esc(u.cod)}"><div class="bosMBCab">` +
+        (u.neutra ? `<span class="bosEtqNeu">Neutraliza</span>` : `<span class="bosCod">${esc(u.cod)}</span>`) +
+        `<b>${esc(u.neutra ? (rs.map(x => x.r).join(', ')) : u.nome)}</b></div><div class="bosRola"><table class="bosTab bosTabMapa">` +
+        `<thead><tr><th scope="col">Rota</th><th scope="col" class="bosNum">% comprou</th><th scope="col" class="bosNum">` +
+        `Sem compra hoje</th><th scope="col" class="bosNum">VZ</th></tr></thead><tbody>` +
+        rs.map(x => `<tr data-rota="${esc(x.r)}" data-comp="${x.comp ?? ''}" data-sch="${x.sch ?? ''}" data-vz="${u.neutra || x.vz==null ? '' : x.vz}">` +
+          `<td><b>${esc(x.r)}</b> <span class="${x.semV && !u.neutra ? 'bosNoT' : 'bosApoio'}">${esc(x.nome)}</span></td>` +
+          `<td class="bosNum"><span class="bosCel ${u.neutra ? 'bosN' : corFaixa(x.comp, FAIXAS_MAPA.comprou)}">${x.comp==null ? '—' : x.comp + '%'}</span></td>` +
+          cel(x.sch, corFaixa(x.sch, FAIXAS_MAPA.semHoje, true)) +
+          (u.neutra ? '<td class="bosNum"><span class="bosCel bosN">—</span></td>' : cel(x.vz, corFaixa(x.vz, FAIXAS_MAPA.vz, true))) +
+          '</tr>').join('') + '</tbody></table></div></div>';
+    }).join('');
+    const F = FAIXAS_MAPA;
+    return {html:bloco('Mapa de calor por rota', `% comprou: verde ≥ ${F.comprou.verde} · âmbar ${F.comprou.ambar}–${F.comprou.verde - 1}` +
+      ` · vermelho < ${F.comprou.ambar} · Sem compra hoje: âmbar ${F.semHoje.ambar}–${F.semHoje.vermelho - 1} · vermelho ≥ ` +
+      `${F.semHoje.vermelho} · Venda Zero a reverter: âmbar ${F.vz.ambar}–${F.vz.vermelho - 1} · vermelho ≥ ${F.vz.vermelho}` +
+      ' · Neutraliza em cinza, sem cor de alerta', `<div class="bosMapa">${html}</div>`, ' id="bosMapa"'),
+      aba:aba('Rotas', ['Unidade', 'Rota', 'Consultor', '% comprou', 'Sem compra hoje', 'VZ a reverter'], linhas,
+        [['% comprou', 'compraram ÷ base da rota'], ['Sem compra hoje', 'SEM_COMPRA_HOJE da rota'],
+         ['VZ a reverter', 'gap da Venda Zero da rota (vazio na Neutraliza e no fechamento)']])};
+  }
+  // 3.7 por supervisão (na supervisão, por rota)
+  function porUnidade(e, us){
+    const linha = (nome, rotas, cls, neutra) => {
+      const a = A(rotas), ind = a.ind, v = ritmoGrupo(ind, 'VOLUME'), ics = ritmoGrupo(ind, 'ICS_GC'), nn = ritmoGrupo(ind, 'NOVOS_NEG');
+      const vz = neutra ? null : vzDe(rotas), t = a.tot;
+      const cob = {x:ics.x + nn.x, n:ics.n + nn.n};
+      return {nome, cls, rotas:rotas.filter(r => !ehVirtual(r)).length, base:t.baseTotal, comp:t.compraram, sem:t.semCompra,
+        v, cob, vz:vz ? vz.gap : null};
+    };
+    const ls = [linha(`${e.cod} · total`, e.rotas, 'bosTot'),
+      ...us.map(u => linha(u.neutra ? `Neutraliza · ${u.nome}` : `${u.rot} · ${u.nome}`, u.rotas, u.neutra ? 'bosNeuL' : '', u.neutra))];
+    const fr = x => x.n ? `<span class="bosPill ${x.x * 2 >= x.n ? 'bosV' : 'bosA'}">${x.x}/${x.n}</span>` : '—';
+    const cab = [e.nivel==='gc' ? 'Supervisão' : 'Rota', 'Rotas', 'Base', 'Compraram', 'Sem compra', 'Vol.', 'Cob.', 'VZ'];
+    const html = bloco(e.nivel==='gc' ? 'Por supervisão' : 'Por rota',
+      'Neutraliza por último, dentro do total · Vol. = categorias na tendência · Cob. = coberturas no ritmo (ICS GC + ' +
+      'Novos Neg.) · VZ = a reverter',
+      tabelaHtml(cab, ls.map(x => ({cls:x.cls, cel:[esc(x.nome), n0(x.rotas), n0(x.base), x.comp==null ? '—' : n0(x.comp),
+        x.sem==null ? '—' : n0(x.sem), fr(x.v), fr(x.cob), x.vz==null ? '—' : n0(x.vz)]})), new Set([1, 2, 3, 4, 5, 6, 7])),
+      ' id="bosPorUn"');
+    return {html, aba:aba(e.nivel==='gc' ? 'Supervisões' : 'Rotas da supervisão', ['Unidade', 'Rotas', 'Base', 'Compraram',
+      'Sem compra', 'Vol. na tendência', 'Vol. categorias', 'Cob. no ritmo', 'Cob. itens', 'VZ a reverter'],
+      ls.map(x => [x.nome, x.rotas, x.base, x.comp, x.sem, x.v.x, x.v.n, x.cob.x, x.cob.n, x.vz]),
+      [['Vol.', 'ritmoGrupo do Volume (tendência >= 100)'], ['Cob.', 'ritmoGrupo do ICS GC + o de Novos Negócios (o KPI do painel)']])};
+  }
+
+  /* ================= CLIENTES ================= */
+  // filtros de canal e Key Account sobre [rota, cliente]
+  function passaFiltros(r, c){
+    if(S.canal && (SEGS[c[2]] || '') !== S.canal) return false;
+    if(S.ka && kaDoCliente(r, c[0]) !== S.ka) return false;
+    return true;
+  }
+  // a lista da tela (sem a busca): Base = CLIENTES_HOJE no "Hoje" e o roster pelo dia nos outros; Sem compra "Todos" =
+  // SEM_COMPRA_MES pelo dia, "Hoje" = SEM_COMPRA_HOJE (a gaveta do painel). Rotas = rotasListas (sem virtuais nem ocultas).
+  function listaClientesTela(k, chip){
+    const rotas = rotasListas();
+    let l;
+    if(k==='semcompra' && S.sc==='Hoje'){
+      l = [];
+      rotas.forEach(r => { const ids = new Set(SEM_COMPRA_HOJE[r] || []);
+        (CLIENTES_HOJE[r] || []).forEach(c => { if(ids.has(c[0])) l.push([r, c]); }); });
+      porNome(l);
+    } else if(k==='semcompra') l = P.SEM_COMPRA_MES ? doRoster(rotas, chip, r => P.SEM_COMPRA_MES[r]) : [];
+    else l = chip==='Hoje' ? listaClientes(rotas) : doRoster(rotas, chip);
+    return l.filter(([r, c]) => passaFiltros(r, c));
+  }
+  const buscaTela = q => { const casa = buscaCasa(q), t = semAcento(q).trim();
+    return ([r, c]) => casa(c[0], c[1]) || (!!t && semAcento(kaDoCliente(r, c[0])).includes(t)); };
+  function listaHtml(l){
+    const LIM = CONFIG.LIMITE_LISTA, vis = l.filter(buscaTela(S.q));
+    if(!vis.length) return `<p class="bosVazio">${l.length ? 'Ninguém com esta busca.' : 'Ninguém neste filtro.'}</p>`;
+    const linhas = vis.slice(0, LIM).map(([r, c]) => { const on = onlineIds(r).includes(c[0]);
+      return {cls:on ? 'bosRisc' : '', attr:` data-pv="${esc(c[0])}" data-rota="${esc(r)}"`, cel:[`<b>${esc(c[1])}</b>` +
+        (on ? ' <span class="bosTagOn">Venda Online</span>' : ''), esc(c[0]), esc(r), esc(SEGS[c[2]] || '—'),
+        esc(DIAS[c[3]] || 'sem agenda'), esc(kaDoCliente(r, c[0]) || '—')]}; });
+    return `<p class="bosConta" id="bosConta">${n0(vis.length)} ${vis.length===1 ? 'cliente' : 'clientes'}</p>` +
+      tabelaHtml(['Cliente', 'PV', 'Rota', 'Canal', 'Dias de visita', 'Key Account'], linhas) +
+      (vis.length > LIM ? `<p class="bosVazio">+ ${n0(vis.length - LIM)} clientes — a lista inteira sai no Excel.</p>` : '');
+  }
+  function telaClientes(k){
+    const e = escopo(), a = A(e.rotas), t = a.tot, sc = k==='semcompra', abas = [];
+    const semMes = sc && !P.SEM_COMPRA_MES;
+    if(semMes) S.sc = 'Hoje';
+    const chip = sc && S.sc==='Hoje' ? 'Hoje' : S.dia;
+    let html = cabTela(sc ? tituloNivel('Análise sem compra', e) : tituloNivel('Base de clientes', e));
+    const ag = agendaDe(e.rotas);
+    const cards = sc
+      ? [['Sem compra no mês', t.semCompra, 'bosNoT'], ['Sem compra hoje (agenda)', ag.sem, 'bosNoT'],
+         ['Pediram online hoje', ag.ped, 'bosOkT'], ['Base de clientes', t.baseTotal, '']]
+      : [['Base de clientes', t.baseTotal, ''], ['Compraram no mês', t.compraram, 'bosOkT'],
+         ['Sem compra no mês', t.semCompra, 'bosNoT'], ['Na agenda de hoje', ag.ag, '']];
+    html += `<div class="bosCards bosCards4">${cards.map(([l, v, c]) => `<div class="bosCard bosCardF"><span class="bosCardL">` +
+      `${esc(l)}</span><b class="bosCardN ${c}">${v==null ? '—' : n0(v)}</b></div>`).join('')}</div>`;
+    if(sc) html += `<div class="bosSeg" role="group" aria-label="Sem compra">${['Todos', 'Hoje'].map(x =>
+      `<button type="button" class="bosSegB" data-sc="${x}" aria-pressed="${S.sc===x}"${semMes && x==='Todos' ? ' disabled' : ''}>` +
+      `${x==='Todos' ? 'Todos (sem compra no mês)' : 'Hoje (agenda)'}</button>`).join('')}</div>`;
+    const l = listaClientesTela(k, chip);
+    // por dia de visita: a lista com os mesmos filtros, sem o dia (o cliente com mais de um dia conta em cada um)
+    const semDia = sc && S.sc==='Hoje' ? l : listaClientesTela(k, 'Todos');
+    const dias = DIAS_FILTRO.slice(2).map(([v, rot]) => [rot, semDia.filter(([, c]) => noDia(c, v)).length]);
+    const mx = Math.max(1, ...dias.map(d => d[1]));
+    html += bloco('Por dia de visita', 'Cliente com mais de um dia de visita conta em cada um', `<div class="bosDias">` +
+      dias.map(([rot, n]) => `<div class="bosDia" data-dia="${rot}"><span class="bosDiaB"><i style="height:${(n / mx * 100).toFixed(1)}%">` +
+        `</i></span><b>${n0(n)}</b><small>${rot}</small></div>`).join('') + '</div>');
+    abas.push(aba(sc ? 'Sem compra por dia' : 'Base por dia', ['Dia', 'Clientes'], dias,
+      [['Clientes', 'clientes da lista com visita no dia (noDia do painel)']]));
+    // por rota: supervisão -> rota
+    const porR = new Map(); l.forEach(([r]) => porR.set(r, (porR.get(r) || 0) + 1));
+    const rotasVis = rotasListas().sort(ordemNatural);
+    const linhasR = rotasVis.map(r => { const d = nodo(S.gc, r) || {}, sv = ehNeutraliza(r) ? SV_NEUTRA : rotaSv(S.gc, r);
+      return [sv, r, primeiro(d.consultor), porR.get(r) || 0, d.baseTotal || 0, d.semCompra==null ? null : d.semCompra]; })
+      .sort((p, q) => (p[0]===SV_NEUTRA) - (q[0]===SV_NEUTRA) || ordemNatural(p[0], q[0]) || ordemNatural(p[1], q[1]));
+    html += bloco('Por rota', 'Supervisão → rota · "no filtro" = a lista abaixo, com os filtros da faixa',
+      tabelaHtml(['Supervisão', 'Rota', 'Consultor', 'No filtro', 'Base', 'Sem compra no mês'],
+        linhasR.map(x => ({attr:` data-rota="${esc(x[1])}"`, cel:[esc(x[0]), `<b>${esc(x[1])}</b>`, esc(x[2]), n0(x[3]), n0(x[4]),
+          x[5]==null ? '—' : n0(x[5])]})), new Set([3, 4, 5])), ' id="bosPorRota"');
+    abas.push(aba(sc ? 'Sem compra por rota' : 'Base por rota', ['Supervisão', 'Rota', 'Consultor', 'No filtro', 'Base',
+      'Sem compra no mês'], linhasR));
+    html += bloco('Lista de clientes', sc && S.sc==='Hoje' ? 'Clientes da agenda de hoje sem compra no mês · riscados: pediram online hoje'
+      : `Até ${n0(CONFIG.LIMITE_LISTA)} na tela; a lista inteira sai no Excel`,
+      `<div class="bosBusca"><label class="bosBRot" for="bosQ">Busca por cliente</label><input id="bosQ" type="search" ` +
+      `placeholder="Digite nome, código ou rede" value="${esc(S.q)}" autocomplete="off"></div><div id="bosLista">${listaHtml(l)}</div>`,
+      ' id="bosClientes"');
+    const vis = l.filter(buscaTela(S.q));
+    abas.push(aba(sc ? 'Sem compra' : 'Base de clientes', ['Cliente', 'PV', 'Rota', 'Canal', 'Dias de visita', 'Key Account',
+      'Pediu online hoje'], vis.map(([r, c]) => [c[1], c[0], r, SEGS[c[2]] || null, DIAS[c[3]] || null, kaDoCliente(r, c[0]) || null,
+      onlineIds(r).includes(c[0]) ? 'Sim' : 'Não']), [['Lista', 'inteira (sem o limite da tela), com os filtros e a busca']]));
+    return {html:html + rodXls(abas), abas, lista:l};
+  }
+
+  /* ================= VOLUME ================= */
+  function telaTendencia(){
+    const e = escopo(), us = unidades(e), fech = !!P.FECHAMENTO;
+    const linhas = [{u:{cod:e.cod, rot:e.cod, nome:'total', rotas:e.rotas}, tot:true}, ...us.map(u => ({u}))];
+    const cab = ['Unidade', ...GROUPS.VOLUME.map(rotuloInd)];
+    const cel = b => { if(!comMeta(b)) return '<span class="bosNd">—</span>';
+      const p = pctVol(b);
+      return `<span class="bosPill ${b.onPace ? 'bosV' : 'bosR'}">${p==null ? '—' : p + '%'}</span>` +
+        `<small class="bosMR">${fmt0(b.meta)} · ${fmt0(b.real)}</small>`; };
+    const html = cabTela(tituloNivel('Tendência por categoria', e)) + bloco(fech ? 'Realizado x Meta' : 'Tendência x Meta',
+      fech ? 'Real do mês fechado ÷ Meta · Meta · Real embaixo' : 'Tendência pelo critério do SAC ÷ Meta (≥ 100% verde) · Meta · Real embaixo',
+      tabelaHtml(cab, linhas.map(x => ({cls:x.tot ? 'bosTot' : x.u.neutra ? 'bosNeuL' : '', attr:` data-u="${esc(x.u.cod)}"`,
+        cel:[`<b>${esc(x.u.rot)}</b>${x.tot ? '' : ` <span class="bosApoio">${esc(x.u.nome)}</span>`}`,
+          ...GROUPS.VOLUME.map(k => cel(A(x.u.rotas).ind[k]))]})), new Set(cab.map((_, i) => i).filter(i => i > 0)), 'bosTabMat'),
+      ' id="bosTend"');
+    const ab = aba('Tendência', ['Unidade', ...GROUPS.VOLUME.flatMap(k => [`${rotuloInd(k)} ${fech ? '% realizado' : '% tendência'}`,
+      `${rotuloInd(k)} Meta`, `${rotuloInd(k)} Real`])], linhas.map(x => [x.u.rot, ...GROUPS.VOLUME.flatMap(k => {
+        const b = A(x.u.rotas).ind[k]; return comMeta(b) ? [pctVol(b), Math.round(b.meta), Math.round(b.real)] : [null, null, null]; })]),
+      [['% tendência', 'pctTendencia do agrega (fechamento: pctReal)']]);
+    return {html:html + rodXls([ab]), abas:[ab]};
+  }
+  function telaDim(){
+    const e = escopo(), k = GROUPS.VOLUME.includes(S.cat) ? S.cat : GROUPS.VOLUME[0], ab = S.dim==='marca' ? 'canal' : S.dim;
+    const D = dimDados(ab, k);
+    let ls = D.linhas;
+    if(S.canal) ls = ls.filter(l => ab==='canal' ? l.cod===S.canal : ab==='cli' ? (SEGS[((CLIENT_ROSTER[l.rota] || [])
+      .find(c => c[0]===l.pv) || [])[2]] || '')===S.canal : true);
+    if(S.ka) ls = ls.filter(l => ab==='ka' ? l.cod===S.ka : ab==='cli' ? kaDoCliente(l.rota, l.pv)===S.ka : true);
+    const modos = `<div class="bosSeg" role="group" aria-label="Abrir por">${DIM_MODOS.map(([v, rot]) =>
+      `<button type="button" class="bosSegB" data-dim="${v}" aria-pressed="${S.dim===v}"${v==='marca' ? ` disabled title="${OBRA}"` : ''}>` +
+      `${rot}${v==='marca' ? ` <span class="bosObra">${OBRA}</span>` : ''}</button>`).join('')}</div>` +
+      `<label class="bosChip bosChipCat"><span>Categoria</span><select id="bosCat">${GROUPS.VOLUME.map(c =>
+        `<option value="${esc(c)}"${c===k ? ' selected' : ''}>${esc(rotuloInd(c))}</option>`).join('')}</select></label>`;
+    const linha = (l, tot) => { const p = l.meta > 0 ? l.real / l.meta : null;
+      return {cls:tot ? 'bosTot' : '', cel:[`<b>${esc(l.nome)}</b>${l.sub ? ` <span class="bosApoio">${esc(l.sub)}</span>` : ''}`,
+        fmt0(l.meta), fmt0(l.real), p==null ? '—' : pct1(p * 100),
+        p==null ? '—' : `<span class="${p >= 1 ? 'bosOkT' : 'bosNoT'}">${p >= 1 ? '+' : '−'}${pctBR(Math.abs((p - 1) * 100), 1)}%</span>`,
+        `<span class="bosNd">— <span class="bosObra">${OBRA}</span></span>`]}; };
+    const tot = {nome:e.cod, sub:`${n0(D.tot.n)} clientes`, meta:D.tot.meta, real:D.tot.real};
+    const html = cabTela(tituloNivel('Cliente · canal · marca · KA', e)) + `<div class="bosFerr">${modos}</div>` +
+      bloco(`Realizado x Meta NEG por ${({canal:'canal', cli:'cliente', ka:'Key Account'})[ab]} · ${rotuloInd(k)}`,
+        notaMetaNeg(D, rotuloInd(k)) + (notaTop(ab) ? ' · ' + notaTop(ab) : ''),
+        tabelaHtml(['Nome', 'Meta NEG', 'Real', 'Real ÷ Meta NEG', 'Desvio', 'Tendência'], [linha(tot, true), ...ls.map(l => linha(l))],
+          new Set([1, 2, 3, 4, 5])) + `<p class="bosNota">Tendência por cliente, canal ou Key Account depende de dado novo ` +
+          `(Meta NEG restante por cliente): <span class="bosObra">${OBRA}</span>. Marca: <span class="bosObra">${OBRA}</span>.</p>`,
+        ' id="bosDim"');
+    const xa = aba('Cliente canal KA', ['Nome', 'Detalhe', 'Meta NEG', 'Real', 'Real ÷ Meta NEG %', 'Tendência'],
+      [tot, ...ls].map(l => [l.nome, l.sub || null, Math.round(l.meta), Math.round(l.real),
+        l.meta > 0 ? r1(l.real / l.meta * 100) : null, null]),
+      [['Meta NEG', 'soma da Meta NEG dos clientes (dimDados do painel)'], ['Tendência', `${OBRA}: depende de dado novo`]]);
+    return {html:html + rodXls([xa]), abas:[xa]};
+  }
+  function telaEvolucao(){
+    const e = escopo(), us = unidades(e), fech = !!P.FECHAMENTO;
+    let html = cabTela(tituloNivel('Evolução mês e ano', e));
+    if(!evolucaoAtiva()){
+      const vaz = '<p class="bosVazio">Sem o mês anterior neste payload.</p>';
+      return {html:html + bloco('Evolução contra o mês anterior', '', vaz), abas:[aba('Evolução', ['Aviso'], [['Sem o mês anterior neste payload']])]};
+    }
+    const M = P.MES_ANTERIOR;
+    const comoAnt = (fech || M.FECHADO) ? `${M.MES_LABEL} (fechado)` : M.DIA_UTIL < P.DIA_ONTEM
+      ? `${M.MES_LABEL} inteiro` : `${M.MES_LABEL} no mesmo dia útil`;
+    const tot = {cod:e.cod, rotas:e.rotas, a:A(e.rotas)}, uas = us.map(u => ({cod:u.rot, rotas:u.rotas, a:A(u.rotas)}));
+    const antT = NUCLEO.mesAnterior(P, e.rotas) || {}, xls = [];
+    const pt = v => v==null ? '—' : pct1(v);
+    const barras = x => `<span class="bosEvB" aria-hidden="true"><i class="bosEvAtu" style="width:${x.temB ? Math.max(0, Math.min(100, x.pt)).toFixed(2) : 0}%"></i>` +
+      `<i class="bosEvAnt" style="width:${x.temA ? Math.max(0, Math.min(100, x.pa)).toFixed(2) : 0}%"></i></span>`;
+    const lin = (x, nome, cls) => ({cls, attr:` data-u="${esc(x.u.cod)}" data-k="${esc(x.k)}" data-dpp="${x.ok ? x.d : ''}"`,
+      cel:[`<b>${esc(nome)}</b>`, barras(x), pt(x.temB ? x.pt : null), pt(x.temA ? x.pa : null),
+        x.ok ? `<span class="${x.d > 0 ? 'bosOkT' : x.d < 0 ? 'bosNoT' : ''}">${x.d > 0 ? '▲ ' : x.d < 0 ? '▼ ' : ''}${fmtDpp(x.d)} p.p.</span>` : '—',
+        `<span class="bosNd">— <span class="bosObra">${OBRA}</span></span>`]});
+    const linhas = [];
+    GROUPS.VOLUME.forEach(c => {
+      const t0 = {...evoDe(tot, c, antT), k:c};
+      linhas.push(lin(t0, `${rotuloInd(c)} · ${e.cod}`, 'bosTot'));
+      xls.push([rotuloInd(c), e.cod, t0.temB ? r1(t0.pt) : null, t0.temA ? r1(t0.pa) : null, t0.ok ? r1(t0.d) : null, null]);
+      const det = uas.map(u => ({...evoDe(u, c, NUCLEO.mesAnterior(P, u.rotas) || {}), k:c}));
+      [...det.filter(x => x.ok).sort((p, q) => q.d - p.d), ...det.filter(x => !x.ok)].forEach(x => {
+        linhas.push(lin(x, x.u.cod, ''));
+        xls.push([rotuloInd(c), x.u.cod, x.temB ? r1(x.pt) : null, x.temA ? r1(x.pa) : null, x.ok ? r1(x.d) : null, null]);
+      });
+    });
+    html += bloco('Evolução contra o mês anterior e o ano anterior',
+      `% real: ${fech ? `${P.MES_LABEL} (fechado)` : `${P.MES_LABEL} até ${dataCurtaIso(P.DATA_ONTEM) || 'ontem'}`} contra ${comoAnt}` +
+      ` · Δ em pontos percentuais · ano anterior: ${OBRA}`,
+      tabelaHtml(['Categoria / unidade', 'Barras', `% ${P.MES_LABEL}`, `% ${M.MES_LABEL}`, 'Δ p.p.', '% ano anterior'], linhas,
+        new Set([2, 3, 4, 5]), 'bosTabEvo') +
+      `<p class="bosLeg"><span><i class="bosEvAtu"></i>${esc(P.MES_LABEL)}</span><span><i class="bosEvAnt"></i>${esc(comoAnt)}</span>` +
+      `<span>Ano anterior: <span class="bosObra">${OBRA}</span> (o dado não existe no payload)</span></p>`, ' id="bosEvo"');
+    const xa = aba('Evolução', ['Categoria', 'Unidade', `% ${P.MES_LABEL}`, `% ${M.MES_LABEL}`, 'Δ p.p.', '% ano anterior'], xls,
+      [['%', 'Real ÷ Meta (evoDe da Executiva)'], ['% ano anterior', `${OBRA}: o dado não existe no payload`]]);
+    return {html:html + rodXls([xa]), abas:[xa]};
+  }
+
+  /* ================= COBERTURAS ================= */
+  function telaCob(k){
+    const e = escopo(), us = unidades(e), inc = k==='tab';
+    const nomes = {ics:'ICS GC', nn:'Novos Negócios', tab:'Todos a Bordo 3.0'};
+    const itens = k==='ics' ? (GROUPS.ICS_GC || []).filter(x => x!=='VENDAZERO' && !(x==='IMPERDOAVEIS' && !comMeta(A(e.rotas).ind[x])))
+      : k==='nn' ? (GROUPS.NOVOS_NEG || []) : itensInc();
+    const cols = [{cod:e.cod, rot:e.cod, rotas:e.rotas, tot:true}, ...us];
+    // Todos a Bordo: cada coluna soma só as rotas dela que estão no rotasInc do escopo (a regra da cascata)
+    const bDe = (it, u) => { if(!inc) return A(u.rotas).ind[it];
+      const set = new Set(rotasInc(it, e.rotas)), rs = u.rotas.filter(r => set.has(r));
+      return rs.length ? A(rs).ind[it] : null; };
+    const cel = (it, u) => { const b = bDe(it, u);
+      if(!b || b.unavailable) return u.tot && inc ? `<span class="bosNd">${esc(msgSemMetaInc(it))}</span>` : '<span class="bosNd">—</span>';
+      return `${celPct(b)}<small class="bosMR">${fmtN(b.real)} / ${fmtN(b.meta)}</small>`; };
+    const cab = ['Item', ...cols.map(u => u.rot)];
+    const html = cabTela(`${nomes[k]} · ${e.cod}`) + bloco(`${nomes[k]} por ${e.nivel==='rota' ? 'rota' : nomeNivel(e)}`,
+      `Real ÷ Meta · cor pelo ritmo do dia (${P.PACE_ONTEM_PCT}%): verde no ritmo · âmbar até ${AMBAR_PP} p.p. abaixo · ` +
+      `vermelho mais de ${AMBAR_PP} p.p. abaixo · "—" sem meta · Real / Meta embaixo` + (inc ? ' · só nas rotas com o item' : ''),
+      tabelaHtml(cab, itens.map(it => ({attr:` data-k="${esc(it)}"`, cel:[`<b>${esc(rotuloInd(it))}</b>`, ...cols.map(u => cel(it, u))]})),
+        new Set(cab.map((_, i) => i).filter(i => i > 0)), 'bosTabMat'), ' id="bosCob"');
+    const nomeAba = {ics:'ICS GC por unidade', nn:'Novos Neg. por unidade', tab:'Todos a Bordo por unidade'}[k];
+    const xa = aba(nomeAba, ['Item', ...cols.flatMap(u => [`${u.rot} %`, `${u.rot} Real`, `${u.rot} Meta`])],
+      itens.map(it => [rotuloInd(it), ...cols.flatMap(u => { const b = bDe(it, u);
+        return b && !b.unavailable ? [comMeta(b) ? b.pct : null, vOuNull(b.real), vOuNull(b.meta)] : [null, null, null]; })]),
+      [['%', 'Real ÷ Meta (agrega do painel); Todos a Bordo pelas rotas com o item (rotasInc)']]);
+    return {html:html + rodXls([xa]), abas:[xa]};
+  }
+
+  /* ================= VENDA ZERO ================= */
+  function telaVz(){
+    const e = escopo();
+    let html = cabTela(`Venda Zero · ${e.cod}`);
+    const vz = vzDe(e.rotas);
+    if(P.FECHAMENTO || !vz){
+      const msg = P.FECHAMENTO ? 'Venda Zero indisponível no fechamento' : 'Venda Zero indisponível neste escopo';
+      return {html:html + `<p class="bosAvisoTela" id="bosVzAviso">${msg}</p>`, abas:[aba('Venda Zero', ['Aviso'], [[msg]])]};
+    }
+    const rs = e.rotas.filter(r => !ehVirtual(r) && !ehNeutraliza(r)).sort(ordemNatural)
+      .map(r => ({r, b:A([r]).ind.VENDAZERO})).filter(x => x.b && !x.b.unavailable);
+    const soma = rs.reduce((s, x) => s + x.b.gap, 0);
+    const peso = x => soma ? x.b.gap / soma * 100 : null;
+    html += `<div class="bosCards bosCards4">${[['A reverter', vz.gap, vz.gap > 0 ? 'bosNoT' : 'bosOkT'], ['Meta', vz.meta, ''],
+      ['Real (equipamentos com venda zero)', vz.real, ''], ['Revertidos hoje', vz.revertidoHoje || 0, 'bosOkT']].map(([l, v, c]) =>
+      `<div class="bosCard bosCardF"><span class="bosCardL">${esc(l)}</span><b class="bosCardN ${c}">${n0(v)}</b></div>`).join('')}</div>`;
+    html += bloco('Por rota', 'Neutraliza fora · peso = reverter da rota ÷ soma do reverter das rotas',
+      tabelaHtml(['Rota', 'Consultor', 'Meta', 'Real', 'Reverter', 'Peso'], rs.map(x => ({attr:` data-rota="${esc(x.r)}"`,
+        cel:[`<b>${esc(x.r)}</b>`, esc(primeiro(consultor(x.r))), n0(x.b.meta), n0(x.b.real),
+          `<span class="${x.b.gap > 0 ? 'bosNoT' : 'bosOkT'}">${n0(x.b.gap)}</span>`, peso(x)==null ? '—' : pct1(peso(x))]})),
+        new Set([2, 3, 4, 5])), ' id="bosVzRotas"');
+    const eq = [];
+    rs.forEach(x => (VENDAZERO_CLIENTES[x.r] || []).forEach(q => eq.push([x.r, q])));
+    eq.sort((p, q) => q[1].vdz - p[1].vdz || ordemNatural(p[0], q[0]));
+    const LIM = CONFIG.LIMITE_LISTA;
+    html += `<details class="bosDet bosBloco" id="bosVzEquip"><summary>Equipamentos a reverter (${n0(eq.length)})</summary>` +
+      tabelaHtml(['Cliente', 'PV', 'Rota', 'Tipo', 'Dia', 'Geladeiras', 'Revertido hoje'], eq.slice(0, LIM).map(([r, q]) => ({
+        cls:q.revertido ? 'bosRisc' : '', cel:[esc(q.nome), esc(q.pv), esc(r), esc(q.tipo || '—'), esc(q.dia || 'sem agenda'),
+          n0(q.vdz), q.revertido ? 'Sim' : 'Não']})), new Set([5])) +
+      (eq.length > LIM ? `<p class="bosVazio">+ ${n0(eq.length - LIM)} equipamentos — a lista inteira sai no Excel.</p>` : '') + '</details>';
+    const abas = [aba('Venda Zero', ['Rota', 'Consultor', 'Meta', 'Real', 'Reverter', 'Peso %'], rs.map(x => [x.r,
+      primeiro(consultor(x.r)), x.b.meta, x.b.real, x.b.gap, peso(x)==null ? null : r1(peso(x))]),
+      [['Reverter', 'gap da Venda Zero da rota (o "reverter N" do Painel de Ritmo)'], ['Peso %', 'reverter da rota ÷ soma das rotas']]),
+      aba('VZ equipamentos', ['Cliente', 'PV', 'Rota', 'Tipo', 'Dia', 'Geladeiras', 'Revertido hoje'], eq.map(([r, q]) =>
+        [q.nome, q.pv, r, q.tipo || null, q.dia || null, q.vdz, q.revertido ? 'Sim' : 'Não']))];
+    return {html:html + rodXls(abas), abas};
+  }
+
+  /* ================= ESTRUTURA ================= */
+  function telaEstrutura(){
+    const e = escopo(), f = faltasEstrutura(e), linhas = [], xls = [];
+    const add = (nivel, cod, nome, rotas, base, falta, cls) => {
+      linhas.push({cls:(falta ? 'bosFalta ' : '') + (cls || ''), attr:` data-cod="${esc(cod)}"`, cel:[esc(nivel), `<b>${esc(cod)}</b>`,
+        falta ? `<span class="bosNoT">${esc(falta)}</span>` : esc(nome), rotas==null ? '' : n0(rotas), base==null ? '' : n0(base)]});
+      xls.push([nivel, cod, falta || nome, rotas, base]);
+    };
+    const rotasDo = rs => rs.filter(r => !ehVirtual(r)).sort(ordemNatural);
+    const linhaRotas = rs => rotasDo(rs).forEach(r => { const d = nodo(S.gc, r) || {};
+      add('Rota', r, titulo(d.consultor || ''), null, d.baseTotal || 0, f.rotas.includes(r) ? 'sem vendedor' : '', 'bosNv3'); });
+    if(e.nivel==='gc'){
+      const g = String((P.GERENTE_NOMES || {})[S.gc] || '');
+      add('Gerência', 'GC.' + S.gc, titulo(g), rotasDo(e.rotas).length, A(e.rotas).tot.baseTotal, f.gerente ? 'sem gerente' : '', 'bosNv1');
+      svsVisiveis(S.gc).filter(sv => !ehOculta(sv)).sort(ordemNatural).forEach(sv => {
+        const rs = rotasNormais(S.gc, sv);
+        add('Supervisão', sv, titulo(nomeSup(sv) || ''), rs.length, A(rs).tot.baseTotal, f.svs.includes(sv) ? 'sem supervisor' : '', 'bosNv2');
+        linhaRotas(rs);
+      });
+      const n = rotasNeutraliza(S.gc);
+      if(n.length){ add('Supervisão', SV_NEUTRA, 'rotas sem vendedor fixo (dentro do total)', n.length, A(n).tot.baseTotal, '', 'bosNv2 bosNeuL'); linhaRotas(n); }
+    } else if(e.nivel==='sv'){
+      add('Supervisão', e.cod, e.neutra ? '' : titulo(nomeSup(S.sv) || ''), rotasDo(e.rotas).length, A(e.rotas).tot.baseTotal,
+        f.svs.includes(S.sv) ? 'sem supervisor' : '', 'bosNv2');
+      linhaRotas(e.rotas);
+    } else linhaRotas(e.rotas);
+    const html = cabTela(tituloNivel('Estrutura comercial', e)) + bloco('Gerência → supervisões → rotas',
+      'Faltas destacadas: rota sem vendedor (fora Neutraliza, virtuais e EV*), supervisão sem supervisor e gerência sem gerente ' +
+      '· ocultas e virtuais fora', tabelaHtml(['Nível', 'Código', 'Nome', 'Rotas', 'Base'], linhas, new Set([3, 4]), 'bosTabEst'),
+      ' id="bosEst"');
+    const xa = aba('Estrutura', ['Nível', 'Código', 'Nome ou falta', 'Rotas', 'Base'], xls,
+      [['Nome ou falta', 'GERENTE_NOMES, NOME_SUPERVISOR e o consultor da rota; a falta no lugar do nome']]);
+    return {html:html + rodXls([xa]), abas:[xa]};
+  }
+
+  /* ---------- montagem de uma tela (HTML e abas do Excel), sempre dentro do comSel ---------- */
+  const MONTA = {resumo:telaResumo, base:() => telaClientes('base'), semcompra:() => telaClientes('semcompra'),
+    tendencia:telaTendencia, dim:telaDim, evolucao:telaEvolucao, ics:() => telaCob('ics'), nn:() => telaCob('nn'),
+    tab:() => telaCob('tab'), vz:telaVz, estrutura:telaEstrutura};
+  const monta = k => comSel(() => MONTA[k]());
+
+  /* ---------- menu lateral ---------- */
+  function menuEl(){
+    let el = $$('bosMenu');
+    if(el) return el;
+    const bo = $$('bo');
+    if(!bo) return null;
+    el = document.createElement('nav');
+    el.className = 'bosMenu'; el.id = 'bosMenu';
+    el.setAttribute('aria-label', 'Telas do Back Office');
+    bo.insertBefore(el, bo.firstChild);
+    bo.classList.add('bosPag');
+    el.onclick = ev => {
+      const b = ev.target.closest('[data-tela]');
+      if(b){ vai(b.dataset.tela); return; }
+      if(ev.target.closest('#bosRecolhe')){ S.recolhido = !S.recolhido; pintaMenu(); return; }
+      if(ev.target.closest('#bosRecarga')) return atualizaPainel();
+      if(ev.target.closest('#bosCasa')) return saiDoAcesso('');
+      if(ev.target.closest('#bosTudo')) return exporta(true);
+    };
+    el.onchange = ev => { if(ev.target.id==='bosGcMenu' && CTX) CTX.muda(ev.target.value); };
+    return el;
+  }
+  function pintaMenu(){
+    const el = menuEl(); if(!el) return;
+    const foco = document.activeElement && document.activeElement.id==='bosGcMenu';
+    const nums = comSel(numerosMenu), ts = telasDoMenu();
+    const secs = [...new Set(ts.map(t => t.sec))];
+    $$('bo').classList.toggle('bosRecolhido', !!S.recolhido);
+    const dia = P.FECHAMENTO ? `Fechamento ${P.MES_LABEL}` : `Dia útil <b>${P.DIA_HOJE}</b> de <b>${P.TOTAL_DIAS_UTEIS}</b> · ${esc(mesCurto())}`;
+    const ate = dataCurtaIso(P.DATA_ONTEM), hh = horaOnline();
+    el.innerHTML = `<div class="bosMTopo"><div class="bosMarca">Comercial Bandeirantes</div>` +
+      `<button type="button" class="bosRecolhe" id="bosRecolhe" aria-expanded="${!S.recolhido}" ` +
+      `title="${S.recolhido ? 'Abrir o menu' : 'Recolher o menu'}">${S.recolhido ? '»' : '«'}</button></div>` +
+      `<div class="bosMCorpo"><div class="bosMTit">Back Office</div><div class="bosMSub">Desempenho de Rotas · GC.${esc(S.gc)}</div>` +
+      `<div class="bosMRit" id="bosMRit"><span>Ritmo esperado <b class="bosMRitP">${P.PACE_ONTEM_PCT}%</b></span>` +
+      `<span id="bosMDia">${dia}</span><span id="bosMAte">${ate ? `Dados até ${ate}` : 'Dados do payload'}` +
+      `${hh ? ` · online ${hh}` : ''}</span></div>` +
+      (CTX ? `<label class="bosMFil"><span>Gerência</span><select id="bosGcMenu" title="Vale para todas as páginas; ` +
+        `as visões agrupadas valem só na Tabela por categoria">${CTX.opcoes}</select></label>` : '') +
+      secs.map(s => `<div class="bosMSec"><div class="bosMSecT">${esc(s)}</div>` + ts.filter(t => t.sec===s).map(t => {
+        const on = ABA===t.k, id = t.nativa ? `boAba-${t.k}` : `bosIt-${t.k}`;
+        return `<button type="button" class="bosMIt${on ? ' on' : ''}" id="${id}" data-tela="${t.k}"${on ? ' aria-current="page"' : ''}>` +
+          `<span class="bosMItT">${esc(t.rot)}${t.obra ? ` <span class="bosObra">${OBRA}</span>` : ''}</span>` +
+          (nums[t.k] ? `<span class="bosMItN">${esc(nums[t.k])}</span>` : '') + '</button>'; }).join('') + '</div>').join('') +
+      `<div class="bosMRod"><button type="button" class="bosMBtn bosMTudo" id="bosTudo">${esc(TXT.tudo)}</button>` +
+      `<div class="bosMBtns"><button type="button" class="bosMBtn" id="bosRecarga" title="Atualizar o painel">Atualizar</button>` +
+      `<button type="button" class="bosMBtn" id="bosCasa" title="Voltar para a entrada">Entrada</button></div>` +
+      `<div class="bosMCred">${esc(CONFIG.CREDITOS)}</div></div></div>`;
+    // o que é das telas novas (faixa e corpo) só aparece nelas; o cabeçalho e o rodapé de sempre, só na Tabela e no Caderno
+    const nova = ehTela(ABA);
+    for(const id of ['bosFaixa', 'bosCorpo']){ const x = $$(id); if(x) x.hidden = !nova; }
+    const bo = $$('bo');
+    for(const x of [bo.querySelector('.boTopo'), $$('boRod')]) if(x) x.classList.toggle('bosOff', nova);
+    const g = $$('bosGcMenu');
+    if(g && CTX){ g.value = CTX.escopo; if(foco) g.focus({preventScroll:true}); }
+  }
+  function vai(k, extra){
+    if(!S || !tela(k)) return;
+    if(extra && extra.sc) S.sc = extra.sc;
+    if(TROCA) TROCA(k);
+    else { ABA = k; render(); }
+    const c = $$('bosCorpo');
+    if(c && ehTela(k)) c.scrollIntoView && window.scrollTo(0, 0);
+  }
+
+  /* ---------- faixa de filtros ---------- */
+  function faixaEl(){
+    let el = $$('bosFaixa');
+    if(el) return el;
+    const bo = $$('bo'), topo = bo && bo.querySelector('.boTopo');
+    if(!bo) return null;
+    el = document.createElement('div');
+    el.className = 'bosFaixa'; el.id = 'bosFaixa';
+    el.setAttribute('role', 'group'); el.setAttribute('aria-label', 'Filtros');
+    const corpo = document.createElement('div');
+    corpo.className = 'bosCorpo'; corpo.id = 'bosCorpo';
+    corpo.setAttribute('aria-live', 'off');
+    bo.insertBefore(corpo, topo ? topo.nextSibling : null);
+    bo.insertBefore(el, corpo);
+    el.onchange = ev => {
+      const id = ev.target.id, v = ev.target.value;
+      if(id==='bosSv') S = {...S, sv:v, rota:''};
+      else if(id==='bosRota') S = {...S, rota:v};
+      else if(id==='bosDia') S = {...S, dia:v};
+      else if(id==='bosCanal') S = {...S, canal:v};
+      else if(id==='bosKa') S = {...S, ka:v};
+      else return;
+      render();
+    };
+    el.onclick = ev => {
+      if(ev.target.closest('#bosRitmo')) return exportaRitmo();
+      if(ev.target.closest('#bosXlsx')) return exporta(false);
+    };
+    return el;
+  }
+  const opt = (v, rot, cur, dis) => `<option value="${esc(v)}"${v===cur ? ' selected' : ''}${dis ? ' disabled' : ''}>${esc(rot)}</option>`;
+  const chipSel = (id, rot, opts, on, title) => `<label class="bosChip${on ? '' : ' bosChipOff'}"${!on && title ? ` title="${esc(title)}"` : ''}>` +
+    `<span>${esc(rot)}</span><select id="${id}"${on ? '' : ` disabled title="${esc(title || '')}"`}>${opts}</select></label>`;
+  function pintaFaixa(){
+    const el = faixaEl(); if(!el || !ehTela(ABA)) return;
+    const foco = document.activeElement && el.contains(document.activeElement) ? document.activeElement.id : '';
+    const svs = opt('', 'todas', S.sv) + svsVisiveis(S.gc).slice().sort(ordemNatural).map(s => opt(s, rotuloSv(s), S.sv)).join('') +
+      (rotasNeutraliza(S.gc).length ? opt(SV_NEUTRA, SV_NEUTRA, S.sv) : '');
+    const rs = (S.sv===SV_NEUTRA ? rotasNeutraliza(S.gc) : S.sv ? rotasNormais(S.gc, S.sv) : rotasDe(S.gc, '').filter(r => !ehVirtual(r)))
+      .slice().sort(ordemNatural);
+    const rotas = opt('', 'todas', S.rota) + rs.map(r => opt(r, `${r} · ${primeiro(consultor(r))}`, S.rota)).join('');
+    const dias = DIAS_FILTRO.map(([v, rot]) => opt(v, v==='Todos' ? 'todos' : rot, S.dia)).join('');
+    const {canais, kas} = comSel(() => {
+      const rl = rotasListas(), seg = new Set();
+      rl.forEach(r => (CLIENT_ROSTER[r] || []).forEach(c => seg.add(SEGS[c[2]] || '')));
+      return {canais:[...seg].filter(Boolean).sort((a, b) => a.localeCompare(b)),
+        kas:[...new Set([...gruposRede(rl).values()].map(g => g.nome))].sort((a, b) => a.localeCompare(b))};
+    });
+    if(S.canal && !canais.includes(S.canal)) S.canal = '';
+    if(S.ka && !kas.includes(S.ka)) S.ka = '';
+    const fech = !!P.FECHAMENTO;
+    el.innerHTML = `<span class="bosFRot">Filtros</span>` +
+      `<span class="bosFGc" title="A gerência se escolhe no menu">${esc(rotuloGc(S.gc))}</span>` + chipSel('bosSv', 'Supervisão', svs, true) + chipSel('bosRota', 'Rota', rotas, true) +
+      chipSel('bosDia', 'Dia', dias, COM_DIA.has(ABA), TXT.soClientes) +
+      chipSel('bosCanal', 'Canal', opt('', 'todos', S.canal) + canais.map(c => opt(c, c, S.canal)).join(''), COM_CANAL.has(ABA), TXT.soCanal) +
+      chipSel('bosKa', 'Key Account', opt('', 'todas', S.ka) + kas.map(c => opt(c, c, S.ka)).join(''), COM_CANAL.has(ABA), TXT.soCanal) +
+      `<div class="bosFAcoes"><button type="button" class="bosBtn" id="bosRitmo"${fech || !escopoRitmo() ? ' disabled' : ''} title="` +
+      `${fech ? TXT.fechamento : 'Exportar o Painel de Ritmo em PDF (só dados reais)'}">${TXT.ritmo}</button>` +
+      `<button type="button" class="bosBtn bosBtnPri" id="bosXlsx" title="Exportar esta tela em Excel">${TXT.xlsx}</button></div>` +
+      `<span id="bosAviso" class="sr-only" role="status" aria-live="polite"></span>`;
+    if(foco && $$(foco)) $$(foco).focus({preventScroll:true});
+  }
+
+  /* ---------- Painel de Ritmo com o escopo da faixa (a rotina de sempre: RT.exporta) ----------
+     Gerência = a página da gerência e as das supervisões; supervisão = só a dela; "Neutraliza" = a gerência (como o
+     filtro do painel); rota = a supervisão da rota (o Painel de Ritmo não tem página de rota; Neutraliza = a gerência). */
+  function escopoRitmo(){
+    if(!S || !DATA[S.gc]) return null;
+    const sv = S.rota ? (ehNeutraliza(S.rota) ? '' : rotaSv(S.gc, S.rota)) : S.sv===SV_NEUTRA ? '' : S.sv;
+    return sv ? {tipo:'sv', gcs:[S.gc], sv, nome:sv} : {tipo:'gc', gcs:[S.gc], nome:S.gc};
+  }
+  function exportaRitmo(){
+    const e = escopoRitmo(); if(!e || P.FECHAMENTO) return;
+    RT.exporta(e, {el:$$('bosRitmo'), rotulo:TXT.ritmo, aviso:'bosAviso'});
+  }
+
+  /* ---------- Excel ----------
+     "Exportar Excel" (faixa) = a tela aberta; "Exportar tudo" (menu) = uma aba por tela + Metadados. Números como NÚMERO,
+     já arredondados como a tela; "—" = célula vazia; nenhuma fórmula. Nome com a data do PAYLOAD (RT.diaArq()). */
+  const nomeArquivo = tudo => `BackOffice_${tudo ? 'Completo' : (tela(ABA) || {}).arq || 'Tela'}_${String(S.gc).replace(/[^\w.+-]+/g, '_')}_${RT.diaArq()}.xlsx`;
+  const telasExp = () => telasDoMenu().filter(t => !t.nativa).map(t => t.k);
+  function abasDe(tudo){
+    const ks = tudo ? telasExp() : [ABA];
+    const salva = {sc:S.sc};
+    const out = [];
+    ks.forEach(k => { monta(k).abas.forEach(a => out.push({...a, tela:k})); });
+    Object.assign(S, salva);
+    return out;
+  }
+  function metadados(abas, tudo){
+    const fil = [['Gerência', rotuloGc(S.gc)], ['Supervisão', S.sv || 'todas'], ['Rota', S.rota || 'todas'],
+      ['Dia de visita', S.dia], ['Canal', S.canal || 'todos'], ['Key Account', S.ka || 'todas']];
+    return [['Campo', 'Valor', ''], ['Arquivo', tudo ? 'Completo (todas as telas)' : (tela(ABA) || {}).rot, ''],
+      ['Escopo', comSel(() => escopo().cod), ''], ...fil.map(f => [...f, '']),
+      ['Data do payload (dados até)', P.DATA_ONTEM || '', ''], ['Online atualizado em', (ONLINE && ONLINE.updatedAt) || '', ''],
+      ['Mês de referência', P.MES_LABEL || '', ''], ['Dia útil', `${P.DIA_HOJE}/${P.TOTAL_DIAS_UTEIS}`, ''],
+      ['Fechamento', P.FECHAMENTO ? 'sim' : 'não', ''], ['Ritmo esperado %', P.PACE_ONTEM_PCT, ''], ['', '', ''],
+      ['Aba', 'Coluna', 'Regra'], ...abas.flatMap(a => a.regras.map(r => [a.nome, r[0], r[1]])),
+      ['Todas', 'todas', 'célula vazia = sem dado ("—" na tela); os números saem das mesmas funções do painel, arredondados como a tela']];
+  }
+  function montaPlanilha(wb, abas, tudo){
+    const usados = new Set();
+    abas.forEach(a => {
+      let nome = a.nome.replace(/[\[\]:*?/\\]/g, ' ').slice(0, 31), i = 2;
+      while(usados.has(nome)) nome = `${a.nome.slice(0, 28)} ${i++}`;
+      usados.add(nome);
+      const ws = wb.addWorksheet(nome);
+      ws.addRow(a.cab).font = {bold:true};
+      a.linhas.forEach(l => ws.addRow(l.map(v => vOuNull(v===undefined ? null : v))));
+      ws.columns.forEach((c, j) => { c.width = j===0 ? 30 : 16; });
+      ws.views = [{state:'frozen', ySplit:1}];
+    });
+    const m = wb.addWorksheet('Metadados');
+    metadados(abas, tudo).forEach((r, i) => { const row = m.addRow(r); if(i===0 || r[0]==='Aba') row.font = {bold:true}; });
+    m.columns.forEach(c => { c.width = 30; });
+    return wb;
+  }
+  function baixa(blob, nome){
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = nome;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+  async function exporta(tudo){
+    if(ocupado || !ativo() || !P) return;
+    const b = $$(tudo ? 'bosTudo' : 'bosXlsx'), rot = tudo ? TXT.tudo : TXT.xlsx;
+    const abas = abasDe(tudo);
+    ocupado = true;
+    if(b){ b.disabled = true; b.setAttribute('aria-busy', 'true'); b.textContent = TXT.exportando; }
+    let msg = '';
+    try{
+      try{ await RS.carregaScript(CONFIG.CDN.exceljs, 'ExcelJS'); }
+      catch(err){ msg = TXT.semConexao; return; }
+      const wb = montaPlanilha(new window.ExcelJS.Workbook(), abas, tudo);
+      const buf = await wb.xlsx.writeBuffer();
+      const nome = nomeArquivo(tudo);
+      baixa(new Blob([buf], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}), nome);
+      msg = 'Excel salvo: ' + nome;
+    }catch(err){ msg = TXT.erro; }
+    finally{
+      ocupado = false;
+      const bb = $$(tudo ? 'bosTudo' : 'bosXlsx');
+      if(bb){ bb.removeAttribute('aria-busy'); bb.disabled = false; bb.textContent = rot; }
+      const av = $$('bosAviso'); if(av && msg) av.textContent = msg;
+    }
+  }
+
+  /* ---------- desenho ---------- */
+  function liga(corpo){
+    corpo.querySelectorAll('[data-ir]').forEach(b => { b.onclick = () => vai(b.dataset.ir, {sc:b.dataset.sc}); });
+    corpo.querySelectorAll('[data-sc]:not([data-ir])').forEach(b => { b.onclick = () => { S.sc = b.dataset.sc; render(); }; });
+    corpo.querySelectorAll('[data-dim]').forEach(b => { b.onclick = () => { if(b.disabled) return; S.dim = b.dataset.dim; render(); }; });
+    const cat = $$('bosCat'); if(cat) cat.onchange = () => { S.cat = cat.value; render(); };
+    const q = $$('bosQ');
+    if(q) q.oninput = () => { S.q = q.value;
+      const l = comSel(() => listaClientesTela(ABA, ABA==='semcompra' && S.sc==='Hoje' ? 'Hoje' : S.dia));
+      const alvo = $$('bosLista'); if(alvo) alvo.innerHTML = comSel(() => listaHtml(l)); };
+    // os medidores levam ao detalhe por unidade (Tendência por categoria)
+    corpo.querySelectorAll('#bosGauges .gCard[role="button"]').forEach(g => clicavel(g, () => vai('tendencia')));
+  }
+  function render(){
+    if(!ativo() || !P) return;
+    pintaMenu();
+    if(!ehTela(ABA)) return;
+    pintaFaixa();
+    const corpo = $$('bosCorpo'); if(!corpo) return;
+    const foco = document.activeElement && document.activeElement.id==='bosQ';
+    const m = monta(ABA);
+    corpo.innerHTML = m.html;
+    corpo.dataset.tela = ABA;
+    liga(corpo);
+    encaixa(corpo);
+    if(foco && $$('bosQ')){ const q = $$('bosQ'); q.focus({preventScroll:true}); q.setSelectionRange(q.value.length, q.value.length); }
+  }
+  // a tela do menu marcada pelo backoffice.js (ST.aba); troca = a função de troca de lá
+  // ctx = o escopo do backoffice.js; outra gerência zera os outros filtros
+  function menu(k, troca, ctx){
+    if(S && k!==ABA) S.q = '';           // a busca é da lista da tela aberta
+    ABA = k; TROCA = troca || TROCA; CTX = ctx || CTX;
+    if(!S) return;
+    if(CTX && CTX.gc && CTX.gc!==S.gc) S = {...S, gc:CTX.gc, sv:'', rota:'', dia:'Todos', canal:'', ka:'', q:''};
+    render();
+  }
+
+  /* ---------- entrar e sair ---------- */
+  function entra(a){
+    S = {gc:a.gc, sv:'', rota:'', dia:'Todos', canal:'', ka:'', sc:'Todos', q:'', dim:'canal', cat:GROUPS.VOLUME[0], recolhido:false};
+    ABA = TELA_INICIAL;
+  }
+  function sai(){
+    S = null; CTX = null;
+    const bo = $$('bo');
+    for(const id of ['bosMenu', 'bosFaixa', 'bosCorpo']){ const x = $$(id); if(x) x.remove(); }
+    if(bo){ bo.classList.remove('bosPag', 'bosRecolhido');
+      for(const x of [bo.querySelector('.boTopo'), $$('boRod')]) if(x) x.classList.remove('bosOff'); }
+  }
+
+  // o que o backoffice.js chama (entra/sai/menu/ehTela) e o que os testes leem
+  return {entra, sai, menu, render, ehTela, ativo, TELA_INICIAL, TELAS, FAIXAS_MAPA, AMBAR_PP, TOP_PRIORIDADE,
+    estado:() => S ? {...S, tela:ABA} : null, escopo:() => S ? comSel(escopo) : null,
+    prioridades:() => S ? comSel(prioridades) : [], monta, abasDe, nomeArquivo, escopoRitmo, vai};
+})();

@@ -72,6 +72,21 @@ const BO = (()=>{
     const g = ST.escopo.startsWith('grp:') ? grupoBo(ST.escopo.slice(4)) : null;
     return g ? rotuloGrupo(g) : rotuloGc(nomeEscopo());
   };
+  /* Desde 02/12/2026 (pedido da Karen) a gerência sai da entrada e é escolhida SÓ pelo filtro do menu lateral do
+     backoffice_staff.js, que vale para todas as páginas: o escopo (uma gerência, a MATRIZ ou um par) continua aqui
+     (ST.escopo) e a Tabela o usa como sempre; nas outras páginas, que são de uma gerência só, vale a 1ª do grupo
+     (gcPrincipal). A gerência escolhida fica no acesso guardado (a página reabre nela). */
+  const gcPrincipal = () => { const gs = gcsDoEscopo(); return gs.find(g => DATA[g]) || gs[0] || ''; };
+  const opcoesEscopo = () => `<optgroup label="Gerência">${todasGcs().map(g =>
+    `<option value="gc:${esc(g)}">${esc(rotuloGc(g))}</option>`).join('')}</optgroup><optgroup label="Agrupada">` +
+    gruposBo().map(g => `<option value="grp:${esc(g.chave)}">${esc(rotuloGrupo(g))}</option>`).join('') + '</optgroup>';
+  function trocaEscopo(v){
+    if(!ST || ST.escopo===v) return;
+    ST = {...ST, escopo: v};
+    const g = gcPrincipal();
+    if(g && ACESSO && ACESSO.gc!==g){ ACESSO = {...ACESSO, gc: g}; gravaSessao(ACESSO); sel = {...sel, gc: g, sv: '', rota: ''}; }
+    render();
+  }
   const rotasGc = gc => (_rotas[gc] || (_rotas[gc] = rotasDe(gc, '')));
 
   /* ---------- categorias (uma tabela cada) ----------
@@ -212,7 +227,11 @@ const BO = (()=>{
     };
     return el;
   }
+  // Back Office para staff (backoffice_staff.js, global BOS): o menu lateral dele faz o papel da barra de abas
+  const temStaff = () => typeof BOS !== 'undefined';
   function pintaAbas(){
+    if(temStaff()) return BOS.menu(ST.aba, trocaAba,
+      {escopo: ST.escopo, opcoes: opcoesEscopo(), gc: gcPrincipal(), muda: trocaEscopo});
     const el = barraAbas(); if(!el) return;
     ABAS.forEach(([k]) => { const b = $$('boAba-' + k), on = ST.aba===k;
       if(!b) return;
@@ -222,7 +241,7 @@ const BO = (()=>{
     });
   }
   function trocaAba(k){
-    if(!ST || ST.aba===k || !ABAS.some(a => a[0]===k)) return;
+    if(!ST || ST.aba===k || !(ABAS.some(a => a[0]===k) || (temStaff() && BOS.ehTela(k)))) return;
     ST = {...ST, aba: k};
     render();
   }
@@ -238,9 +257,7 @@ const BO = (()=>{
   /* ---------- filtros e desenho ---------- */
   function pintaFiltros(){
     const sel = $$('boGc');
-    const uma = todasGcs().map(g => `<option value="gc:${esc(g)}">${esc(rotuloGc(g))}</option>`).join('');
-    const grp = gruposBo().map(g => `<option value="grp:${esc(g.chave)}">${esc(rotuloGrupo(g))}</option>`).join('');
-    const html = `<optgroup label="Gerência">${uma}</optgroup><optgroup label="Agrupada">${grp}</optgroup>`;
+    const html = opcoesEscopo();
     if(sel.dataset.html !== html){ sel.innerHTML = html; sel.dataset.html = html; }
     sel.value = ST.escopo;
     $$('boNivel').value = ST.nivel;
@@ -249,6 +266,8 @@ const BO = (()=>{
     if(!ativo() || !P) return;
     _rotas = {};
     pintaAbas();
+    if(temStaff() && BOS.ehTela(ST.aba)){            // tela do staff: o BOS já desenhou; a Tabela e o Caderno saem
+      mostraTabela(false); if(temCaderno()) CAD.estado(); _rotas = null; return; }
     pintaFiltros();
     const cad = ST.aba==='caderno' && temCaderno();
     mostraTabela(!cad);
@@ -259,7 +278,14 @@ const BO = (()=>{
     $$('boEsc').textContent = `${ec ? (ec.nivel==='cv' ? 'Rota ' + ec.rota : ec.nivel==='sv' ? ec.sv
       : rotuloGc(ec.gc)) : rotuloEscopo()}` +
       ` · ${P.MES_LABEL} · dia útil ${P.DIA_ONTEM}/${P.TOTAL_DIAS_UTEIS}`;
-    if(cad){ CAD.render(); _rotas = null; return; }
+    if(cad){
+      CAD.render(); _rotas = null;
+      // o Caderno segue o filtro do menu (o #cadGc dele fica escondido): troca pelo próprio seletor, que redesenha
+      const g = $$('cadGc'), gp = gcPrincipal();
+      if(temStaff() && g && gp && g.value!==gp && [...g.options].some(o => o.value===gp && !o.disabled)){
+        g.value = gp; g.dispatchEvent(new Event('change')); }
+      return;
+    }
     if(temCaderno()) CAD.estado();                  // a aba "Tabela" voltou: esconde a caixa do Caderno
     $$('boNota').textContent = agrupada()
       ? `Gerências lado a lado, uma linha por gerência: nada é somado entre elas (sem linha de total), na tela e no Excel.`
@@ -390,8 +416,9 @@ const BO = (()=>{
   /* ---------- entrar e sair ---------- */
   function entra(a){
     if(!$$('bo')) return;
-    ST = {escopo: 'gc:' + a.gc, nivel: 'gc', aba: 'tabela'};
+    ST = {escopo: 'gc:' + a.gc, nivel: 'gc', aba: temStaff() ? BOS.TELA_INICIAL : 'tabela'};
     if(temCaderno()) CAD.entra(a);
+    if(temStaff()) BOS.entra(a);
     document.body.classList.add('boAtivo');
     $$('bo').hidden = false;
     render();
@@ -400,6 +427,7 @@ const BO = (()=>{
     if(!ST) return;
     ST = null;
     if(temCaderno()) CAD.sai();
+    if(temStaff()) BOS.sai();
     document.body.classList.remove('boAtivo');
     $$('bo').hidden = true;
     $$('boCorpo').innerHTML = '';
@@ -410,7 +438,7 @@ const BO = (()=>{
      resto seguem funcionando, como no painel lateral do app.js. */
   function liga(){
     if(!$$('bo') || !$$('boGc')) return;
-    $$('boGc').onchange = e => { ST = {...ST, escopo:e.target.value}; render(); };
+    $$('boGc').onchange = e => trocaEscopo(e.target.value);
     $$('boNivel').onchange = e => { ST = {...ST, nivel:e.target.value}; render(); };
     $$('boXlsx').onclick = exportaExcel;
     $$('boRitmo').onclick = exportaRitmo;

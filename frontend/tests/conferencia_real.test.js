@@ -98,20 +98,43 @@ async function abre(largura = 1440, tema, troca = {}){
   await page.waitForFunction(() => typeof P !== 'undefined' && P && document.getElementById('carga').hidden);
   return {page, ctx, erros};
 }
+/* escopo da Tabela do Back Office (gerência, MATRIZ ou par): pelo filtro do menu (#bosGcMenu, que vale para todas as
+   páginas desde 02/12/2026; o #boGc da Tabela fica escondido e segue o mesmo valor); sem o menu, pelo #boGc */
+async function escopoBo(page, v){
+  await page.selectOption(await page.$('#bosGcMenu') ? '#bosGcMenu' : '#boGc', v);
+}
 // entra pela tela de entrada (a casa volta para ela): {perfil: 'dir'} | {perfil: 'gc', gc} | {perfil: 'sv', gc, sv} |
 // {perfil: 'rota', gc, rota}
-async function entra(page, {perfil, gc, sv, rota}){
-  if(await page.isHidden('#entrada')) await page.click(await page.isHidden('#bo') ? '#btnCasa' : '#boCasa');
+async function entra(page, {perfil, gc, sv, rota, tela}){
+  if(await page.isHidden('#entrada')) await page.click(await page.isHidden('#bo') ? '#btnCasa'
+    : await page.isVisible('#boCasa') ? '#boCasa' : '#bosCasa');
   await page.click(`#entrada [data-perfil="${perfil}"]`);
   if(perfil === 'dir') return digitaSenha(page);
   // Back Office (Frente 1): senha própria e, depois dela, a gerência (as 16 separadas, sem grupos)
   if(perfil === 'bo'){
     await page.fill('#entSenha', SENHA_BO);
     await page.press('#entSenha', 'Enter');
-    await page.waitForSelector('#entOpcoes [data-gc]');
-    await page.click(`#entOpcoes [data-gc="${gc}"]`);
-    return page.waitForFunction(() => !document.getElementById('bo').hidden &&
-      document.getElementById('boCorpo').innerHTML !== '');
+    // desde 02/12/2026 a página abre direto depois da senha e a gerência se escolhe no filtro do menu (#bosGcMenu);
+    // o front antigo (antes x depois) ainda pede a gerência na caixa
+    await page.waitForFunction(() => !document.getElementById('bo').hidden ||
+      !!document.querySelector('#entOpcoes [data-gc]'));
+    if(await page.isVisible('#entOpcoes [data-gc]')) await page.click(`#entOpcoes [data-gc="${gc}"]`);
+    else if(gc){
+      const campo = await page.$('#bosGcMenu') ? '#bosGcMenu' : '#boGc';
+      if(await page.inputValue(campo) !== 'gc:' + gc){
+        await page.selectOption(campo, 'gc:' + gc);
+        await page.waitForFunction(([c, v]) => document.querySelector(c).value === v, [campo, 'gc:' + gc]);
+      }
+    }
+    // Back Office para staff: a página abre no Resumo; os blocos da Tabela e do Caderno partem da Tabela (o item do
+    // menu tem o id da barra de antes); front sem o BOS já abre nela
+    await page.waitForFunction(() => !document.getElementById('bo').hidden &&
+      (document.getElementById('boCorpo').innerHTML !== '' || !!(document.getElementById('bosCorpo') || {}).innerHTML));
+    if(tela === null) return;
+    await page.evaluate(() => { const e = typeof BOS !== 'undefined' && BOS.estado();
+      if(e && e.tela !== 'tabela') document.getElementById('boAba-tabela').click(); });
+    return page.waitForFunction(() => document.getElementById('boCorpo').innerHTML !== '' &&
+      !!document.getElementById('boCorpo').offsetParent);
   }
   await page.click(`#entOpcoes [data-gc="${gc}"]`);
   if(perfil === 'sv') await page.click(`#entOpcoes [data-sv="${sv}"]`);
@@ -2314,13 +2337,13 @@ describe('Back Office com dado real (Frente 1)', {skip: pular}, () => {
     // uma gerência sozinha (todas as 16), a MATRIZ e um grupo de duas
     await entra(page, {perfil: 'bo', gc: GCS[0]});
     for(const g of GCS){
-      await page.selectOption('#boGc', 'gc:' + g);
+      await escopoBo(page, 'gc:' + g);
       await page.waitForFunction(g => document.getElementById('boGc').value === g, 'gc:' + g);
       resumo.push(...await BO_INV.confereBackOffice(page, P, O, [g], `GC.${g}`));
     }
     for(const [chave, gcs] of [['MATRIZ', MATRIZ], ['IT+MO', ['IT', 'MO'].filter(x => P.DATA[x])]]){
       if(gcs.length < 2) continue;
-      await page.selectOption('#boGc', 'grp:' + chave);
+      await escopoBo(page, 'grp:' + chave);
       await page.waitForFunction(v => document.getElementById('boGc').value === v, 'grp:' + chave);
       await BO_INV.confereBackOffice(page, P, O, gcs, chave);
     }
@@ -2372,7 +2395,7 @@ describe('Back Office com dado real (Frente 1)', {skip: pular}, () => {
     const feitos = [];
     for(const [escopo, nivel, nome] of [['gc:' + GCS[0], 'sv', GCS[0]], ['grp:MATRIZ', 'gc', 'MATRIZ']]){
       if(escopo === 'grp:MATRIZ' && MATRIZ.length < 3) continue;
-      await page.selectOption('#boGc', escopo);
+      await escopoBo(page, escopo);
       await page.selectOption('#boNivel', nivel);
       await page.waitForFunction(([e, n]) => document.getElementById('boGc').value === e &&
         document.getElementById('boNivel').value === n, [escopo, nivel]);
@@ -2418,7 +2441,7 @@ describe('Back Office com dado real (Frente 1)', {skip: pular}, () => {
       for(const [escopo, nivel] of [['gc:' + GCS[0], 'gc'], ['gc:' + GCS[0], 'sv'], ['gc:' + GCS[0], 'rota'],
                                     ['grp:MATRIZ', 'sv']]){
         if(escopo === 'grp:MATRIZ' && MATRIZ.length < 3) continue;
-        await page.selectOption('#boGc', escopo);
+        await escopoBo(page, escopo);
         await page.selectOption('#boNivel', nivel);
         await page.waitForFunction(([e, n]) => document.getElementById('boGc').value === e &&
           document.getElementById('boNivel').value === n && document.getElementById('boCorpo').innerHTML !== '', [escopo, nivel]);
@@ -2440,7 +2463,7 @@ describe('Back Office com dado real (Frente 1)', {skip: pular}, () => {
     if(MATRIZ.length < 3) return;
     const {page, ctx, erros} = await abre(1440);
     await entra(page, {perfil: 'bo', gc: GCS[0]});
-    await page.selectOption('#boGc', 'grp:MATRIZ');
+    await escopoBo(page, 'grp:MATRIZ');
     await page.waitForFunction(() => document.getElementById('boGc').value === 'grp:MATRIZ');
     const r = await page.evaluate(gcs => {
       const m = montaRitmo(P, BO.escopoRitmo());
@@ -2507,8 +2530,11 @@ describe('Caderno de Vendas com dado real (Frente 2)', {skip: pular}, () => {
     await page.waitForFunction(() => !document.getElementById('cad').hidden &&
       document.getElementById('cadFolhas').innerHTML !== '');
   };
+  // a gerência do Caderno segue o filtro do menu do Back Office (o #cadGc fica escondido, 02/12/2026): com o menu,
+  // escolhe por ele; front antigo (antes x depois), pelo #cadGc como antes
   const escolhe = async (page, campo, valor) => {
-    await page.selectOption('#' + campo, valor);
+    if(campo === 'cadGc' && await page.$('#bosGcMenu')) await page.selectOption('#bosGcMenu', 'gc:' + valor);
+    else await page.selectOption('#' + campo, valor);
     await page.waitForFunction(([c, v]) => document.getElementById(c).value === v, [campo, valor]);
   };
 
@@ -2784,7 +2810,7 @@ describe('Caderno de Vendas com dado real (Frente 2)', {skip: pular}, () => {
     for(const {page} of [novo, velho]) await entra(page, {perfil: 'bo', gc: GCS[0]});
     for(const escopo of ['gc:' + GCS[0], 'gc:G2', 'grp:MATRIZ']) for(const nivel of ['gc', 'sv', 'rota']){
       for(const {page} of [novo, velho]){
-        await page.selectOption('#boGc', escopo);
+        await escopoBo(page, escopo);
         await page.selectOption('#boNivel', nivel);
         await page.waitForFunction(([e, n]) => document.getElementById('boGc').value === e &&
           document.getElementById('boNivel').value === n && document.getElementById('boCorpo').innerHTML !== '', [escopo, nivel]);
@@ -2944,8 +2970,11 @@ describe('Caderno do vendedor com dado real (PN-78)', {skip: pular}, () => {
   const REF = 'a070d16';
   const daMain = arq => { try { return execSync(`git show ${REF}:frontend/${arq}`, {cwd: path.resolve(FRONT, '..'),
     stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024}).toString(); } catch(e) { return null; } };
+  // a gerência do Caderno segue o filtro do menu do Back Office (o #cadGc fica escondido, 02/12/2026): com o menu,
+  // escolhe por ele; front antigo (antes x depois), pelo #cadGc como antes
   const escolhe = async (page, campo, valor) => {
-    await page.selectOption('#' + campo, valor);
+    if(campo === 'cadGc' && await page.$('#bosGcMenu')) await page.selectOption('#bosGcMenu', 'gc:' + valor);
+    else await page.selectOption('#' + campo, valor);
     await page.waitForFunction(([c, v]) => document.getElementById(c).value === v, [campo, valor]);
   };
   const vaiCaderno = async page => {
@@ -3142,5 +3171,149 @@ describe('Caderno do vendedor com dado real (PN-78)', {skip: pular}, () => {
     for(const k of ks) assert.equal(fotos[0][k], fotos[1][k], k);
     console.log(`# Caderno do vendedor: antes x depois contra ${REF} (dado real): ${ks.length} telas idênticas — ` +
       `${GCS.length} folhas de GC, ${ks.filter(k => /^SV\./.test(k)).length} de SV, aba Tabela, Executiva e cards da G2`);
+  });
+});
+
+/* Back Office para staff com dado real (02/12/2026; backoffice_staff.js). Invariantes em backoffice_staff_invariantes.js
+   (recontagem INDEPENDENTE do payload, as mesmas da Parte AT): (a) G2, AT, GU, RI e PO, cada uma na GC, na 1ª supervisão
+   e numa rota: cartões, medidores, ICS faltam e a cor, NN/TaB, mapa e cada prioridade, com a tabela-resumo só de
+   totais e códigos; (b) antes x depois contra a main (REF_PRE_BOS) com o mesmo payload: Tabela (HTML e Excel), Caderno
+   GC/SV e do vendedor, Executiva e cards; (c) 360/390/1000/1366/1440 px, menu aberto e recolhido. O estado do dia (dia
+   útil ou fechamento) é o do payload: a tabela diz qual foi conferido. */
+const BOS_INV = require('./backoffice_staff_invariantes.js');
+describe('Back Office para staff com dado real', {skip: pular}, () => {
+  const P = JSON.parse(fs.readFileSync(PAYLOAD, 'utf-8'));
+  const GCS = ['G2', 'AT', 'GU', 'RI', 'PO'].filter(g => P.DATA[g]);
+  const REF = '0e09f32';
+  const FRONT_PRE = (() => { try {
+    const arq = f => execSync(`git show ${REF}:frontend/${f}`, {cwd: path.resolve(FRONT, '..'), stdio: ['ignore', 'pipe', 'ignore']}).toString();
+    return Object.fromEntries(['index.html', 'css/app.css', 'js/app.js', 'js/backoffice.js'].map(f => { const t = arq(f); return ['/' + f, () => t]; }));
+  } catch(e) { return null; } })();
+  const naFaixa = async (page, {sv = '', rota = ''}) => {
+    await page.selectOption('#bosSv', sv); await page.waitForFunction(v => BOS.estado().sv === v, sv);
+    if(rota){ await page.selectOption('#bosRota', rota); await page.waitForFunction(v => BOS.estado().rota === v, rota); }
+  };
+
+  test('(a) G2, AT, GU, RI e PO: GC, 1ª supervisão e uma rota = a recontagem do payload', async () => {
+    const {page, ctx, erros} = await abre(1440);
+    await entra(page, {perfil: 'bo', gc: GCS[0], tela: null});
+    const linhas = [];
+    for(const gc of GCS){
+      await page.selectOption('#bosGcMenu', 'gc:' + gc);
+      await page.waitForFunction(g => BOS.estado().gc === g, gc);
+      const svs = await page.evaluate(() => [...document.querySelectorAll('#bosSv option')].map(o => o.value).filter(v => v && v !== 'Neutraliza'));
+      await naFaixa(page, {sv: svs[0]});
+      const rota = await page.evaluate(() => [...document.querySelectorAll('#bosRota option')].map(o => o.value).filter(Boolean)[0]);
+      for(const e of [{gc}, {gc, sv: svs[0]}, {gc, sv: svs[0], rota}]){
+        await naFaixa(page, e);
+        const tela = await page.evaluate(BOS_INV.LE_RESUMO);
+        const r = BOS_INV.compara(P, e, tela);
+        assert.deepEqual(r.dif, [], `${gc} ${e.sv || ''} ${e.rota || ''}`);
+        const c = r.x.cards, n = r.x.tab34.filter(l => l.faltam != null).length;
+        linhas.push(`${(e.rota ? 'Rota ' + e.rota : e.sv || 'GC.' + gc).padEnd(10)} | base ${String(c.base).padStart(5)} | sem ${String(c.semcompra).padStart(4)} ` +
+          `(hoje ${String(c.semHoje).padStart(3)}) | vol ${c.volume} | cob ${c.coberturas.padStart(7)} | VZ ${c.vz == null ? '—' : c.vz} | ` +
+          `ICS faltam ${n} itens | mapa ${Object.keys(r.x.mapa).length} rotas | prioridades ${r.x.prios.map(p => p.id).join('+') || '—'}`);
+      }
+      await naFaixa(page, {});
+    }
+    console.log(`# Back Office para staff, dado real (${P.FECHAMENTO ? 'fechamento ' + P.MES_LABEL : 'dia útil ' + P.DIA_HOJE + '/' + P.TOTAL_DIAS_UTEIS}):\n` +
+      linhas.map(l => '#   ' + l).join('\n'));
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(b) antes x depois contra a main: Tabela (HTML e Excel), Caderno GC/SV e do vendedor, Executiva e cards', {skip: false}, async (t) => {
+    if(!FRONT_PRE){ t.skip('sem o histórico do git'); return; }
+    const novo = await abre(1440), velho = await abre(1440, undefined, FRONT_PRE);
+    for(const pg of [novo, velho]) await entra(pg.page, {perfil: 'bo', gc: 'G2'});
+    let n = 0;
+    for(const escopo of [...GCS.map(g => 'gc:' + g), 'grp:MATRIZ', 'grp:GU+PO', 'grp:UR+RI'])
+      for(const nivel of ['gc', 'sv', 'rota']){
+        for(const {page} of [novo, velho]){
+          await escopoBo(page, escopo);
+          await page.waitForFunction(e => document.getElementById('boGc').value === e, escopo);
+          await page.selectOption('#boNivel', nivel);
+          await page.waitForFunction(v => document.getElementById('boNivel').value === v, nivel);
+        }
+        assert.equal(await novo.page.innerHTML('#boCorpo'), await velho.page.innerHTML('#boCorpo'), `Tabela ${escopo} ${nivel}`);
+        n++;
+      }
+    // Excel da Tabela: as células (a aba de dados; a de Metadados também) iguais
+    const lib = (() => { try { return require(require.resolve('exceljs', {paths: [path.resolve(FRONT, '..')]})); } catch(e) { return null; } })();
+    if(lib){
+      const arq = require.resolve('exceljs/dist/exceljs.min.js', {paths: [path.resolve(FRONT, '..')]});
+      const cel = [];
+      for(const {page} of [novo, velho]){
+        await page.unroute(/cdnjs\.cloudflare\.com/);
+        await page.route(/cdnjs\.cloudflare\.com/, r => /exceljs/.test(r.request().url()) ? r.fulfill({status: 200,
+          contentType: 'text/javascript', headers: {'access-control-allow-origin': '*'}, body: fs.readFileSync(arq)}) : r.abort());
+        await escopoBo(page, 'gc:G2');
+        await page.waitForFunction(() => document.getElementById('boGc').value === 'gc:G2');
+        const [d] = await Promise.all([page.waitForEvent('download'), page.click('#boXlsx')]);
+        const wb = new lib.Workbook(); await wb.xlsx.load(fs.readFileSync(await d.path()));
+        cel.push([d.suggestedFilename(), wb.worksheets.map(w => [w.name, w.getSheetValues()])]);
+      }
+      assert.deepEqual(cel[0], cel[1], 'Excel da Tabela idêntico');
+    }
+    // Caderno GC e SV (a G2 e cada supervisão dela) e o do vendedor (a 1ª rota de cada SV)
+    for(const {page} of [novo, velho]){
+      await page.click('#boAba-caderno');
+      await page.waitForFunction(() => !document.getElementById('cad').hidden && document.getElementById('cadFolhas').innerHTML !== '');
+    }
+    await velho.page.selectOption('#cadGc', 'G2');
+    for(const {page} of [novo, velho]) await page.waitForFunction(() => document.getElementById('cadGc').value === 'G2');
+    const lado = async (page, nivel, sv, rota) => {
+      await page.selectOption('#cadNivel', nivel);
+      if(sv) await page.selectOption('#cadSv', sv);
+      if(rota) await page.selectOption('#cadRota', rota);
+      await page.waitForTimeout(150);
+      return page.innerHTML('#cadFolhas');
+    };
+    assert.equal(await lado(novo.page, 'gc'), await lado(velho.page, 'gc'), 'Caderno GC.G2');
+    const svs = await novo.page.$$eval('#cadSv option', os => os.map(o => o.value));
+    for(const sv of svs){ assert.equal(await lado(novo.page, 'sv', sv), await lado(velho.page, 'sv', sv), `Caderno ${sv}`); n++; }
+    if(await novo.page.$('#cadNivel option[value="cv"]')) for(const sv of svs){
+      await novo.page.selectOption('#cadNivel', 'cv'); await novo.page.selectOption('#cadSv', sv);
+      const r = await novo.page.$$eval('#cadRota option', os => os.map(o => o.value)[0]);
+      if(!r) continue;
+      assert.equal(await lado(novo.page, 'cv', sv, r), await lado(velho.page, 'cv', sv, r), `Caderno do vendedor ${r}`); n++;
+    }
+    await novo.ctx.close(); await velho.ctx.close();
+    // o painel: Executiva e cards da G2
+    const pn = await abre(1440), pv = await abre(1440, undefined, FRONT_PRE);
+    for(const {page} of [pn, pv]) await entra(page, {perfil: 'gc', gc: 'G2'});
+    const semTam = h => String(h).replace(/ style="font-size: [\d.]+px;"/g, '');
+    assert.equal(semTam(await pn.page.innerHTML('#exec')), semTam(await pv.page.innerHTML('#exec')), 'Executiva G2');
+    for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
+      for(const {page} of [pn, pv]) await page.evaluate(a => { const b = document.querySelector(`.tab[data-g="${a}"]`); if(b) b.click(); }, aba);
+      assert.equal(semTam(await pn.page.innerHTML('#lista')), semTam(await pv.page.innerHTML('#lista')), `cards ${aba}`);
+    }
+    console.log(`# Back Office para staff: antes x depois contra ${REF} (dado real): ${n} telas da Tabela e do Caderno idênticas, ` +
+      `Excel da Tabela idêntico${lib ? '' : ' (pulado: sem exceljs)'}, Executiva e cards da G2 idênticos`);
+    await pn.ctx.close(); await pv.ctx.close();
+  });
+
+  test('(c) 360/390/1000/1366/1440 px, menu aberto e recolhido: sem rolagem lateral, nada cortado, sem erro', async () => {
+    const tab = [];
+    for(const largura of [360, 390, 1000, 1366, 1440]){
+      const {page, ctx, erros} = await abre(largura);
+      await entra(page, {perfil: 'bo', gc: 'G2', tela: null});
+      for(const rec of largura >= 1000 ? [false, true] : [false]){
+        if(rec) await page.click('#bosRecolhe');
+        for(const t of ['resumo', 'base', 'semcompra', 'tendencia', 'dim', 'evolucao', 'ics', 'nn', 'tab', 'vz', 'estrutura']){
+          await page.evaluate(t => BOS.vai(t), t);
+          await page.waitForFunction(t => BOS.estado().tela === t, t);
+          const g = await page.evaluate(() => ({sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth,
+            corta: [...document.querySelectorAll('#bosCorpo .bosCardN, #bosCorpo .bosPrioTx b, #bosMenu .bosMItN')]
+              .filter(e => e.scrollWidth > e.clientWidth + 1).length}));
+          assert.ok(g.sw <= g.cw, `${largura}${rec ? ' recolhido' : ''} ${t}: rolagem lateral`);
+          assert.equal(g.corta, 0, `${largura} ${t}: número cortado`);
+        }
+        tab.push(`${largura}${rec ? ' recolhido' : ''}`);
+      }
+      assert.deepEqual(erros, [], `${largura}: erro no console`);
+      await ctx.close();
+    }
+    console.log(`# Back Office para staff (dado real, G2): 11 telas sem rolagem lateral nem número cortado em ${tab.join(', ')}`);
   });
 });
