@@ -278,10 +278,10 @@ Rota abre no **Volume** — desde a PN-60 ela TEM a aba Executiva (botão **Rota
 > exporta o que a cascata já calcula.
 
 **Como entra.** Na tela de entrada há um 5º botão, **BACK OFFICE**. Ele abre a mesma caixa da Diretoria, com o campo
-**Senha** (uma senha, própria; "Senha incorreta" com a mesma mensagem da Diretoria) e, depois dela, uma 2ª etapa que
-pede a **gerência**: as **16 separadas**, sem os grupos da entrada normal e **todas habilitadas** (a lista
-`CONFIG.GC_LIBERADAS`, que limita Gerência, Supervisão e Rota, não vale aqui). Escolhida a gerência, abre a **página do
-Back Office**, no lugar do painel. O acesso fica guardado no aparelho até a virada das 05:00 ou até a **casa**, como nos
+**Senha** (uma senha, própria; "Senha incorreta" com a mesma mensagem da Diretoria). Desde 02/12/2026 (pedido da Karen)
+**não há 2ª etapa**: a senha abre direto a **página do Back Office**, no lugar do painel, na gerência do acesso guardado
+ou na 1ª com dados, e a gerência se escolhe pelo filtro do menu lateral (ver "Back Office para staff"; todas as 16
+habilitadas: a lista `CONFIG.GC_LIBERADAS`, que limita Gerência, Supervisão e Rota, não vale aqui). O acesso fica guardado no aparelho até a virada das 05:00 ou até a **casa**, como nos
 outros perfis (recarregar no mesmo dia não pede a senha de novo); o cabeçalho mostra **"Back Office"** e o escopo.
 A senha **não fica no repositório**: em `frontend/js/config.js` há só o hash (`CONFIG.BACKOFFICE_SENHA_HASH`), pela mesma
 conta das senhas da Diretoria (SHA-256 de `drotas:` + a senha sem espaços nas pontas e em MAIÚSCULAS). O **teste-guarda**
@@ -293,7 +293,8 @@ passou a valer também para esta. Continua **não sendo segurança**: os dados e
 
 - **Gerência**: as 16 sozinhas e, num grupo "Agrupada", a **MATRIZ** (GC.G1 + GC.G2 + GC.G3) e os pares que já existem
   no painel (PA+DI, GU+PO, IT+MO, UR+RI). A troca é feita **dentro da página**: dá para ir de uma gerência sozinha para
-  uma agrupada e voltar sem passar pela entrada.
+  uma agrupada e voltar sem passar pela entrada. Desde 02/12/2026 o seletor que aparece é o **Gerência do menu
+  lateral** (as mesmas opções; vale para todas as páginas); o desta barra fica escondido, com o mesmo valor.
 - **Nível**: Gerência, Supervisão ou Rota.
 - **Exportar Excel** e **Painel de ritmo**.
 
@@ -699,6 +700,105 @@ data vem do payload. `montaCadernoVendedor(P, escopo)` é pura (sem DOM, sem `ON
 SV.G2.1), uma **segmentada** (ex.: 411, na AT) e uma **Cokenet** (ex.: T07 na SV.G3.3, que herda o segmento da G3,
 ou T24 na SV.PA.4). Hoje, sem a carteira, dá para ver o placar, o cabeçalho, o rodapé, a frase de indisponível e o
 verso.
+
+### Back Office para staff (menu lateral, Resumo com prioridades e telas por item)
+
+> 02/12/2026. Só front (`frontend/js/backoffice_staff.js`, global `BOS`). **Nenhum número novo e nenhum número do
+> painel muda**: cada valor sai das funções que o painel já usa (`agrega`, `ritmoGrupo`, `itensEm100`, `rotasInc`,
+> `agendaDe`, `dimDados`, `evoDe`, `NUCLEO.mesAnterior`, `noDia`, `doRoster`...). A Tabela por categoria (R-BO-03), o
+> Excel dela e o Caderno (GC, SV e vendedor) ficam como estavam; o menu só os abre.
+
+**Entrada (pedido da Karen, 02/12/2026).** O BACK OFFICE pede **só a senha** (o mesmo hash, a mesma mensagem, a
+sessão com `v: SESSAO_VERSAO` e a virada das 05:00 de sempre). Não há mais a 2ª etapa da caixa: a página abre direto
+**na gerência do acesso guardado** (quando o guardado foi descartado na virada do dia ou por ser de uma versão antiga)
+ou, sem ele, **na 1ª gerência com dados**. A casa apaga o acesso e esquece a gerência. A Diretoria não muda.
+
+**Gerência: um filtro só, no menu.** O seletor **Gerência** do menu lateral vale para **todas as páginas** (Resumo, as
+telas novas, a Tabela e o Caderno) e fica no acesso guardado (recarregar reabre nela). Ele tem as 16 gerências
+separadas e, no grupo "Agrupada", a **MATRIZ** e os pares (PA+DI, GU+PO, IT+MO, UR+RI). **As visões agrupadas valem só
+na Tabela** (lado a lado, sem soma, R-BO-03); nas outras páginas, que são sempre de uma gerência, um grupo vale como a
+**1ª gerência dele** (decisão da Karen, 02/12/2026). Os seletores de gerência da Tabela (`#boGc`) e do Caderno
+(`#cadGc`) continuam no HTML, com o mesmo valor, mas não aparecem.
+
+**Menu lateral (escuro).** "COMERCIAL BANDEIRANTES", "Back Office", "Desempenho de Rotas · GC.xx", a caixa com o
+**ritmo esperado** (`PACE_ONTEM_PCT`), "Dia útil D de T · mês" (no fechamento, "Fechamento <mês>") e "Dados até dd/mm ·
+online hh:mm". Seções, com o número à direita:
+
+| Seção | Telas (número) |
+|---|---|
+| Visão geral | Resumo (ICS) |
+| Clientes | Base de clientes (base) · Análise sem compra (sem compra no mês) |
+| Volume | Tendência por categoria (x/5) · Cliente · canal · marca · KA (em construção) · Evolução mês e ano (em construção) |
+| Coberturas | ICS GC (x/n) · Novos Negócios (x/n) · Todos a Bordo 3.0 (itens em 100%) |
+| Outros | Venda Zero (a reverter) · Estrutura comercial (n rotas) |
+| Já existentes | Tabela por categoria · Caderno de Vendas |
+
+Rodapé: **Exportar tudo (Excel)**, **Atualizar**, **Entrada** e o crédito. No PC o menu é fixo e recolhe («/»); abaixo
+de 1000 px vira uma faixa que rola de lado no topo (a página nunca rola de lado).
+
+**Faixa de filtros** (só nas telas novas): Supervisão (as visíveis + "Neutraliza"), Rota (as da supervisão, ou as da
+gerência), Dia de visita (Todos, Hoje, Seg…Sáb), Canal e Key Account. Dia vale só nas telas de clientes; Canal e KA
+nas de clientes e na Cliente · canal · marca · KA; fora delas ficam desabilitados com o `title` "Vale só para as
+telas de clientes". À direita: **Painel de ritmo** (o mesmo `RT.exporta`, com o escopo da faixa: gerência = as
+páginas da GC e das SVs; supervisão = a dela; Neutraliza = a gerência; rota = a supervisão dela) e **Exportar Excel**.
+
+**Resumo.** Título "Resumo da gerência / da supervisão / da rota" com a etiqueta do dia.
+
+1. **Prioridades de hoje**: a barra da agenda (já compraram x sem compra, `agendaDe`) e até cinco itens numerados, em
+   ordem fixa; o que não tem nada a mostrar some e a numeração segue. (1) **Venda Zero**: o `gap` do escopo, em
+   equipamentos, e as 3 rotas de maior gap (empate: menor código); some com 0 e no fechamento. (2) **Sem compra**:
+   "Visitar os N clientes sem compra da agenda de hoje" + "Mais na X (n), Y (n) e Z (n)" e a Neutraliza à parte; em
+   dia não útil, o sem compra do mês. (3) **ICS GC**: os itens fora do ritmo (sem Imperdoáveis e sem a VZ) pelos
+   clientes que faltam, com a supervisão (ou rota) mais distante. (4) **Atenção**: a unidade com MAIS indicadores
+   abaixo (volume fora da tendência — no fechamento, Real ÷ Meta — e ICS/NN fora do ritmo, cada item uma vez);
+   desempate pela menor tendência de Refrigerantes, depois o menor código; fora Neutraliza e ocultas; não existe no
+   nível rota. (5) **Estrutura**: rota sem vendedor (fora Neutraliza, virtuais e EV*), supervisão sem supervisor e
+   gerência sem `GERENTE_NOMES`. Cada item tem "Abrir … →".
+2. **Cartões**: CLIENTES (Base, Compraram + % da base, Sem compra + "% · n hoje") e RESULTADO (Volume x/5 com as
+   categorias abaixo, Coberturas x/n = ICS GC + Novos Negócios, Venda Zero a reverter + meta). Os mesmos números dos
+   cards e KPIs do painel; cada cartão abre a tela dele. **Coberturas** soma os dois KPIs do painel (ARTD KO conta
+   nos dois, como lá): o protótipo mostrava 9/13 com ARTD uma vez só.
+3. **Os 5 medidores da Executiva** (o mesmo HTML: o `pintaMedidores` do painel, desenhado e copiado; o `#exGauges` do
+   painel volta intacto). Clicar abre a Tendência por categoria.
+4. **ICS GC · quantos clientes faltam**: item · faltam · real/meta · GC · cada supervisão, por faltam decrescente e
+   "meta ok" no fim, com o selo "x de n no ritmo (ICS GC + Novos Neg.)". **Cor pelo ritmo do dia**: verde no ritmo
+   (`onPace`); âmbar até 10 p.p. abaixo do ritmo esperado; vermelho mais que isso, com ▼; "—" sem meta.
+5. **Novos Negócios e Todos a Bordo** lado a lado (Todos a Bordo só nas rotas com o item, `rotasInc`).
+6. **Mapa de calor por rota**, um bloco por supervisão: % comprou (verde ≥ 90 · âmbar 80–89 · vermelho < 80), sem
+   compra hoje (âmbar 5–9 · vermelho ≥ 10) e VZ a reverter (âmbar 10–19 · vermelho ≥ 20). A Neutraliza vem por último,
+   em cinza, com a etiqueta e a VZ "—".
+7. **Por supervisão** (na supervisão, por rota): rotas, base, compraram, sem compra, Vol. x/5, Cob. x/n e VZ; o total
+   em cima e a Neutraliza por último, em itálico.
+
+As faixas, os 10 p.p. e o "3 rotas" das prioridades são constantes no topo do `backoffice_staff.js`
+(`FAIXAS_MAPA`, `AMBAR_PP`, `TOP_PRIORIDADE`), não no `config.js`.
+
+**Telas por item.** **Base de clientes** e **Análise sem compra** (Todos = `SEM_COMPRA_MES`; Hoje = `SEM_COMPRA_HOJE`
+da agenda, com quem pediu online riscado): cartões, "Por dia de visita" (`noDia`), "Por rota" e a lista com busca por
+nome, PV ou rede (até `CONFIG.LIMITE_LISTA` na tela, "+ N clientes"; a lista inteira no Excel); sem virtuais, EV* e
+ocultas. **Tendência por categoria**: a matriz unidade x 5 macros (% em destaque, "Meta · Real" embaixo; verde ≥ 100).
+**Cliente · canal · marca · KA**: os modos do "Abrir por" da Executiva (`dimDados`), com a nota da Meta NEG e o
+seletor de categoria. **Evolução**: o mês atual x `MES_ANTERIOR`. **ICS GC / Novos Negócios / Todos a Bordo**: a
+matriz item x (total + supervisões + Neutraliza) com a régua de cor do Resumo. **Venda Zero**: por rota (Meta · Real ·
+Reverter · peso), Neutraliza fora, equipamentos num bloco recolhido; no fechamento, "Venda Zero indisponível no
+fechamento". **Estrutura**: gerência → supervisões → rotas, com as faltas destacadas (ocultas e virtuais fora).
+
+**"Em construção"** só em três pontos, porque o dado não existe no payload: a tendência por cliente/canal/KA, a marca
+e o ano anterior.
+
+**Fechamento**: "Realizado x Meta" no lugar da tendência, Venda Zero indisponível e "Fechamento <mês>" na etiqueta e no
+menu; o Painel de ritmo fica desabilitado, como no painel.
+
+**Excel.** "Exportar Excel" (faixa) = o que a tela mostra; "Exportar tudo (Excel)" (menu) = uma aba por tela + a de
+**Metadados** (filtros, data do payload, hora do online e a regra de cada coluna). ExcelJS pelo `CONFIG.CDN`, números
+como número já arredondados, "—" = célula vazia, nenhuma fórmula. Nome `BackOffice_<Tela|Completo>_<GC>_AAAAMMDD.xlsx`
+com a data do **payload** (`RT.diaArq()`).
+
+**Testes.** Parte AT do `front.test.js` e `frontend/tests/backoffice_staff_invariantes.js` (recontagem INDEPENDENTE
+do payload, sem nenhuma função do front); com dado real, o bloco "Back Office para staff com dado real" do
+`conferencia_real.test.js` (G2, AT, GU, RI e PO na GC, na 1ª supervisão e numa rota; antes x depois contra a main
+`0e09f32`: Tabela em HTML e Excel, Caderno GC/SV e do vendedor, Executiva e cards; 360 a 1440 px com o menu aberto e
+recolhido).
 
 ### Telas
 

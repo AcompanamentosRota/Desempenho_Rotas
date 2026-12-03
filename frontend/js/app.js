@@ -2517,9 +2517,12 @@ const gcValida = u => typeof u==='string' && (ehGrupo(u) || todasGcs().includes(
 // nome de quem entrou na Diretoria: um dos nomes de CONFIG.DIRETORIA_NOMES (outro valor guardado não vale); '' = sem nome
 const nomeDiretoria = q => typeof q==='string' && Object.values(CONFIG.DIRETORIA_NOMES || {}).includes(q) ? q : '';
 /* Back Office: as 16 gerências, sempre sozinhas (sem grupos) e todas habilitadas — CONFIG.GC_LIBERADAS não vale aqui e
-   gerência sem dados abre a página mesmo assim (as tabelas mostram "indisponível"). A visão agrupada (MATRIZ e os
-   grupos de duas) é escolhida DENTRO da página, nunca na entrada. */
+   gerência sem dados abre a página mesmo assim (as tabelas mostram "indisponível"). Desde 02/12/2026 (pedido da Karen)
+   a entrada pede SÓ a senha: a página abre na gerência da sessão guardada (se houver) ou na 1ª com dados, e a gerência
+   (e a visão agrupada: MATRIZ e os grupos de duas) é escolhida DENTRO da página, no filtro do menu lateral. */
 const gcBackOffice = g => typeof g==='string' && todasGcs().includes(g);
+let _gcBoGuardada = '';        // gerência do último acesso Back Office guardado (mesmo descartado), para abrir nela
+const gcInicialBo = () => gcBackOffice(_gcBoGuardada) ? _gcBoGuardada : primeiraGc();
 function validaAcesso(a){
   const perfil = a && a.perfil;
   if(perfil==='dir') return {perfil, gc:'', sv:'', rota:'', quem:nomeDiretoria(a.quem)};
@@ -2564,6 +2567,8 @@ function mostraEntrada(msg){
 }
 // casa, virada do dia ou acesso que não vale mais: apaga o acesso guardado e volta para a entrada
 function saiDoAcesso(msg){
+  // Back Office: a virada do dia (e o acesso que não vale mais) lembra a gerência para a próxima entrada; a casa, não
+  _gcBoGuardada = msg && ACESSO && ACESSO.perfil==='bo' ? ACESSO.gc : '';
   ACESSO = null;
   apagaSessao();
   mostraEntrada(msg);
@@ -2574,6 +2579,7 @@ function saiDoAcesso(msg){
 function entradaOuAcesso(){
   const s = leSessao();
   if(!s) return mostraEntrada('');
+  if(s.perfil==='bo' && gcBackOffice(s.gc)) _gcBoGuardada = s.gc;
   // perfil com senha (Diretoria, Back Office) guardado antes dela (sem v): pede a senha de novo
   if(PERFIL_SENHA[s.perfil] && s.v!==SESSAO_VERSAO){
     apagaSessao(); return mostraEntrada(s.perfil==='bo' ? MSG_ENTRADA.senhaBo : MSG_ENTRADA.senha);
@@ -2646,12 +2652,7 @@ function pintaCaixa(){
   $('entVoltar').hidden = !gc && !PERFIL_SENHA[perfil];
   if(naSenha()) return pintaSenha();
   let html;
-  /* Back Office: as 16 gerências SEPARADAS (sem os grupos de GC_GRUPOS) e todas habilitadas; a visão agrupada
-     (MATRIZ, PA+DI, GU+PO, IT+MO, UR+RI) fica dentro da página. */
-  if(perfil==='bo'){
-    $('entCaixaSub').textContent = 'Escolha a gerência';
-    html = todasGcs().map(g => opcaoCaixa('gc', g, rotuloGc(g))).join('');
-  } else if(!gc){
+  if(!gc){
     $('entCaixaSub').textContent = 'Escolha a gerência';
     html = opcoesGc().map(o => opcaoCaixa('gc', o.chave, o.rotulo + (!o.livre ? ' · em breve' : o.ok ? '' : ' · sem dados'),
                                           !o.ok)).join('');
@@ -2707,8 +2708,8 @@ async function confereSenha(){
   catch(e) { ok = false; }
   finally { _conferindo = false; }
   if(!CAIXA || CAIXA.perfil!==perfil || $('entSenha')!==campo) return;     // a caixa fechou enquanto conferia
-  // Diretoria entra direto; Back Office vai para a 2ª etapa, a gerência
-  if(ok && perfil==='bo'){ CAIXA = {...CAIXA, senhaOk:true}; return pintaCaixa(); }
+  // Diretoria entra direto; o Back Office também (só a senha): na gerência guardada ou na 1ª com dados
+  if(ok && perfil==='bo') return entraCom({perfil, gc:gcInicialBo()});
   if(ok) return entraCom({perfil, quem});
   falha(MSG_SENHA.incorreta);
 }
@@ -2717,8 +2718,8 @@ $('entOpcoes').onclick = e => {
   if(!b || b.disabled || !CAIXA || naSenha()) return;
   const {perfil} = CAIXA;
   if(b.dataset.gc!=null){
-    // Gerência e Back Office entram na gerência escolhida; Supervisão e Rota vão para a 2ª etapa
-    if(perfil==='gc' || perfil==='bo') return entraCom({perfil, gc:b.dataset.gc});
+    // Gerência entra na gerência escolhida; Supervisão e Rota vão para a 2ª etapa
+    if(perfil==='gc') return entraCom({perfil, gc:b.dataset.gc});
     CAIXA = {...CAIXA, gc:b.dataset.gc};
     return pintaCaixa();
   }

@@ -5,8 +5,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
 
 ## Estrutura e comandos
 
-- `frontend/`: site publicado. JS clássico (sem build, sem módulos ES): `config.js` → `nucleo.js` → `app.js` → `resumo.js` → `ritmo.js` → `backoffice.js` → `caderno_planilha.js` (dados da planilha de segmentação, gerado) → `caderno_planilha_cv.js` (a do caderno do vendedor, cargo CONSULTOR, gerado) → `caderno_vendedor.js` → `caderno.js` → `main.js`,
-  todos com `defer` e compartilhando globais (`P`, `DATA`, `sel`, `RS`, `RT`, `BO`, `CAD`, `NUCLEO`...). Dados em `frontend/data/` (gerados, não editar à mão).
+- `frontend/`: site publicado. JS clássico (sem build, sem módulos ES): `config.js` → `nucleo.js` → `app.js` → `resumo.js` → `ritmo.js` → `backoffice_staff.js` → `backoffice.js` → `caderno_planilha.js` (dados da planilha de segmentação, gerado) → `caderno_planilha_cv.js` (a do caderno do vendedor, cargo CONSULTOR, gerado) → `caderno_vendedor.js` → `caderno.js` → `main.js`,
+  todos com `defer` e compartilhando globais (`P`, `DATA`, `sel`, `RS`, `RT`, `BOS`, `BO`, `CAD`, `NUCLEO`...). Dados em `frontend/data/` (gerados, não editar à mão).
 - `backend/`: `odata/` (cópia do kit `C:\Users\luan.arantes\Documents\Teste_ODATA`, sem pandas), `gerador/`, `scripts/`, `tests/`.
 - Testes (sem rede, stdlib `unittest`): `cd backend && python -m unittest discover -s tests -t .`
 - Gerar dados: `cd backend && python scripts/gerar.py --forcar` (fora de 07:00-18:59 BRT só roda com `--forcar`).
@@ -703,8 +703,11 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   **Senha**: `CONFIG.BACKOFFICE_SENHA_HASH` (lista de um hash, a mesma conta do `hashSenha`; a senha NUNCA no
   repositório). `PERFIL_SENHA` em app.js = {dir: 'DIRETORIA_SENHAS_HASH', bo: 'BACKOFFICE_SENHA_HASH'} generaliza
   `confereSenha`/`pintaCaixa`/`fechaCaixa` sem mudar nada da Diretoria (que continua entrando direto depois da senha,
-  com os mesmos hashes e nomes). O Back Office tem 2ª etapa (`CAIXA.senhaOk`): as **16 gerências SEPARADAS**, sem grupos
-  e **todas habilitadas** (`gcBackOffice`; `GC_LIBERADAS` não vale). Acesso guardado com `v: SESSAO_VERSAO` como a
+  com os mesmos hashes e nomes). **Desde 02/12/2026 (pedido da Karen) o Back Office pede SÓ a senha**: sem 2ª etapa
+  (o `CAIXA.senhaOk` nunca fica true), `confereSenha` entra direto com `gcInicialBo()` = a gerência do acesso guardado
+  que acabou de ser descartado (`_gcBoGuardada`: versão antiga ou virada do dia; a casa a esquece em `saiDoAcesso('')`)
+  ou `primeiraGc()`; a gerência é escolhida SÓ no filtro do menu lateral (bloco "Back Office para staff"). As 16
+  gerências continuam **todas habilitadas** (`gcBackOffice`; `GC_LIBERADAS` não vale). Acesso guardado com `v: SESSAO_VERSAO` como a
   Diretoria (`MSG_ENTRADA.senhaBo` quando o guardado é antigo); a casa volta para a entrada.
   **Gancho no painel**: `aplicaAcesso` desvia para `BO.entra(a)` e `render()` começa com `if(ACESSO.perfil==='bo')
   return BO.render()`; `mostraEntrada` chama `BO.sai()`. `body.boAtivo` esconde `.lado` e `.wrap` (as duas únicas regras
@@ -738,6 +741,47 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `conferencia_real.test.js`. `senha_teste.js` ganhou `SENHA_BO`/`HASH_BO`/`trocaHashBo` (senha fictícia) e o
   teste-guarda da Parte AO passou a ler os DOIS campos de hash do config.js (`CHAVES_HASH`).
   Fora desta etapa: Venda Zero, Del Valle Frut, fechamento de M-1 a M-3 e Caderno em PDF (Frentes 2 e 3).
+- **Back Office para staff (02/12/2026; `frontend/js/backoffice_staff.js`, global `BOS`; README, "Back Office para
+  staff")**: menu lateral escuro no lugar da barra de abas, faixa de filtros, Resumo com prioridades e telas por item.
+  **Só front, nenhum número novo**: tudo sai de `agrega`, `ritmoGrupo`, `itensEm100`, `rotasInc`, `agendaDe`,
+  `dimDados`, `evoDe`, `NUCLEO.mesAnterior`, `noDia`, `doRoster`, `listaClientes`, `onlineIds`, `gruposRede`,
+  `kaDoCliente`, `pintaMedidores` (app.js) — o arquivo só escolhe unidades, ordem, cor e texto. Como essas funções leem
+  o `sel`, cada desenho roda em `comSel()` (o `sel` vira o escopo da faixa e VOLTA no `finally`); os medidores são o
+  `pintaMedidores` da Executiva desenhado no `#exGauges` (os nós de lá saem num fragmento e voltam intactos) e copiado.
+  Nada do `app.js` mudou para as telas; o `app.js` mudou só na entrada (abaixo).
+  **Integração mínima no `backoffice.js`** (`temStaff()`): `pintaAbas` chama `BOS.menu(ST.aba, trocaAba, ctx)` no
+  lugar da barra; `trocaAba` aceita as telas do BOS (`BOS.ehTela`); `render` sai cedo nelas; `entra` abre em
+  `BOS.TELA_INICIAL` ('resumo') e chama `BOS.entra`; `sai` chama `BOS.sai`. Os itens "Tabela por categoria" e "Caderno
+  de Vendas" do menu têm os ids da barra de antes (`#boAba-tabela`, `#boAba-caderno`; o `#cad` continua
+  `aria-labelledby="boAba-caderno"`), com `aria-current="page"` no aberto. Nas telas novas o `.boTopo` e o `#boRod`
+  ganham `.bosOff`; a Tabela e o Caderno ficam com o cabeçalho de sempre.
+  **Gerência = UM filtro, o do menu (`#bosGcMenu`; pedido da Karen de 02/12/2026)**, que vale para todas as páginas e
+  fica no acesso guardado (`trocaEscopo` em backoffice.js: `ST.escopo`, `ACESSO.gc`, `gravaSessao`). Opções =
+  `opcoesEscopo()` (as do `#boGc` de sempre: as 16 + MATRIZ e os pares). **As agrupadas valem só na Tabela** (R-BO-03);
+  nas outras páginas um grupo vale como a 1ª gerência dele (`gcPrincipal`; decisão da Karen). O `#boGc` e o `#cadGc`
+  ficam no HTML, escondidos por `.bosPag .boCampo:has(> #boGc|#cadGc)`; o Caderno segue o filtro pelo próprio `#cadGc`
+  (o `BO.render` põe o valor e dispara o `change`), sem tocar no `caderno.js`.
+  **Telas** (`TELAS`, na ordem do menu): resumo · base · semcompra · tendencia · dim · evolucao · ics · nn · tab · vz ·
+  estrutura · tabela · caderno. **Resumo**: prioridades (1 Venda Zero, 2 sem compra, 3 ICS GC, 4 atenção, 5 estrutura;
+  ordem fixa, a que não tem nada some e a numeração segue), cartões CLIENTES/RESULTADO (Coberturas = KPI ICS GC + KPI
+  NN, ARTD KO nos dois, como o painel), os 5 medidores, ICS faltam (cor pelo ritmo: verde `onPace`, âmbar até
+  `AMBAR_PP` = 10 p.p. abaixo do `PACE_ONTEM_PCT`, vermelho com ▼), NN e Todos a Bordo (`rotasInc`), mapa de calor
+  (`FAIXAS_MAPA`; Neutraliza em cinza e por último) e Por supervisão. Unidades: na gerência, `svsVisiveis` em ordem
+  natural (a SV.G3.3 entra nas tabelas) + a linha Neutraliza por último; rankings sem Neutraliza nem ocultas. "Em
+  construção" só na tendência por cliente/canal/KA, na marca e no ano anterior. Fechamento: "Realizado x Meta", VZ
+  indisponível, "Fechamento <mês>". Constantes no topo do arquivo (nunca no config.js).
+  **Excel**: a tela (`#bosXlsx`) ou o completo (`#bosTudo`, uma aba por tela + Metadados, nomes únicos), ExcelJS pelo
+  `CONFIG.CDN`, números arredondados como a tela, "—" = vazio, sem fórmula; `BackOffice_<Tela|Completo>_<GC>_AAAAMMDD.xlsx`
+  com `RT.diaArq()`. **Painel de ritmo** da faixa: `RT.exporta(escopo)` (gerência; supervisão; Neutraliza = gerência;
+  rota = a supervisão dela).
+  CSS: bloco no fim do `app.css` entre `/* Back Office para staff */` e `/* fim do Back Office para staff */`, só `.bos*`
+  (o `.bosGauges` redefine as variáveis dos medidores, que vivem no escopo `.lado, .wrap`). `index.html`: só a linha do
+  `<script src="js/backoffice_staff.js" defer>`, antes do `backoffice.js`.
+  **Testes**: Parte AT (`backoffice_staff_invariantes.js`: recontagem INDEPENDENTE, `esperado`/`compara`/`LE_RESUMO`;
+  antes x depois contra `0e09f32`, `REF_PRE_BOS`). Os testes do Back Office entram pela senha e vão para a Tabela pelo
+  menu (`vaiTabelaBo`; `entrar.tela: null` fica no Resumo); a gerência por `gcDoBo`/`escopoBo` (o menu; front antigo,
+  a caixa ou o `#boGc`) e o `escolhe(page, 'cadGc', g)` usa o menu quando existe. Com dado real: bloco "Back Office para
+  staff com dado real" do `conferencia_real.test.js` ((a) G2 AT GU RI PO; (b) antes x depois; (c) larguras).
 - **Caderno de Vendas (tela), layout em CARTÕES (Frente 2; R-BO-07, decisões da Karen de 26 e 27/11/2026;
   `frontend/js/caderno.js`, global `CAD`; README, "Caderno de Vendas")**: aba dentro da página do Back Office, ao
   lado da tabela da R-BO-03, que **não é tocada**. Folhas A4 retrato (794x1123 px, `padding:20px 24px 12px`, dentro
