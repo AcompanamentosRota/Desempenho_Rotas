@@ -577,6 +577,21 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   ganha `fechamentoMes` = rótulo de M−1; na rodada só-online o rótulo sai do payload publicado. O input manual
   `fechamento` do workflow só sobrepõe o rótulo da tag. `validacao.py` compara quedas (rotas, clientes, volume real)
   só com o payload publicado do mesmo `MES_LABEL`; na virada, só avisa.
+  **A caixa Online dos cards no fechamento (R-MES-08; relato da Karen de 02/12/2026; só front, 10 linhas do `app.js`)**:
+  o ramo de COBERTURA do `caixaOnline` não tinha guarda de fechamento e comparava o online de HOJE com
+  `NUCLEO.metaDiaCobertura(b, TOTAL_DIAS_UTEIS)`; no fechamento `DIA_HOJE = TOTAL`, então o `gap` do `agrega` é
+  `Meta − Real` do mês FECHADO: um número parado em todas as rodadas do fechamento ("meta do dia N"), que ainda
+  pintava a caixa de verde ("no ritmo"). Valia igual para ICS GC, **Novos Negócios** e **Todos a Bordo** (um caminho
+  só); a Karen reportou as duas últimas porque ali quase todo item fica >= 100% e a "meta do dia" minúscula salta aos
+  olhos — medido no payload de 01/12: em GC.SL e GC.RI os 9 cards do ICS GC tinham Real >= Meta e mostravam "meta do
+  dia N". Agora, com `P.FECHAMENTO`, a caixa das coberturas mostra SÓ o online do dia (`obox nd`, "online hoje",
+  `—` sem `online.json`), como o **volume** (`b.metaDia` já vem null do `agrega`) e como a **cascata**
+  (`metricas`: `md = fech ? null : …`). Nenhum número muda, dentro ou fora do fechamento (antes x depois: fora do
+  fechamento tudo byte a byte; no fechamento só a `.cr` dos cards de cobertura). FICA EM ABERTO (achado do mesmo
+  diagnóstico; decisão da Karen de deixar para etapa própria): o `celInd` do `resumo.js` usa
+  `% = |Real ∪ online| / Meta` sem guarda de fechamento (o `celVol` tem), o que infla o % das coberturas do Resumo em
+  0 a 1 p.p. durante o fechamento. Testes: Parte AU do front.test.js ((a) e (d) falham sem a correção; (b) e (c) são
+  as guardas de "nada mais muda").
 - **Neutraliza e virtuais são POR ROTA** (`M.NEUTRALIZA_ROTAS`, `M.VIRTUAIS_ROTAS`; listas únicas, no payload
   `NEUTRALIZA_ROTAS`/`VIRTUAIS_ROTAS`, o front lê de lá; `CONFIG.SV_EXCLUIDOS` só para payload antigo). Valem em qualquer
   gerência, inclusive na AT. A supervisão no front soma só as rotas normais dela (`rotasNormais`) e só aparece se tiver
