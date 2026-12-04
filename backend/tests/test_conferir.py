@@ -32,7 +32,7 @@ class TestConferir(unittest.TestCase):
     def test_todas_as_etapas(self):
         self.assertNotIn("ERRO", self.txt)
         for t in ["1. NF_STATUS", "2. META_RECUPERAVEL_ROTA", "3. Volume", "4. Aceite", "5. Investigação",
-                  "6. Sobreposição", "7. Metas", "8. Comodato", "9. Tempo"]:
+                  "6. Sobreposição", "7. Metas", "8. Comodato", "E17. Online por DATA_MOVIMENTO", "9. Tempo"]:
             self.assertIn(t, self.txt)
         self.assertIn("Modo: **normal**", self.txt)
         self.assertIn("'Cancelada'", self.txt)
@@ -61,6 +61,30 @@ class TestConferir(unittest.TestCase):
 
     def test_tempos_antes_e_depois(self):
         self.assertIn("| gerar.py completo | 189 s |", self.txt)
+
+    def test_e17_online_por_data(self):
+        """E17: as cinco partes, o corte do dia e as duas consultas que só ela faz (data no $select)."""
+        for t in ["E17a. Online por DATA_MOVIMENTO", "E17b. Vol Real do mês com nota de HOJE",
+                  "E17c. Sobreposição", "E17d. Campos da linha 'WF Online'", "E17e. Antes x agora"]:
+            self.assertIn(t, self.txt)
+        # 13/10/2026: o último dia útil fechado é a sexta 09/10 (12/10 é feriado)
+        self.assertIn("DATA_ONTEM = **09/10/2026 (sexta-feira)**", self.txt)
+        self.assertIn("`FLG_PEDIDO_EXPORTADO`", self.txt)        # fora do $metadata simulado
+        self.assertIn("1ª medição do dia", self.txt)             # sem rodada anterior na pasta
+        # as duas consultas próprias da E17 (só ela põe a data no $select junto do online e da NF)
+        chamadas = [c for c in self.cons.chamadas if c[0] == M.OBJ_META and CM.DATA in c[1]]
+        self.assertTrue([c for c in chamadas if CM.VOL_ONLINE in c[1] and CM.ROTA in c[1]])
+        self.assertTrue([c for c in chamadas if CM.NF_STATUS in c[1] and CM.CLIENTE in c[1]])
+
+    def test_e17_anexo_so_com_agregados(self):
+        """O anexo da E17 leva só corte, gerência x macro, data e contagens — nunca cliente."""
+        resumo = self.rel.anexos[conferir_tendencia.ARQ_E17]
+        self.assertEqual(sorted(resumo), ["agora", "corte", "fechamento", "hoje", "online_por_dia",
+                                          "online_por_gc", "real_por_dia", "sobrepostos"])
+        self.assertEqual(resumo["corte"], "2026-10-09")
+        texto = str(resumo)
+        for pv in ("1007382", "1011537", "1015300", "1200000"):
+            self.assertNotIn(pv, texto)
 
 
 def _dados_17_10():

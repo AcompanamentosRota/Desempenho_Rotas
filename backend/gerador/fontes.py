@@ -9,9 +9,11 @@ Consultas (todas analíticas, space DW_BND_COM_SAP; nomes e filtros em mapeament
   vendas      AM_FAT_BND_ANALISE_META           rota x cliente x agrupador (os 17 agrupadores do painel, os
                                                 extras de volume/GDM e os 3 do incentivo, M.AGRUPADORES_CONSULTA_VENDAS;
                                                 uma consulta por gerência, em paralelo): cobertura do mês,
-                                                compras e volume de hoje (online, só pedidos 'Inc. e Exp.'),
-                                                meta (META_NEG) por cliente, segmento do cliente; sem as NF
-                                                canceladas; clientes em rotas EV* pela gerência comercial
+                                                compras e volume de hoje (online, só pedidos 'Inc. e Exp.' com
+                                                DATA_MOVIMENTO depois do último dia útil fechado,
+                                                filtro_online_depois), meta (META_NEG) por cliente, segmento do
+                                                cliente; sem as NF canceladas; clientes em rotas EV* pela
+                                                gerência comercial
   vol_real    AM_FAT_BND_ANALISE_META           rota x cliente x macro de volume x NF_STATUS (por gerência):
                                                 Vol Real = FX_VOL_PADRAO_FAT com status em M.STATUS_NF_REAL;
                                                 clientes em rotas EV* também pela gerência comercial (eventuais),
@@ -178,7 +180,7 @@ def _por_gerencia(obj: str, sel: list[str], filtro: str | None, gcs_originais: l
 
 
 def carregar_vendas(cons: Consulta, anomes: str, gcs_originais: list[str], rota: str | None, online: Online,
-                    so_pedidos_hoje: bool = False):
+                    so_pedidos_hoje: bool = False, data_ontem: date | None = None):
     """Cobertura do mês, compras, meta por cliente e online de hoje.
 
     Sem as NF canceladas (M.FILTRO_SEM_NF_CANCELADA no $filter): não contam na cobertura nem nas compras do mês.
@@ -186,6 +188,9 @@ def carregar_vendas(cons: Consulta, anomes: str, gcs_originais: list[str], rota:
     (M.rota_eventuais); `carregar` só a mantém nas gerências com rotas no painel.
     so_pedidos_hoje: só as linhas WF Online (fechamento do mês: o online de hoje é do mês atual,
     enquanto o resto do payload é do mês anterior).
+    data_ontem: último dia útil fechado (DATA_ONTEM do payload). Com ele, as linhas WF Online só entram se o
+    DATA_MOVIMENTO for DEPOIS dele (filtro_online_depois): o online do painel fica só com os pedidos ainda não
+    fechados. None (desconhecido) = o filtro de situação de sempre, como antes.
     """
     obj = M.OBJ_META
     sel = _colunas(cons, obj, [CM.ROTA, CM.CLIENTE, CM.AGRUPADOR, CM.COB_MES, CM.VOL_MES],
@@ -194,7 +199,8 @@ def carregar_vendas(cons: Consulta, anomes: str, gcs_originais: list[str], rota:
     # só confere: entram no $filter, não no $select
     _colunas(cons, obj, [CM.FONTE, CM.SITUACAO_PEDIDO, CM.NF_STATUS])
     base = e(eq(CM.ANOMES, anomes), ou(CM.AGRUPADOR, M.AGRUPADORES_CONSULTA_VENDAS), M.FILTRO_PEDIDOS_ONLINE,
-             M.FILTRO_SEM_NF_CANCELADA, eq(CM.FONTE, "WF Online") if so_pedidos_hoje else None,
+             filtro_online_depois(cons, data_ontem), M.FILTRO_SEM_NF_CANCELADA,
+             eq(CM.FONTE, "WF Online") if so_pedidos_hoje else None,
              eq(CM.ROTA, rota) if rota else None)
     partes = _por_gerencia(obj, sel, base, gcs_originais, rota)
     linhas = [l for ls in cons.em_paralelo(partes).values() for l in ls]
@@ -406,6 +412,27 @@ def filtro_restante(cons: Consulta, hoje: date) -> str:
 
 def filtro_hoje(cons: Consulta, hoje: date) -> str:
     return f"{CM.DATA} eq {literal_data(cons, hoje)}"
+
+
+def filtro_online_depois(cons: Consulta, data_ontem: date | None) -> str | None:
+    """Termo do $filter que deixa no online só os pedidos DEPOIS do último dia útil fechado (decisão da Karen,
+    04/12/2026).
+
+    `(FONTE ne 'WF Online' or DATA_MOVIMENTO gt <DATA_ONTEM>)`: só as linhas 'WF Online' são afetadas — as Basis
+    (cobertura e compras do mês) e as Meta NEG (meta por cliente) continuam inteiras. A data vai só no $filter,
+    nunca no groupby (por dia a consulta explode: ~25 mil linhas e ~150 s por medida).
+
+    Por que: a BAND trabalha com pedido imediato (digitado e faturado no mesmo dia), então o online tem de ser o
+    que ainda não fechou. A linha 'WF Online' só sai da fonte quando o pedido é faturado; em 03/12/2026, com os
+    pedidos de 02/12 não exportados (incidente da T.I.), o online trouxe 5.741,7 cx de Refrigerantes de um dia
+    anterior (3,6% da BAND, 30% na DI).
+
+    Em dia útil comum o corte deixa só hoje; na segunda, sábado + domingo + segunda; no dia seguinte a um feriado,
+    o feriado e hoje. `data_ontem` None (desconhecido) = None, e o chamador segue com o filtro de sempre.
+    """
+    if data_ontem is None:
+        return None
+    return f"({CM.FONTE} ne 'WF Online' or {CM.DATA} gt {literal_data(cons, data_ontem)})"
 
 
 def _por_rota(cons: Consulta, medida: str, anomes: str, gcs_originais: list[str], rota: str | None,
@@ -778,6 +805,13 @@ def decidir_fechamento(cons: Consulta, hoje: date, linhas_cal: list[dict], gc_da
     return cal
 
 
+def _avisa_sem_data_ontem(data_ontem: date | None) -> None:
+    """Sem DATA_ONTEM o online fica com o filtro de sempre (nunca outra conta); o aviso vai para o log."""
+    if data_ontem is None:
+        log.warning("Sem DATA_ONTEM (último dia útil fechado): o online fica só com o filtro de situação "
+                    "('Inc. e Exp.'), como antes; pedidos de dias anteriores ainda não faturados podem entrar.")
+
+
 def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online: bool = False,
              fechamento: str | None = None) -> Fontes:
     """`fechamento` (manual) só sobrepõe o rótulo da tag do online; o período é detectado sozinho."""
@@ -786,11 +820,16 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
     online = Online(atualizado_em=agora, fechamento_mes=fechamento)
 
     if so_online:
-        segmento = carregar_vendas(cons, anomes_hoje, list(M.GC_ORIGEM), rota, online)[-1]
+        # sem as consultas do mês não há calendário do Datasphere: o corte do online é o DATA_ONTEM do cálculo
+        # local (o mesmo calendário que esta rodada devolve)
+        cal_local = calmod.calcular_local(hoje)
+        _avisa_sem_data_ontem(cal_local.data_ontem)
+        segmento = carregar_vendas(cons, anomes_hoje, list(M.GC_ORIGEM), rota, online,
+                                   data_ontem=cal_local.data_ontem)[-1]
         for d in (online.clientes, online.qualquer, online.volume, online.volume_cliente, online.gdm_cliente):
             for r in [r for r in d if not M.rota_do_painel(r)]:
                 del d[r]
-        return Fontes(cal=calmod.calcular_local(hoje), clientes=[], cobertos={}, compraram={}, metas={},
+        return Fontes(cal=cal_local, clientes=[], cobertos={}, compraram={}, metas={},
                       volume={}, volume_cliente={}, online=online, segmento_venda=segmento)
 
     cal, linhas_cal = carregar_calendario(cons, hoje)
@@ -819,12 +858,19 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
         online.fechamento_mes = fechamento or cal.mes_label
         log.warning("Fechamento do mês: Venda Zero indisponível (o giro do comodato já é do mês novo).")
 
+    # corte do online: só os pedidos DEPOIS do último dia útil fechado (filtro_online_depois). No fechamento é o
+    # último dia útil do mês de referência (M-1), então todo o mês novo passa: o online segue como antes.
+    corte_online = cal.data_ontem
+    _avisa_sem_data_ontem(corte_online)
+
     def vendas():
         if not cal.fechamento:
-            return carregar_vendas(cons, anomes, gcs, rota, online)
+            return carregar_vendas(cons, anomes, gcs, rota, online, data_ontem=corte_online)
         # payload do mês anterior; o online (pedidos de hoje) vem do mês atual
-        cob, comp, mcli, seg = carregar_vendas(cons, anomes, gcs, rota, Online(atualizado_em=agora))
-        seg_hoje = carregar_vendas(cons, anomes_hoje, gcs, rota, online, so_pedidos_hoje=True)[-1]
+        cob, comp, mcli, seg = carregar_vendas(cons, anomes, gcs, rota, Online(atualizado_em=agora),
+                                               data_ontem=corte_online)
+        seg_hoje = carregar_vendas(cons, anomes_hoje, gcs, rota, online, so_pedidos_hoje=True,
+                                   data_ontem=corte_online)[-1]
         return cob, comp, mcli, {**seg_hoje, **seg}
 
     # Neutraliza e virtuais nunca entram na Venda Zero: fora da lista, das geladeiras ativas e do rateio da meta.

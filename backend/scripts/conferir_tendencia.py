@@ -48,6 +48,11 @@ nomes ou códigos de clientes) com:
      Real do mês, com a razão (E14a); pré-venda de cobertura por item e por gerência ao lado da cobertura do mês, com
      as violações (E14b); mês anterior inteiro x o truncado da MES_ANTERIOR, com as violações por rota x item (E14c);
      tempo de cada consulta nova e peso de cada chave no payload (E14d); rotas com null e por quê (E14e). Só relata.
+  E17. online por DATA_MOVIMENTO (decisão da Karen de 04/12/2026: o online só com os pedidos depois do último dia
+     útil fechado): E17a o online de hoje por data, dentro x fora do corte, por gerência e macro, mais a curva por
+     dia da BAND e a sanidade contra o online que o gerador publica; E17b o Vol Real do mês com nota de HOJE
+     (quanto do Real do painel é de hoje); E17c a sobreposição (cliente com pedido online de hoje E nota de hoje no
+     mesmo macro, volume nos dois lados); E17d as colunas da linha 'WF Online' (só nomes e contagens). Só relata.
   E13. Todos a Bordo com o Real como o ICS GC (PN-50): do payload gravado (`--e13 PAYLOAD`, ou junto da `--e11`; sem
      rede; inserida antes da seção 9): por gerência e BAND, nos 5 itens, meta, Real antes (só rotas com meta > 0) x
      depois (todas as rotas com o item disponível, meta 0 inclusive), %, rotas com o item, rotas com meta 0 e Real > 0
@@ -3827,9 +3832,332 @@ def main_e16(caminho: Path, pasta: Path, tempo: float | None) -> int:
     return 0
 
 
+# ------------------------------------------------------------------ E17: online por DATA_MOVIMENTO
+# Colunas que podem distinguir, na linha 'WF Online', o pedido só digitado do já faturado. Só o NOME da coluna e
+# CONTAGENS vão para o relatório (nunca os valores: podem identificar pedido, cliente ou pessoa).
+E17_CANDIDATAS = ["FLG_PEDIDO_EXPORTADO", "SITUACAO_Pedido", "DTA_FAT_Pedido", "DT_FATURAMENTO_Pedido",
+                  "NF_STATUS_Nota_Fiscal", "DS_COD_OPER_Nota_Fiscal", "NR_PEDIDO_Pedido"]
+E17_TOP = 20000          # teto de linhas das consultas de valores distintos da E17d
+# resumo da E17 ao lado do relatório: só agregados (gerência x macro, data, contagens), nunca cliente.
+# Com o arquivo de uma rodada anterior do MESMO dia na pasta, a E17e compara os dois horários.
+ARQ_E17 = "e17_online_dia.json"
+
+
+def online_por_data_linhas(cons: Consulta, anomes: str, gcs: list[str], por_cliente: bool = False) -> list[dict]:
+    """Online (FONTE 'WF Online', 'Inc. e Exp.') por rota x DATA_MOVIMENTO x agrupador, com o cliente se pedido.
+
+    Só aqui a data entra no $select: é justamente o que a E17 mede. No gerador o DATA_MOVIMENTO nunca vai para o
+    groupby (por dia a consulta explode). O $filter é o da consulta de vendas SEM o termo novo do corte
+    (fontes.filtro_online_depois): a E17 precisa do online CRU para dizer quanto o corte tira.
+    """
+    sel = [CM.ROTA] + ([CM.CLIENTE] if por_cliente else []) + [CM.DATA, CM.AGRUPADOR, CM.VOL_ONLINE]
+    filtro = e(eq(CM.ANOMES, anomes), ou(CM.AGRUPADOR, list(M.AGRUPADORES_VOLUME.values())),
+               M.FILTRO_PEDIDOS_ONLINE, eq(CM.FONTE, "WF Online"))
+    return [l for ls in cons.em_paralelo(fontes._por_gerencia(M.OBJ_META, sel, filtro, gcs, None)).values()
+            for l in ls]
+
+
+def nf_por_data_linhas(cons: Consulta, anomes: str, gcs: list[str], desde: date) -> list[dict]:
+    """Notas do mês por rota x cliente x DATA_MOVIMENTO x macro x status, de `desde` (inclusive) em diante."""
+    sel = [CM.ROTA, CM.CLIENTE, CM.DATA, CM.AGRUPADOR, CM.NF_STATUS, CM.VOL_MES]
+    filtro = e(eq(CM.ANOMES, anomes), ou(CM.AGRUPADOR, list(M.AGRUPADORES_VOLUME.values())),
+               f"{CM.DATA} ge {fontes.literal_data(cons, desde)}")
+    return [l for ls in cons.em_paralelo(fontes._por_gerencia(M.OBJ_META, sel, filtro, gcs, None)).values()
+            for l in ls]
+
+
+def parte_do_corte(d: date | None, corte: date | None) -> str:
+    """'dentro' = DATA_MOVIMENTO depois do corte (o online que fica); 'fora' = até o corte (o que sai).
+
+    Sem corte (DATA_ONTEM nulo) tudo fica 'dentro', como o filtro de hoje; linha sem data vai para 'sem data'.
+    """
+    if d is None:
+        return "sem data"
+    if corte is None or d > corte:
+        return "dentro"
+    return "fora"
+
+
+def _e17_dia(d: date | None) -> str:
+    return f"{d:%d/%m}" if d else "—"
+
+
+def online_por_data(rel: Relatorio, cons: Consulta, estado: dict, anomes_hoje: str, hoje: date) -> None:
+    """E17. O online por DATA_MOVIMENTO (dentro x fora do corte do último dia útil fechado), o Vol Real com nota
+    de hoje e a sobreposição entre os dois, por data. Só relata; nada no gerador depende dela."""
+    gc_da_rota, gcs = estado["gc_da_rota"], estado["gcs"]
+    cal = estado["cal_ref"]
+    corte = cal.data_ontem
+    rel.p(f"Corte do online (`fontes.filtro_online_depois`): DATA_ONTEM = **{corte:%d/%m/%Y} "
+          f"({calmod.nome_dia(corte)})** — ficam as linhas 'WF Online' com `DATA_MOVIMENTO gt` essa data."
+          if corte else
+          "Corte do online: **DATA_ONTEM nulo** — o termo novo não entra e o online fica como antes (aviso no log).")
+    rel.p(f"Mês do online: {anomes_hoje} · modo "
+          f"{'FECHAMENTO (' + cal.mes_label + ')' if cal.fechamento else 'normal'}"
+          + (f" · no fechamento o corte é o último dia útil do mês de referência, então todo o mês {anomes_hoje} "
+             "fica 'dentro' e o online não muda" if cal.fechamento else ""))
+
+    # E17a. online por DATA_MOVIMENTO -------------------------------------------------
+    rel.h3("E17a. Online por DATA_MOVIMENTO (o que o corte tira)")
+
+    def por_data():
+        lin = online_por_data_linhas(cons, anomes_hoje, gcs)
+        por_gc: dict = defaultdict(float)        # (gc, macro, parte) -> volume
+        por_dia: dict = defaultdict(lambda: [0, 0.0])
+        fora_painel = [0, 0.0]
+        for l in lin:
+            r, k = fontes._rota(l.get(CM.ROTA)), M.indicador_volume(l.get(CM.AGRUPADOR))
+            d, vol = data(l.get(CM.DATA)), numero(l.get(CM.VOL_ONLINE))
+            if not k or not vol:
+                continue
+            gc = _gc_painel(gc_da_rota, r)
+            if not gc:
+                fora_painel[0] += 1
+                fora_painel[1] += vol
+                continue
+            por_gc[(gc, k, parte_do_corte(d, corte))] += vol
+            por_dia[d][0] += 1
+            por_dia[d][1] += vol
+        rel.p(f"{len(lin)} linhas (rota x dia x agrupador) · {fora_painel[0]} linhas de rota fora do painel "
+              f"({_n(fora_painel[1])} cx, que nunca entram no online).")
+        linhas = []
+        for gc in list(M.GC_ATIVAS) + ["BAND"]:
+            alvo = list(M.GC_ATIVAS) if gc == "BAND" else [gc]
+            cel, tem = [], False
+            for k in VOL:
+                dentro = sum(por_gc.get((g, k, "dentro"), 0.0) for g in alvo)
+                fora = sum(por_gc.get((g, k, "fora"), 0.0) for g in alvo)
+                tem = tem or bool(dentro or fora)
+                cel += [_n(dentro + fora), _n(fora), _pct(fora, dentro + fora)]
+            if tem:
+                linhas.append([f"**{gc}**" if gc == "BAND" else gc] + cel)
+        rel.tabela(["gerência"] + [x for k in VOL for x in [f"{M.LABELS[k]} hoje", "sai", "% sai"]], linhas)
+        rel.p("\n'hoje' = o online que o gerador publica agora (todas as datas); 'sai' = as linhas até o corte.")
+        rel.p("\nPor DATA_MOVIMENTO (BAND, rotas do painel, 5 macros):")
+        rel.tabela(["data", "dia da semana", "parte", "linhas", "volume"],
+                   [[_e17_dia(d), calmod.nome_dia(d) or "—", parte_do_corte(d, corte),
+                     n, _n(v)] for d, (n, v) in sorted(por_dia.items(), key=lambda x: (x[0] is None, x[0]))])
+        # sanidade: o online que o gerador publica (carregar_vendas sem o corte) x esta consulta
+        online = Online(atualizado_em=datetime.combine(hoje, datetime.min.time()))
+        fontes.carregar_vendas(cons, anomes_hoje, gcs, None, online, so_pedidos_hoje=True)
+        pub: dict = defaultdict(float)
+        for r, ks in online.volume.items():
+            if _gc_painel(gc_da_rota, r):
+                for k, v in ks.items():
+                    pub[k] += v
+        rel.p("\nSanidade: o online que o `carregar_vendas` publica (sem o corte) x a soma desta consulta:")
+        rel.tabela(["macro", "online publicado", "esta consulta (todas as datas)", "diferença"],
+                   [[M.LABELS[k], _n(pub.get(k, 0.0)),
+                     _n(t := sum(por_gc.get((g, k, p), 0.0)
+                                 for g in M.GC_ATIVAS for p in ("dentro", "fora", "sem data"))),
+                     _n(pub.get(k, 0.0) - t)] for k in VOL])
+        estado["e17_datas"] = sorted(d for d in por_dia if d)
+        estado["e17_por_gc"] = {f"{g}|{k}|{p}": round(v, 1) for (g, k, p), v in por_gc.items()}
+        estado["e17_por_dia"] = {_e17_dia(d): [n, round(v, 1)] for d, (n, v) in por_dia.items()}
+    _etapa_e17(rel, "E17a online por data", por_data)
+
+    # E17b. Vol Real por DATA_MOVIMENTO ----------------------------------------------
+    rel.h3("E17b. Vol Real do mês com nota de HOJE e dos dias que o online ainda traz")
+
+    def real_hoje():
+        datas = estado.get("e17_datas") or [hoje]
+        desde = min(datas + [hoje])
+        nf = nf_por_data_linhas(cons, anomes_hoje, gcs, desde)
+        estado["e17_nf"] = nf
+        ok = {normalizar(s) for s in M.STATUS_NF_REAL}
+        por_gc: dict = defaultdict(float)        # (gc, macro, data) -> Vol Real
+        for l in nf:
+            r, k = fontes._rota(l.get(CM.ROTA)), M.indicador_volume(l.get(CM.AGRUPADOR))
+            gc, vol = _gc_painel(gc_da_rota, r), numero(l.get(CM.VOL_MES))
+            if not gc or not k or not vol or normalizar(l.get(CM.NF_STATUS)) not in ok:
+                continue
+            por_gc[(gc, k, data(l.get(CM.DATA)))] += vol
+        vm = fontes.carregar_volume_real(cons, anomes_hoje, gcs, None)
+        mes: dict = defaultdict(float)
+        for r, ks in vm.real.items():
+            gc = _gc_painel(gc_da_rota, r)
+            if gc:
+                for k, v in ks.items():
+                    if k in VOL:
+                        mes[(gc, k)] += v
+        rel.p(f"Filtro: `{CM.DATA} ge {fontes.literal_data(cons, desde)}` + os status do Vol Real "
+              f"({M.STATUS_NF_REAL}); {len(nf)} linhas. O Vol Real do mês é o do painel "
+              "(`carregar_volume_real`), sem filtro de data.")
+        linhas = []
+        for gc in list(M.GC_ATIVAS) + ["BAND"]:
+            alvo = list(M.GC_ATIVAS) if gc == "BAND" else [gc]
+            cel, tem = [], False
+            for k in VOL:
+                m = sum(mes.get((g, k), 0.0) for g in alvo)
+                h = sum(por_gc.get((g, k, hoje), 0.0) for g in alvo)
+                tem = tem or bool(m or h)
+                cel += [_n(m), _n(h), _pct(h, m)]
+            if tem:
+                linhas.append([f"**{gc}**" if gc == "BAND" else gc] + cel)
+        rel.tabela(["gerência"] + [x for k in VOL for x in [f"{M.LABELS[k]} mês", "de hoje", "% de hoje"]], linhas)
+        rel.p("\nVol Real da BAND por data (as datas que o online ainda traz):")
+        rel.tabela(["data", "parte do corte"] + [M.LABELS[k] for k in VOL],
+                   [[_e17_dia(d), parte_do_corte(d, corte)]
+                    + [_n(sum(por_gc.get((g, k, d), 0.0) for g in M.GC_ATIVAS)) for k in VOL]
+                    for d in sorted(set(datas) | {hoje}, key=lambda d: (d is None, d))])
+        estado["e17_real_dia"] = {_e17_dia(d): {k: round(sum(por_gc.get((g, k, d), 0.0) for g in M.GC_ATIVAS), 1)
+                                                for k in VOL}
+                                  for d in sorted(set(datas) | {hoje}, key=lambda d: (d is None, d))}
+    _etapa_e17(rel, "E17b Real por data", real_hoje)
+
+    # E17c. sobreposição online x nota na MESMA data ---------------------------------
+    rel.h3("E17c. Sobreposição: mesmo cliente x macro no online e em nota da MESMA data")
+
+    def sobrepoe():
+        nf = estado.get("e17_nf")
+        if nf is None:
+            rel.p("Sem a consulta da E17b: seção não medida.")
+            return
+        lin = online_por_data_linhas(cons, anomes_hoje, gcs, por_cliente=True)
+        on: dict = defaultdict(float)            # (rota, pv, data, macro) -> volume online
+        for l in lin:
+            r, k = fontes._rota(l.get(CM.ROTA)), M.indicador_volume(l.get(CM.AGRUPADOR))
+            pv, vol = inteiro(l.get(CM.CLIENTE)), numero(l.get(CM.VOL_ONLINE))
+            if k and pv is not None and vol:
+                on[(r, pv, data(l.get(CM.DATA)), k)] += vol
+        # (data, gc) -> [pares, vol online, vol NF] ; e o total por data, mais a quebra por status
+        ambos: dict = defaultdict(lambda: [0, 0.0, 0.0])
+        por_status: dict = defaultdict(lambda: [0, 0.0])
+        nf_pares: dict = defaultdict(float)
+        for l in nf:
+            r, k = fontes._rota(l.get(CM.ROTA)), M.indicador_volume(l.get(CM.AGRUPADOR))
+            pv, vol = inteiro(l.get(CM.CLIENTE)), numero(l.get(CM.VOL_MES))
+            gc, d = _gc_painel(gc_da_rota, r), data(l.get(CM.DATA))
+            if not gc or not k or pv is None or not vol:
+                continue
+            nf_pares[(r, pv, d, k)] += vol
+        for chave, vol_nf in nf_pares.items():
+            r, pv, d, k = chave
+            v_on = on.get(chave, 0.0)
+            if not v_on:
+                continue
+            gc = _gc_painel(gc_da_rota, r)
+            a = ambos[(d, gc)]
+            a[0] += 1
+            a[1] += v_on
+            a[2] += vol_nf
+        for l in nf:
+            r, k = fontes._rota(l.get(CM.ROTA)), M.indicador_volume(l.get(CM.AGRUPADOR))
+            pv, d = inteiro(l.get(CM.CLIENTE)), data(l.get(CM.DATA))
+            if k and pv is not None and on.get((r, pv, d, k), 0.0):
+                s = por_status[limpar(l.get(CM.NF_STATUS))]
+                s[0] += 1
+                s[1] += numero(l.get(CM.VOL_MES))
+        rel.p(f"{len(on)} pares rota x cliente x data x macro no online. Um par conta como sobreposição quando o "
+              "MESMO cliente, no MESMO macro e na MESMA data, tem volume no online e em nota fiscal — é aí que o "
+              "painel somaria o mesmo pedido duas vezes (Real + online).")
+        datas = sorted({d for d, _ in ambos}, key=lambda d: (d is None, d))
+        linhas = [[_e17_dia(d), parte_do_corte(d, corte),
+                   sum(ambos[(d, g)][0] for g in M.GC_ATIVAS if (d, g) in ambos),
+                   _n(sum(ambos[(d, g)][1] for g in M.GC_ATIVAS if (d, g) in ambos)),
+                   _n(sum(ambos[(d, g)][2] for g in M.GC_ATIVAS if (d, g) in ambos)),
+                   ", ".join(g for g in M.GC_ATIVAS if ambos.get((d, g), [0])[0])[:60]] for d in datas]
+        rel.tabela(["data", "parte do corte", "pares em ambos", "vol online desses", "vol NF desses", "gerências"],
+                   linhas or [["—", "—", 0, None, None, None]])
+        if not linhas:
+            rel.p("\n**Nenhuma sobreposição**: o pedido faturado sai da linha 'WF Online' (fica só no Real) ou o "
+                  "faturamento do dia ainda não ocorreu. Sem dupla contagem no painel.")
+        else:
+            rel.p("\nStatus da nota nos pares sobrepostos (só contagens):")
+            rel.tabela(["status", "linhas", "volume NF"],
+                       [[repr(s), n, _n(v)] for s, (n, v) in sorted(por_status.items())])
+            rel.p("\nSobreposição em data **dentro** do corte = dupla contagem que o filtro novo NÃO resolve "
+                  "(decisão da Karen); em data **fora** do corte = dupla contagem que ele tira.")
+        estado["e17_ambos"] = {_e17_dia(d): [sum(ambos[(d, g)][0] for g in M.GC_ATIVAS if (d, g) in ambos),
+                                             round(sum(ambos[(d, g)][1] for g in M.GC_ATIVAS if (d, g) in ambos), 1),
+                                             round(sum(ambos[(d, g)][2] for g in M.GC_ATIVAS if (d, g) in ambos), 1)]
+                               for d in datas}
+    _etapa_e17(rel, "E17c sobreposição", sobrepoe)
+
+    # E17d. campos que distinguem a linha WF Online ---------------------------------
+    rel.h3("E17d. Campos da linha 'WF Online' (só nomes e contagens)")
+
+    def campos():
+        cols = cons.colunas(M.OBJ_META)
+        existem = [c for c in E17_CANDIDATAS if c in cols]
+        faltam = [c for c in E17_CANDIDATAS if c not in existem]
+        rel.p(f"No $metadata: {', '.join(f'`{c}`' for c in existem) or 'nenhuma'}"
+              + (f" · **fora do $metadata**: {', '.join(f'`{c}`' for c in faltam)}" if faltam else ""))
+        filtro = e(eq(CM.ANOMES, anomes_hoje), ou(CM.AGRUPADOR, list(M.AGRUPADORES_VOLUME.values())),
+                   M.FILTRO_PEDIDOS_ONLINE, eq(CM.FONTE, "WF Online"))
+        linhas = []
+        for c in existem:
+            try:
+                lin = cons.linhas(M.OBJ_META, [c, CM.VOL_ONLINE], filtro, top=E17_TOP)
+            except Exception as erro:   # noqa: BLE001
+                linhas.append([f"`{c}`", f"erro: {type(erro).__name__}", None, None])
+                continue
+            distintos = {limpar(l.get(c)) for l in lin}
+            linhas.append([f"`{c}`", len(distintos), len(lin),
+                           sum(1 for l in lin if limpar(l.get(c)) in ("", "--"))])
+        rel.tabela(["coluna", "valores distintos", "linhas", "linhas com '--'/vazio"], linhas)
+        rel.p("\nUm valor distinto só = a coluna não separa um dia do outro dentro do online. Só o nome da coluna "
+              "e contagens: os valores podem identificar pedido ou cliente.")
+    _etapa_e17(rel, "E17d campos", campos)
+
+    # E17e. duas rodadas do mesmo dia: o pedido faturado sai do online e vai para o Real? -----------
+    rel.h3("E17e. Antes x agora (duas rodadas do mesmo dia)")
+
+    def antes_agora():
+        resumo = {
+            "hoje": hoje.isoformat(), "agora": f"{calmod.agora():%H:%M}",
+            "corte": corte.isoformat() if corte else None,
+            "fechamento": bool(cal.fechamento),
+            "online_por_gc": estado.get("e17_por_gc", {}),
+            "online_por_dia": estado.get("e17_por_dia", {}),
+            "real_por_dia": estado.get("e17_real_dia", {}),
+            "sobrepostos": estado.get("e17_ambos", {}),
+        }
+        rel.anexos[ARQ_E17] = resumo
+        ant = estado.get("e17_anterior")
+        if not ant or ant.get("hoje") != resumo["hoje"]:
+            rel.p(f"Sem rodada anterior de hoje nesta pasta (`{ARQ_E17}`): esta é a 1ª medição do dia. Rodar de "
+                  "novo mais tarde e comparar — é o que mostra se o pedido faturado sai do online e aparece no "
+                  "Real durante o dia.")
+            return
+        rel.p(f"Rodada anterior às **{ant.get('agora')}**, esta às **{resumo['agora']}** "
+              f"(corte {ant.get('corte')} x {resumo['corte']}).")
+        d_hoje = _e17_dia(hoje)
+        rel.tabela(["macro", "online de hoje (antes)", "online de hoje (agora)", "Real de hoje (antes)",
+                    "Real de hoje (agora)"],
+                   [[M.LABELS[k],
+                     _n(sum(v for ch, v in ant.get("online_por_gc", {}).items() if ch.endswith(f"|{k}|dentro"))),
+                     _n(sum(v for ch, v in resumo["online_por_gc"].items() if ch.endswith(f"|{k}|dentro"))),
+                     _n((ant.get("real_por_dia", {}).get(d_hoje) or {}).get(k)),
+                     _n((resumo["real_por_dia"].get(d_hoje) or {}).get(k))] for k in VOL])
+        rel.tabela(["data", "linhas antes", "linhas agora", "volume antes", "volume agora"],
+                   [[d, (ant.get("online_por_dia", {}).get(d) or [None, None])[0],
+                     (resumo["online_por_dia"].get(d) or [None, None])[0],
+                     _n((ant.get("online_por_dia", {}).get(d) or [None, None])[1]),
+                     _n((resumo["online_por_dia"].get(d) or [None, None])[1])]
+                    for d in sorted(set(ant.get("online_por_dia", {})) | set(resumo["online_por_dia"]))])
+        rel.p()
+        rel.p("Como ler: o online de hoje subindo **e** o Real de hoje saindo do zero, com a sobreposição "
+              "(E17c) perto de zero, significa que o pedido faturado SAI da linha 'WF Online' e vai para o Real "
+              "no mesmo dia — não há dupla contagem, mas o volume do pedido imediato acaba no Real. O online de "
+              "hoje CAINDO com a sobreposição alta seria o contrário: o mesmo pedido nos dois lados.")
+    _etapa_e17(rel, "E17e antes x agora", antes_agora)
+
+
+def _etapa_e17(rel: Relatorio, nome: str, fn) -> None:
+    try:
+        fn()
+    except Exception as erro:   # noqa: BLE001
+        rel.p(f"**ERRO em {nome}:** `{type(erro).__name__}: {erro}`")
+        print(traceback.format_exc(), file=sys.stderr)
+
+
 def conferir(cons: Consulta, hoje: date, rotas_extra: list[str] | None = None,
              simulado: bool = False, pasta_sac: Path = PASTA_SAC,
-             payload_base: Path | None = PAYLOAD_PUBLICADO) -> tuple[Relatorio, float]:
+             payload_base: Path | None = PAYLOAD_PUBLICADO,
+             pasta_saida: Path | None = None) -> tuple[Relatorio, float]:
+    """`pasta_saida` só serve à E17e: com o ARQ_E17 de uma rodada anterior do MESMO dia lá, ela compara os dois
+    horários (nada mais do relatório depende dela)."""
     inicio = time.monotonic()
     rel = Relatorio()
     estado: dict = {}
@@ -4565,6 +4893,17 @@ def conferir(cons: Consulta, hoje: date, rotas_extra: list[str] | None = None,
     etapa("E16 caderno do vendedor", lambda: caderno_clientes_conferencia(rel, cons, estado, anomes, hoje,
                                                                           pasta_sac, payload_base))
 
+    # E17. online por DATA_MOVIMENTO: o que o corte do último dia útil fechado tira, o Real com nota de hoje
+    # e a sobreposição entre os dois (só relata) ------------------------------------------------------------
+    rel.h(f"E17. Online por DATA_MOVIMENTO e o corte do último dia útil fechado ({hoje:%d/%m/%Y})")
+    arq_e17 = (pasta_saida / ARQ_E17) if pasta_saida else None
+    if arq_e17 and arq_e17.exists():
+        try:
+            estado["e17_anterior"] = json.loads(arq_e17.read_text(encoding="utf-8"))
+        except Exception as erro:   # noqa: BLE001
+            rel.p(f"(rodada anterior da E17 ilegível: `{type(erro).__name__}`)")
+    etapa("E17 online por data", lambda: online_por_data(rel, cons, estado, anomes_hoje, hoje))
+
     # 9. tempos --------------------------------------------------------------------------
     total = time.monotonic() - inicio
     rel.h("9. Tempo das consultas")
@@ -4645,7 +4984,7 @@ def main() -> int:
     hoje = date.fromisoformat(args.hoje) if args.hoje else calmod.agora().date()
     cons = ConsultaCronometrada(cfg)
     rel, _ = conferir(cons, hoje, [r.strip().upper() for r in args.rotas.split(",") if r.strip()],
-                      simulado=bool(args.hoje))
+                      simulado=bool(args.hoje), pasta_saida=args.saida)
     args.saida.mkdir(parents=True, exist_ok=True)
     destino = args.saida / "relatorio_tendencia.md"
     destino.write_text(rel.texto(f"Conferência da tendência de volume e do fechamento · {hoje:%d/%m/%Y} "
