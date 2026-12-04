@@ -2681,8 +2681,10 @@ O que o corte deixa passar:
 
 - **Fechamento**: o corte é o último dia útil de M−1 (ex.: 30/11 enquanto o painel mostra Novembro/26) e o online
   é do mês M, então nenhuma linha sai. É de propósito: no fechamento o "hoje" do online é um dia do mês novo, que
-  por definição vem depois do último dia fechado de M−1. A consulta extra do fechamento (só `FONTE = 'WF Online'`
-  no mês novo) leva o mesmo termo.
+  por definição vem depois do último dia fechado de M−1. As **duas** consultas de vendas do fechamento levam o mesmo
+  termo: a extra (só `FONTE = 'WF Online'` no mês novo) e a do mês de referência — nesta última o termo só pode
+  tirar linhas `WF Online` de M−1, que não produzem online (o `Online` dela é descartado) e cuja única influência
+  seria criar bloco de `VOLUME_CLIENTE` com Meta NEG 0.
 - **Sem `DATA_ONTEM`** (nulo, desconhecido): fica o filtro de situação de sempre, com aviso no log
   (`_avisa_sem_data_ontem`) — nunca outra conta.
 - **Rodada só-online** (`--so-online`): não há calendário do Datasphere, então o corte é o `DATA_ONTEM` do

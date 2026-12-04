@@ -12,12 +12,12 @@ import unittest
 import unittest.mock
 from datetime import date, datetime
 
-from gerador import calendario as calmod
 from gerador import fontes
 from gerador import mapeamento as M
 from gerador.online import montar_online
 from gerador.payload import montar_payload
-from tests.test_fontes import CB, CC, CM, DADOS, ConsultaFalsa, _cliente, _meta, _venda, _vr
+from gerador.tipos import Online
+from tests.test_fontes import CC, CM, DADOS, ConsultaFalsa, _cliente, _meta, _venda, _vr
 
 TERMO = f"({CM.FONTE} ne 'WF Online' or {CM.DATA} gt "
 
@@ -172,7 +172,6 @@ class TestSemDataOntem(unittest.TestCase):
     def test_sem_termo_no_filtro(self):
         dados = _dados(_cal(("2026-12-04", 4)), "2026-12-04", "2026-12-03", "2026-12-02")
         cons = ConsultaOnline(dados)
-        from gerador.tipos import Online
         fontes.carregar_vendas(cons, "202612", ["Gc. G1"], None,
                                Online(atualizado_em=datetime(2026, 12, 4, 10, 0, 0)), data_ontem=None)
         filtros = [c[2] for c in _vendas(cons)]
