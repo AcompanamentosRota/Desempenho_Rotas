@@ -177,7 +177,7 @@ class TestNegRestantePelaRotaDaMeta(unittest.TestCase):
         v = montar_payload(fontes.carregar(cons, datetime(2026, 11, 3, 9, 0)))["DATA"]["G1"]["SV.G1.1"]["111"]
         r = v["indicators"]["VOL REFRIGERANTES"]
         self.assertEqual((r["meta"], r["negRestante"], r["tendencia"], r["metaNegClientes"]), (120.0, None, None, 120.0))
-        self.assertFalse([c for c in cons.chamadas if CM.META_NEG in c[1] and CM.DATA in (c[2] or "")])
+        self.assertFalse(_neg_por_dia(cons))
 
 
 class TestFiltrosDeData(unittest.TestCase):
@@ -312,6 +312,14 @@ def _cal_ds(*linhas):
     return [{"DATA": d, "NO_DIAS_UTEIS_MES": t, "NO_DIA_UTIL": n, "NO_DIAS_UTEIS_RESTANTES": 0} for d, t, n in linhas]
 
 
+def _neg_por_dia(cons):
+    """Consultas de META_NEG com DATA_MOVIMENTO no $filter (curva restante, meta do dia, negHoje): no fechamento
+    não deve existir nenhuma. A consulta de VENDAS também traz META_NEG (meta por cliente) e, desde 04/12/2026,
+    tem DATA_MOVIMENTO no $filter (o corte do online, fontes.filtro_online_depois): ela fica fora daqui."""
+    return [c for c in cons.chamadas if CM.META_NEG in c[1] and CM.DATA in (c[2] or "")
+            and CM.COB_ONLINE not in c[1]]
+
+
 def _metas_nov(*rotas, cob="5"):
     return [_meta("Refrigerantes", cob=cob, vol="100", rota=r) for r in rotas]
 
@@ -410,7 +418,7 @@ class TestPayloadFechamento(unittest.TestCase):
         self.assertEqual((v["meta"], v["real"], v["dif"], v["tendencia"], v["pctTendencia"], v["metaDia"],
                           v["negRestante"], v["onPace"], v["unavailable"], v["metaNegClientes"]),
                          (120.0, 13.0, -107.0, None, None, None, None, False, False, 100.0))
-        self.assertFalse([c for c in self.cons.chamadas if CM.META_NEG in c[1] and CM.DATA in (c[2] or "")])
+        self.assertFalse(_neg_por_dia(self.cons))
 
     def test_cobertura_do_mes_anterior(self):
         cctm = self.d["indicators"]["CCTM 2L PET"]

@@ -143,7 +143,10 @@ fechamento do mês; o cron não usa), `--fechamento "Setembro/26"` (só sobrepõ
   (It_Mo, Pa_Di, Ur_Ri, Gu_Po) são separadas pelo código do supervisor. O Real de volume dos clientes que estão
   numa rota EV* entra no total da gerência deles (ver "Clientes em rotas eventuais" abaixo).
 - **Cobertura**: cliente com `FX_COBERTURA_REALIZADO > 0` no agrupador (13 agrupadores do painel).
-- **Online**: medidas `*_WF_ONLINE` (pedidos de hoje). Em dia útil, das 07:00 às 18:45, se a consulta vier sem
+- **Online**: medidas `*_WF_ONLINE` (pedidos de hoje), só as linhas `FONTE = 'WF Online'` com
+  `SITUACAO_Pedido = 'Inc. e Exp.'` **e `DATA_MOVIMENTO` depois do último dia útil fechado** (`DATA_ONTEM`;
+  decisão da Karen de 04/12/2026, ver "O online só com os pedidos depois do último dia útil fechado"). Em dia
+  útil, das 07:00 às 18:45, se a consulta vier sem
   nenhum cliente online (o Datasphere em recarga: 0 às 09:28 de 19/10/2026, 199 rotas às 10:13) e o
   `online.json` publicado for do mesmo dia e tiver dados, ele fica (o vazio não é gravado) e o log avisa.
 - **Metas**: `META_COBERTURA_Chave_Meta_SAP` (ICS e Novos Negócios), `META_VOLUME_Chave_Meta_SAP` (meta
@@ -2646,6 +2649,84 @@ Diferenças em relação ao arquivo que era montado à mão:
 - **Meta de Venda Zero**: o Datasphere só tem a meta por gerência; o gerador reparte entre as
   rotas na proporção das geladeiras (diferença de até ±1 por rota em relação ao arquivo antigo).
 - **Metas da G3** e a rota nova **151** (SV.G1.5) refletem o que está hoje no Datasphere.
+
+### O online só com os pedidos depois do último dia útil fechado (seção E17)
+
+**Decisão da Karen, 04/12/2026.** A BAND trabalha com **pedido imediato**: o vendedor digita e o pedido é
+faturado no mesmo dia. O volume dele tem de aparecer no **online** do dia, não no Real. A consulta do online
+(`FONTE = 'WF Online'` com `SITUACAO_Pedido = 'Inc. e Exp.'`) só filtrava a situação, nunca o dia, e a linha
+'WF Online' só sai da fonte quando o pedido é faturado — então um pedido digitado e não faturado continua
+aparecendo como "online de hoje" nos dias seguintes. Em 03/12/2026, com os pedidos de 02/12 não exportados por
+causa do incidente da T.I., o online trouxe 5.741,7 cx de Refrigerantes de um dia anterior (3,6% da BAND; 30% na
+DI, 10% na UR).
+
+**A correção** é um termo a mais no `$filter` que já existia (`fontes.filtro_online_depois`):
+
+    (FONTE ne 'WF Online' or DATA_MOVIMENTO gt <DATA_ONTEM>)
+
+com o literal pelo tipo do `$metadata` (`fontes.literal_data`) e a data **só no `$filter`, nunca no groupby**.
+`DATA_ONTEM` é o último dia útil fechado que a própria rodada monta (o mesmo do payload). Só as linhas
+'WF Online' são afetadas: as **Basis** (cobertura e compras do mês, `SEM_COMPRA_MES`) e as **Meta NEG** (meta por
+cliente) continuam inteiras — por isso o `ne 'WF Online' or`.
+
+O que o corte deixa passar:
+
+| situação | DATA_ONTEM | entra no online |
+|---|---|---|
+| dia útil comum (sexta 04/12) | quinta 03/12 | só sexta |
+| segunda (07/12) | sexta 04/12 | sábado, domingo e segunda |
+| dia seguinte a feriado (terça 13/10, 12/10 feriado) | sexta 09/10 | feriado e terça |
+| sábado de rota antecipada (rodada manual) | sexta 04/12 | só o sábado |
+| fechamento do mês | último dia útil do mês de referência (M−1) | **todo o mês novo** (o online não muda) |
+
+- **Fechamento**: o corte é o último dia útil de M−1 (ex.: 30/11 enquanto o painel mostra Novembro/26) e o online
+  é do mês M, então nenhuma linha sai. É de propósito: no fechamento o "hoje" do online é um dia do mês novo, que
+  por definição vem depois do último dia fechado de M−1. As **duas** consultas de vendas do fechamento levam o mesmo
+  termo: a extra (só `FONTE = 'WF Online'` no mês novo) e a do mês de referência — nesta última o termo só pode
+  tirar linhas `WF Online` de M−1, que não produzem online (o `Online` dela é descartado) e cuja única influência
+  seria criar bloco de `VOLUME_CLIENTE` com Meta NEG 0.
+- **Sem `DATA_ONTEM`** (nulo, desconhecido): fica o filtro de situação de sempre, com aviso no log
+  (`_avisa_sem_data_ontem`) — nunca outra conta.
+- **Rodada só-online** (`--so-online`): não há calendário do Datasphere, então o corte é o `DATA_ONTEM` do
+  cálculo local (seg-sex menos feriados nacionais), que é o calendário que essa rodada já devolve. Num feriado
+  regional que o Datasphere conheça e o cálculo local não, o corte pode ficar um dia à frente e o online perde os
+  pedidos daquele dia até a próxima rodada completa.
+- `online.manter_publicado` (janela de recarga) **não muda**: consulta sem nenhum cliente online entre 07:00 e
+  18:45 de dia útil continua mantendo o `online.json` publicado.
+
+**O que muda no payload.** Nada de Meta, Real, tendência, meta do dia, cobertura, `metaNegClientes`,
+`SEM_COMPRA_MES`, `MES_ANTERIOR`, `PRE_VENDA`, `MES_ANT_CHEIO`, `CADERNO_*` ou `COMODATO_CLIENTE`. Mudam só as
+chaves que **derivam do online de hoje** (medido em 04/12/2026 com o mesmo cache nos dois lados):
+`REVERTIDO_HOJE` e `OPORTUNIDADE_HOJE` (e os mesmos números em `indicators/VENDAZERO/revertidoHoje` e
+`oportunidadeHoje`) e o campo `revertido` de `VENDAZERO_CLIENTES` — o cliente de Venda Zero cujo único pedido era
+de um dia já fechado deixa de contar como revertido **hoje** e volta a ser oportunidade do dia, que é o
+comportamento correto. No `VOLUME_CLIENTE`, 34 blocos de macro que existiam só por causa de uma linha
+'WF Online' de dia anterior (Meta NEG 0 e Real 0) passam a `null`: a soma da Meta NEG não muda (0,000 nos dois
+lados) e nenhum número do indicador muda.
+
+**Seção E17 do `conferir_tendencia.py`** (com rede, antes da seção 9; só relata):
+
+- **E17a** o online por `DATA_MOVIMENTO` dentro × fora do corte, por gerência e macro, com a curva por dia da
+  BAND e a sanidade contra o online que o `carregar_vendas` publica. Só aqui a data entra no `$select`, e sem o
+  termo novo: a E17 precisa do online CRU para dizer quanto o corte tira.
+- **E17b** o Vol Real do mês com nota de **hoje** (quanto do Real do painel é de hoje) e o Vol Real de cada data
+  que o online ainda traz.
+- **E17c** a sobreposição: mesmo cliente × macro no online e em nota da **mesma data** — é aí que o painel
+  somaria o mesmo pedido duas vezes (Real + online). Sobreposição em data dentro do corte é dupla contagem que o
+  filtro novo **não** resolve; fora do corte, é a que ele tira.
+- **E17d** as colunas da linha 'WF Online' que poderiam separar pedido digitado de faturado, só com o nome e
+  contagens (`FLG_PEDIDO_EXPORTADO` e `DT_FATURAMENTO_Pedido` **não existem** no `$metadata` desta view).
+- **E17e** antes × agora: com o `e17_online_dia.json` de uma rodada anterior do MESMO dia na pasta de saída, a
+  seção compara os dois horários (é o que mostra se o pedido faturado sai do online e vai para o Real durante o
+  dia). O anexo leva só o corte, gerência × macro, data e contagens — nunca cliente.
+
+**Medido em 04/12/2026** (sexta, dia útil 4 de 22, DATA_ONTEM = 03/12), às 11:12 e 11:18: o online trazia
+872,9 cx de 02/12 e 6.179,8 cx de 03/12 contra 114.420,6 cx de hoje; o corte tira 2.584,2 cx de Refrigerantes da
+BAND (4%), 412,3 de Still (10%), 3.797,6 de Água Mineral (7%), 251,9 de Dest+Art+Cnd (23%) e 6,8 de Cervejas
+(1%), concentrados na DI (42% do Refri), GU (27%) e PA (15%). O **Vol Real com nota de hoje era 0,0 em todos os
+macros** nos dois horários (às 11:18 nenhuma nota de 04/12 havia sido faturada) e a sobreposição era de **1 par**
+em toda a BAND (03/12, G3, 1,0 cx no online contra 8,1 cx na nota) — ou seja, o pedido faturado **sai** da linha
+'WF Online' e não há dupla contagem.
 
 ## Quando o modelo do Datasphere mudar
 
