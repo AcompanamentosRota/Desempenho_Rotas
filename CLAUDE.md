@@ -135,6 +135,20 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   clientes nesta data". Grava `e16_caderno_clientes.json` (`ARQ_E16`). Só contagens, totais e códigos de rota e de
   gerência: **nunca nome nem código de cliente** (a Parte `TestConferirE16` do teste prova isso varrendo os PVs do
   payload no texto). Testes: `test_caderno_clientes.py`.
+- E17 do conferir (o online por `DATA_MOVIMENTO` e o corte do último dia útil fechado; com rede, antes da seção 9;
+  README, "O online só com os pedidos depois do último dia útil fechado"): **E17a** o online por data dentro x fora do
+  corte, por gerência e macro, com a curva por dia da BAND e a sanidade contra o online que o `carregar_vendas`
+  publica (só a E17 põe a data no `$select`, e SEM o termo novo: ela precisa do online cru para dizer quanto sai);
+  **E17b** o Vol Real do mês com nota de HOJE e de cada data que o online ainda traz; **E17c** a sobreposição (mesmo
+  cliente x macro no online e em nota da MESMA data: é aí que o painel somaria o pedido duas vezes; dentro do corte =
+  dupla contagem que o filtro não resolve, fora = a que ele tira); **E17d** as colunas da linha 'WF Online', só nome e
+  contagens (`FLG_PEDIDO_EXPORTADO` e `DT_FATURAMENTO_Pedido` NÃO existem no `$metadata` desta view); **E17e** antes x
+  agora, com o `e17_online_dia.json` (`ARQ_E17`, só agregados) de uma rodada anterior do MESMO dia na pasta de saída
+  (`conferir(..., pasta_saida=)`; o `main` passa o `--saida`). Só relata. Achado de 04/12/2026 (11:12 e 11:18): o
+  online trazia 872,9 cx de 02/12 e 6.179,8 de 03/12 contra 114.420,6 de hoje; o Vol Real com nota de hoje era 0,0 em
+  todos os macros e a sobreposição era de 1 par na BAND inteira (G3, 1,0 cx no online x 8,1 na nota) — o pedido
+  faturado SAI da linha 'WF Online' e não há dupla contagem. Testes: `test_online_dia.py` e a Parte E17 do
+  `test_conferir.py`.
 - Front local: `cd frontend && python -m http.server 8765`.
 - **Versão do código e aviso de versão nova** (README, "Versão do código e aviso de versão nova"): versão = hash de 12
   caracteres de `frontend/` sem `frontend/data/**` e sem `frontend/tests/**` (`.github/scripts/versao-front.sh`; nunca o
@@ -507,7 +521,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   - A consulta de vendas SEMPRE filtra os agrupadores (sem filtro vira cliente × 748 agrupadores): os 17 do painel +
     Del Valle Frut, Sucos e Ades (`M.AGRUPADORES_CONSULTA_VENDAS`). Compras do mês, cobertura e "qualquer compra hoje"
     (Revertido da VZ) continuam só com os 17 (`M.agrupador_do_painel`).
-  - Pedidos de hoje (`FONTE = 'WF Online'`) só contam com `SITUACAO_Pedido = 'Inc. e Exp.'` (fora Cancelado/Reprovado).
+  - Pedidos de hoje (`FONTE = 'WF Online'`) só contam com `SITUACAO_Pedido = 'Inc. e Exp.'` (fora Cancelado/Reprovado)
+    **e com `DATA_MOVIMENTO` depois do último dia útil fechado** (`fontes.filtro_online_depois`, abaixo).
     Basis e Meta NEG vêm na mesma consulta: o filtro é `(FONTE ne 'WF Online' or SITUACAO_Pedido eq 'Inc. e Exp.')`,
     nunca `SITUACAO_Pedido eq 'Inc. e Exp.'` puro (sumiria a meta por cliente, que tem situação 'Meta NEG').
   - **NF cancelada não é venda** (decisão de 26/10/2026): a consulta de vendas tem `M.FILTRO_SEM_NF_CANCELADA`
@@ -638,6 +653,31 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   coberturas e do "puxa a média"); nó do indicador e 6º bloco do `VOLUME_CLIENTE` só nas rotas com o dado. Sem
   META_VOLUME nem META_NEG na G2: indicador indisponível (sem card) e aviso no log. Rótulo do extra: `VOLUME_EXTRA[k]
   ['label']` (não está em `M.LABELS`).
+- **O online só com os pedidos depois do último dia útil fechado** (decisão da Karen, 04/12/2026; README, "O online
+  só com os pedidos depois do último dia útil fechado"; só `fontes.py`): a consulta de vendas leva um termo a mais no
+  `$filter`, `fontes.filtro_online_depois(cons, data_ontem)` = `(FONTE ne 'WF Online' or DATA_MOVIMENTO gt
+  <DATA_ONTEM>)`, literal pelo `fontes.literal_data` e a data **só no `$filter`, nunca no groupby**. `data_ontem` =
+  `cal.data_ontem` (o DATA_ONTEM do payload) e, na rodada `--so-online`, o do `calmod.calcular_local` (é o calendário
+  que ela devolve). Só as linhas 'WF Online' são afetadas: Basis (cobertura e compras do mês, `SEM_COMPRA_MES`) e Meta
+  NEG (meta por cliente) continuam inteiras — por isso o `ne 'WF Online' or`. **Por que**: a BAND trabalha com pedido
+  imediato (digitado e faturado no mesmo dia), a linha 'WF Online' só sai da fonte quando o pedido é faturado e em
+  03/12/2026 (pedidos de 02/12 não exportados) o online trouxe 5.741,7 cx de Refrigerantes de um dia anterior (3,6% da
+  BAND, 30% na DI). Dia útil comum = só hoje; segunda = sábado + domingo + segunda; dia seguinte a feriado = feriado +
+  hoje; sábado de rota antecipada = só o sábado. **Fechamento**: o corte é o último dia útil do mês de REFERÊNCIA
+  (M-1), e o online é do mês M, então nada sai (a consulta extra do fechamento leva o mesmo termo). Sem `DATA_ONTEM` =
+  o filtro de situação de sempre, com aviso no log (`_avisa_sem_data_ontem`), nunca outra conta.
+  `online.manter_publicado` não muda. **No payload mudam SÓ as chaves que derivam do online de hoje** (medido em
+  04/12/2026 com o mesmo cache nos dois lados): `REVERTIDO_HOJE`, `OPORTUNIDADE_HOJE` (e os mesmos números em
+  `indicators/VENDAZERO/revertidoHoje|oportunidadeHoje`) e o `revertido` de `VENDAZERO_CLIENTES` — o cliente de Venda
+  Zero cujo único pedido era de um dia fechado deixa de ser "revertido hoje" e volta a ser oportunidade do dia; e 34
+  blocos de `VOLUME_CLIENTE` que existiam só por uma linha 'WF Online' de dia anterior (Meta NEG 0 e Real 0) viram
+  `null`, sem mudar número nenhum (a soma da Meta NEG fica 0,000 nos dois lados). Meta, Real, tendência, meta do dia,
+  cobertura, `metaNegClientes`, `SEM_COMPRA_MES`, `MES_ANTERIOR`, `PRE_VENDA`, `MES_ANT_CHEIO`, `CADERNO_*` e
+  `COMODATO_CLIENTE` ficam iguais; na união dos caches das duas versões, 76 das 88 respostas são compartilhadas e as
+  12 que diferem são exatamente as consultas de vendas (uma por gerência de origem). Medido em 04/12/2026 (dia útil 4
+  de 22, DATA_ONTEM = 03/12): saem 2.584,2 cx de Refrigerantes da BAND (4%), Água Mineral 3.797,6 (7%), Still 412,3
+  (10%), Dest+Art+Cnd 251,9 (23%), Cervejas 6,8 (1%); DI 42% do Refri, GU 27%, PA 15%. Testes:
+  `backend/tests/test_online_dia.py` (19). Conferência: seção E17 do `conferir_tendencia.py` (abaixo).
 - **Online na janela de recarga** (`online.manter_publicado`): dia útil, 07:00-18:45, consulta sem nenhum cliente online
   e `online.json` publicado do mesmo dia com dados -> o publicado fica (não grava o vazio), aviso no log, e o payload da
   rodada calcula os revertidos com o online publicado (`online.do_publicado`). Fora disso, grava como sempre.
