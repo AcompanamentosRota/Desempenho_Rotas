@@ -7,7 +7,7 @@ import re
 import unittest
 from datetime import datetime
 
-from gerador import fontes
+from gerador import caderno, fontes
 from gerador import mapeamento as M
 from gerador.online import montar_online
 from gerador.payload import montar_payload
@@ -280,8 +280,11 @@ class TestFontes(unittest.TestCase):
         self.assertNotIn("Destilados", vendas[0][2])
         comodato = [c for c in self.cons.chamadas if c[0] == M.OBJ_COMODATO][0][2]
         self.assertIn("Concluído(Contrato)", comodato)
-        # volume agregado no servidor: Vol Real sem DATA_MOVIMENTO; dia só por rota (sem cliente); sem META_DIA
-        meta = [c for c in self.cons.chamadas if c[0] == M.OBJ_META]
+        # volume agregado no servidor: Vol Real sem DATA_MOVIMENTO; dia só por rota (sem cliente); sem META_DIA.
+        # A busca do último dia com faturamento (caderno.DiaPreVenda, 07/12/2026) é a única consulta com a data no
+        # groupby, e lá é só dia x status, sem rota nem agrupador: fica fora desta checagem (tests/test_caderno.py
+        # confere o $select e o $filter dela).
+        meta = [c for c in self.cons.chamadas if c[0] == M.OBJ_META and not caderno.eh_busca_do_dia(c[1])]
         vr = [c for c in meta if CM.NF_STATUS in c[1]]
         self.assertTrue(vr and all(CM.DATA not in c[1] and "Cctm" not in c[2] for c in vr))
         self.assertFalse([c for c in meta if CM.DATA in c[1]])          # data só no $filter, nunca no groupby

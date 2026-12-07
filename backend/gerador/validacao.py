@@ -170,6 +170,20 @@ def _soma_real(rotas: dict, k: str) -> float:
                for d in rotas.values() if not (d.get("indicators", {}).get(k) or {"unavailable": True})["unavailable"])
 
 
+def _pre_venda_no_mes_ref(p: dict) -> bool:
+    """A data da PRE_VENDA está no mês de referência do payload?
+
+    Desde 07/12/2026 a pré-venda é do último dia com FATURAMENTO antes de hoje, e esse dia pode estar em outro
+    mês: no 1º dia útil do mês ele é do mês anterior, e no fechamento (payload de M-1) ele costuma ser de M. Só
+    no MESMO mês faz sentido comparar "o dia não pode passar o mês" — fora dele a comparação é entre meses
+    diferentes e não diz nada. O mês de referência vem do `DATA_ONTEM` (a única data ISO dele no payload); sem
+    ele (1º dia útil), não há comparação.
+    """
+    dia = (p.get(M.CHAVE_PRE_VENDA) or {}).get("DATA") or ""
+    ontem = p.get("DATA_ONTEM") or ""
+    return len(dia) >= 7 and len(ontem) >= 7 and dia[:7] == ontem[:7]
+
+
 def _caderno_uma(p: dict, chave: str) -> tuple[list[str], list[str]]:
     """Uma das chaves do Caderno (PRE_VENDA, MES_ANT_CHEIO): (erros, avisos). Erro só para NaN/inf ou valor negativo
     (o gerador já tira a chave nesses casos, então o erro só pega um payload montado por fora)."""
@@ -199,8 +213,8 @@ def _caderno_uma(p: dict, chave: str) -> tuple[list[str], list[str]]:
         erros.append(f"{chave} com valor negativo em: {', '.join(sorted(set(negativos))[:20])}")
     if not ruins and not negativos and total_vol == 0:
         avisos.append(f"{chave}: volume da BAND = 0 (filtro de DATA_MOVIMENTO ou NF_STATUS?)")
-    if chave != M.CHAVE_PRE_VENDA:
-        return erros, avisos
+    if chave != M.CHAVE_PRE_VENDA or not _pre_venda_no_mes_ref(p):
+        return erros, avisos   # pré-venda de outro mês (1º dia útil, fechamento): nada a comparar
     # um dia não pode passar o mês: a pré-venda de volume é comparada por GERÊNCIA e BAND (por rota não dá: o volume
     # vai pela rota da META e o Vol Real do mês pela rota do cliente), e a de cobertura por rota x item (as duas
     # contam na rota da venda, então a do dia é subconjunto da do mês)
@@ -240,14 +254,17 @@ def _caderno_uma(p: dict, chave: str) -> tuple[list[str], list[str]]:
 
 
 def _caderno(p: dict) -> tuple[list[str], list[str]]:
-    """Chaves opcionais PRE_VENDA e MES_ANT_CHEIO (Caderno de Vendas): (erros, avisos). Nenhuma é obrigatória; a
-    ausência só avisa (a PRE_VENDA, apenas quando há último dia útil fechado)."""
+    """Chaves opcionais PRE_VENDA e MES_ANT_CHEIO (Caderno de Vendas): (erros, avisos). Nenhuma é obrigatória e a
+    ausência só avisa.
+
+    A PRE_VENDA avisa SEMPRE que falta (desde 07/12/2026): a data dela é o último dia com faturamento antes de
+    hoje, achado na fonte, então ela não depende mais do DATA_ONTEM do payload — existe inclusive no 1º dia útil
+    do mês, com a data do mês anterior."""
     erros, avisos = [], []
     for chave in (M.CHAVE_PRE_VENDA, M.CHAVE_MES_ANT_CHEIO):
         if p.get(chave) is None:
-            if chave == M.CHAVE_MES_ANT_CHEIO or p.get("DATA_ONTEM"):
-                avisos.append(f"{chave} ausente (consulta do Caderno falhou ou passou do limite?): o Caderno de "
-                              "Vendas fica sem a coluna")
+            avisos.append(f"{chave} ausente (consulta do Caderno falhou ou passou do limite?): o Caderno de "
+                          "Vendas fica sem a coluna")
             continue
         e_c, a_c = _caderno_uma(p, chave)
         erros += e_c
@@ -323,8 +340,9 @@ def _caderno_itens(p: dict) -> tuple[list[str], list[str]]:
     if acima:
         avisos.append(f"{M.CHAVE_CADERNO_ITENS}: Real do item maior que o do macro que o contém em {len(acima)} "
                       f"gerência x item (item x macro): {', '.join(acima[:20])}")
-    # pré-venda do dia (fim de IND_VOL/IND_COB da PRE_VENDA) não pode passar o mês do próprio item
-    pre = p.get(M.CHAVE_PRE_VENDA) or {}
+    # pré-venda do dia (fim de IND_VOL/IND_COB da PRE_VENDA) não pode passar o mês do próprio item — só quando a
+    # data dela está no mês de referência (_pre_venda_no_mes_ref)
+    pre = (p.get(M.CHAVE_PRE_VENDA) or {}) if _pre_venda_no_mes_ref(p) else {}
     dia_acima = []
     for campo, ks in (("v", ind_vol), ("c", [k for k in ind["cob"] if k in (pre.get("IND_COB") or [])])):
         pos = {"v": (pre.get("IND_VOL") or []), "c": (pre.get("IND_COB") or [])}[campo]

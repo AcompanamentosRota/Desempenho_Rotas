@@ -277,8 +277,9 @@ MES_ANTERIOR_LIMITE_S = 60
 
 # Caderno de Vendas (Frente 2, 19/11/2026; gerador/caderno.py): duas chaves OPCIONAIS no fim do payload, depois da
 # MES_ANTERIOR. Nenhuma tela lê ainda (o front as ignora, como já ignora negHoje).
-#   PRE_VENDA     volume faturado e clientes cobertos no ÚLTIMO DIA ÚTIL FECHADO (a data é DATA_ONTEM do próprio
-#                 payload, nunca o relógio da máquina nem "hoje - 1"), por rota x indicador.
+#   PRE_VENDA     volume faturado e clientes cobertos no ÚLTIMO DIA COM FATURAMENTO antes de hoje (decisão da
+#                 Karen de 07/12/2026, como o caderno antigo do SAC: inclui sábado, domingo e feriado se houve
+#                 nota), por rota x indicador. A data sai da fonte (PRE_VENDA_DIAS_ATRAS), nunca do relógio.
 #   MES_ANT_CHEIO o mesmo do mês anterior INTEIRO (do dia 1 ao último dia), sem corte de data. Não é a MES_ANTERIOR
 #                 (aquela vai só até o mesmo dia útil e não muda em nada).
 # Volume: os 5 macros + Del Valle Frut (INDICADORES_VOLUME_TODOS). Cobertura: os 13 itens do ICS GC e dos Novos
@@ -286,6 +287,11 @@ MES_ANTERIOR_LIMITE_S = 60
 # tabelas de índice, como SEGS e DIAS: só acrescentar no fim.
 CHAVE_PRE_VENDA = "PRE_VENDA"
 CHAVE_MES_ANT_CHEIO = "MES_ANT_CHEIO"
+# Quantos dias para trás a busca do último dia com faturamento vai (caderno.DiaPreVenda). A janela é fechada no
+# $filter de UMA consulta agregada só por DATA_MOVIMENTO (dois meses = duas consultas, na virada do mês), então o
+# número é o teto da procura, não um nº de consultas. Sem nenhuma nota na janela a PRE_VENDA fica fora, com aviso:
+# uma pré-venda de duas semanas atrás não é pré-venda.
+PRE_VENDA_DIAS_ATRAS = 10
 
 # Itens da planilha de segmentação (chave CADERNO_ITENS; gerador/caderno_itens.py; R-BO-08, R-BO-11, R-BO-12;
 # PN-77). LISTA FECHADA desde 30/11/2026 (decisões da Karen).

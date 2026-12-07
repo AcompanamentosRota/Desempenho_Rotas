@@ -12,7 +12,7 @@ import unittest
 import unittest.mock
 from datetime import date, datetime
 
-from gerador import fontes
+from gerador import caderno, fontes
 from gerador import mapeamento as M
 from gerador.online import montar_online
 from gerador.payload import montar_payload
@@ -206,7 +206,10 @@ class TestSoAConsultaDeVendas(unittest.TestCase):
         self.assertEqual(com, _vendas(self.cons))
 
     def test_data_nunca_no_groupby(self):
-        self.assertFalse([c for c in self.cons.chamadas if CM.DATA in c[1]])
+        """A única exceção é a busca do último dia com faturamento (caderno.DiaPreVenda, 07/12/2026): ali o
+        groupby é dia x status, sem rota, sem agrupador e sem cliente, e a janela vai fechada no $filter."""
+        com_data = [c for c in self.cons.chamadas if CM.DATA in c[1]]
+        self.assertTrue(all(caderno.eh_busca_do_dia(c[1]) for c in com_data), com_data)
 
     def test_o_filtro_de_situacao_continua(self):
         self.assertTrue(all(M.FILTRO_PEDIDOS_ONLINE in c[2] for c in _vendas(self.cons)))

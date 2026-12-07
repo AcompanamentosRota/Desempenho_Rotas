@@ -201,7 +201,11 @@ FATOS = [
 
 def _carga(linhas=FATOS, c=None, **kw):
     cons = ConsultaItens(linhas, **kw)
-    carga = CI.Carga(cons, c or cal(), date.fromisoformat(DIA), date(2026, 9, 1), ["Gc. G1"], None, limite_s=30)
+    # a data da pré-venda vem pronta (DiaPreVenda.fixo): a BUSCA dela, desde 07/12/2026, é do caderno.py e está
+    # coberta em tests/test_caderno.py (TestDiaPreVenda). Aqui o cenário é o dos itens.
+    cal_ = c or cal()
+    dia_pre = caderno.DiaPreVenda.fixo(cal_, date.fromisoformat(DIA))
+    carga = CI.Carga(cons, cal_, dia_pre, date(2026, 9, 1), ["Gc. G1"], None, limite_s=30)
     return cons, carga.resultado()
 
 

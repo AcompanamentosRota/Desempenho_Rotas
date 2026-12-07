@@ -12,7 +12,7 @@ import unittest
 from datetime import date, datetime
 
 from gerador import calendario as calmod
-from gerador import fontes, modelo
+from gerador import caderno, fontes, modelo
 from gerador import mapeamento as M
 from gerador.online import montar_online
 from gerador.payload import montar_payload
@@ -441,7 +441,12 @@ class TestPayloadFechamento(unittest.TestCase):
     def test_consultas(self):
         meta = [c for c in self.cons.chamadas if c[0] == M.OBJ_META]
         hoje = [c for c in meta if "'202611'" in c[2]]
-        # mês novo: só os pedidos WF Online de hoje (no 1º dia útil nem consulta as metas das gerências)
+        # mês novo: os pedidos WF Online de hoje (no 1º dia útil nem consulta as metas das gerências) e a busca
+        # do último dia com faturamento, que no FECHAMENTO segue a MESMA regra (decisão da Karen de 07/12/2026):
+        # ela parte do mês de HOJE, não do mês de referência, então a data da pré-venda pode ser do mês novo.
+        busca = [c for c in hoje if caderno.eh_busca_do_dia(c[1])]
+        self.assertEqual(len(busca), 1)
+        hoje = [c for c in hoje if c not in busca]
         self.assertEqual(len(hoje), 1)
         self.assertIn("FONTE eq 'WF Online'", hoje[0][2])
         self.assertFalse([c for c in meta if CM.META_RECUPERAVEL in c[1]])
