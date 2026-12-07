@@ -665,6 +665,7 @@ function pintaExecutiva(rotas, a, visitas){
   // PN-60: no escopo de uma rota os quatro blocos por unidade mostrariam a própria rota repetida; saem e entram os da rota
   const soRota = ctx.nivel==='cli';
   pintaKpisExec(a, visitas);
+  pintaPrioExec(ctx);
   $('exFocoTxt').innerHTML = textoFoco(k, a.ind[k], us, niv, soRota ? a.tot : null, visitas);
   $('exDia').hidden = fech;
   $('exDiaTxt').innerHTML = fech ? '' : textoMetaDia(k, a.ind[k], rotas, us, niv, soRota);
@@ -692,6 +693,65 @@ function pintaExecutiva(rotas, a, visitas){
   }
   pintaEvolucao(us, tot, niv);
   $('exec').querySelectorAll('[data-dica]').forEach(ativaDica);
+}
+/* Prioridades de hoje em caixas (R-BO-13 na Executiva; 07/12/2026): logo depois dos KPIs. A regra é a do prioridades.js
+   (PRIO.monta, pura), a MESMA do Resumo do Back Office: aqui só o escopo, pelo que a Executiva mostra (ctxInicial, que já
+   segue o escopo do nível acima): Diretoria "Todas" = ranking entre as gerências; gerência (ou grupo) = supervisões e
+   rotas, como o Back Office; supervisão (ou "Neutraliza") = rotas. No escopo de uma rota o bloco NÃO aparece (a tela da
+   rota já tem os blocos próprios, PN-60). Os links levam ao que a Executiva já tem (Venda Zero e ICS GC = a cascata do
+   item; sem compra = a gaveta Sem compra; atenção = a unidade na cascata do 1º indicador abaixo; estrutura = só o texto).
+   O bloco é criado e removido aqui (como a caixa da rota): fora dele, o #exec continua byte a byte o de antes. */
+let _prioBox = null, _prios = [];
+function escopoPrioExec(ctx){
+  if(ctx.nivel==='gc') return {nivel:'dir', gcs:gcsComDados()};
+  if(ctx.nivel==='sv') return {nivel:'gc', gcs:membrosGc(ctx.gc)};
+  if(ctx.nivel==='rota') return {nivel:'sv', gcs:membrosGc(ctx.gc), sv:ctx.chave};
+  return null;     // 'cli' = uma rota: sem o bloco
+}
+function pintaPrioExec(ctx){
+  const esc0 = typeof PRIO==='undefined' ? null : escopoPrioExec(ctx);
+  if(!esc0){
+    if(_prioBox && _prioBox.isConnected) _prioBox.remove();
+    _prioBox = null; _prios = []; return;
+  }
+  if(!_prioBox || !_prioBox.isConnected){
+    _prioBox = document.createElement('section');
+    _prioBox.className = 'bloco exPrio';
+    _prioBox.id = 'exPrio';
+    _prioBox.setAttribute('aria-labelledby', 'exTPrio');
+    $('exec').insertBefore(_prioBox, $('exec').querySelector('.exFocos'));
+  }
+  _prios = PRIO.monta(P, esc0);
+  const ag = agendaDe(rotasAtuais());
+  const link = p => p.id==='estrutura' ? ''
+    : `<button type="button" class="prIr" data-prio-ir="${esc(p.id)}">${esc(LINK_PRIO[p.id] || p.botao)} →</button>`;
+  _prioBox.innerHTML = `<div class="bCab"><h3 id="exTPrio">Prioridades de hoje</h3>`+
+    `<span class="s">${esc(`${P.DIA_SEMANA || ''}${ag.ag ? ` · ${ag.ag.toLocaleString('pt-BR')} clientes na agenda` : ''}`)}</span></div>`+
+    PRIO.caixas(_prios, link, 'Nada a priorizar neste escopo.', 'exVazio');
+  _prioBox.querySelectorAll('[data-prio-ir]').forEach(b => { b.onclick = () => abrePrio(b.dataset.prioIr); });
+}
+// rótulo do link na Executiva (o destino é a gaveta, não a tela do Back Office)
+const LINK_PRIO = {vz:'Abrir Venda Zero', semcompra:'Abrir sem compra', ics:'Abrir ICS GC', atencao:'Abrir na cascata'};
+function abrePrio(id){
+  const p = _prios.find(x => x.id===id);
+  if(!p) return;
+  const disp = k => { const b = agrega(rotasAtuais()).ind[k]; return !!b && !b.unavailable; };
+  if(id==='vz'){ if(disp('VENDAZERO')) abreIndicador('VENDAZERO'); return; }
+  if(id==='ics'){ if(disp(p.itens[0])) abreIndicador(p.itens[0]); return; }
+  if(id==='semcompra'){
+    abreSemCompra();
+    // em dia não útil a prioridade é o sem compra do MÊS: a gaveta vai direto para "Todos"
+    const t = p.sc==='Todos' && $('dCorpo').querySelector('.dchip[data-d="Todos"]');
+    if(t) t.click();
+    return;
+  }
+  if(id==='atencao'){
+    const k = (p.ks || [])[0];
+    if(!k || !disp(k)) return;
+    abreIndicador(k);
+    const u = unidadesExec(ctxInicial()).find(x => x.cod===p.unidadeRot);
+    if(CASC && u && u.filho){ CASC.pilha.push(u.filho); pintaCascata(); }
+  }
 }
 // a seção .bloco que embrulha um dos blocos da Executiva (o cabeçalho dele vem junto)
 const blocoExec = id => $(id).closest('.bloco');

@@ -5,8 +5,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
 
 ## Estrutura e comandos
 
-- `frontend/`: site publicado. JS clássico (sem build, sem módulos ES): `config.js` → `nucleo.js` → `app.js` → `resumo.js` → `ritmo.js` → `backoffice_staff.js` → `backoffice.js` → `caderno_planilha.js` (dados da planilha de segmentação, gerado) → `caderno_planilha_cv.js` (a do caderno do vendedor, cargo CONSULTOR, gerado) → `caderno_vendedor.js` → `caderno.js` → `main.js`,
-  todos com `defer` e compartilhando globais (`P`, `DATA`, `sel`, `RS`, `RT`, `BOS`, `BO`, `CAD`, `NUCLEO`...). Dados em `frontend/data/` (gerados, não editar à mão).
+- `frontend/`: site publicado. JS clássico (sem build, sem módulos ES): `config.js` → `nucleo.js` → `prioridades.js` → `app.js` → `resumo.js` → `ritmo.js` → `backoffice_staff.js` → `backoffice.js` → `caderno_planilha.js` (dados da planilha de segmentação, gerado) → `caderno_planilha_cv.js` (a do caderno do vendedor, cargo CONSULTOR, gerado) → `caderno_vendedor.js` → `caderno.js` → `main.js`,
+  todos com `defer` e compartilhando globais (`P`, `DATA`, `sel`, `RS`, `RT`, `BOS`, `BO`, `CAD`, `NUCLEO`, `PRIO`...). Dados em `frontend/data/` (gerados, não editar à mão).
 - `backend/`: `odata/` (cópia do kit `C:\Users\luan.arantes\Documents\Teste_ODATA`, sem pandas), `gerador/`, `scripts/`, `tests/`.
 - Testes (sem rede, stdlib `unittest`): `cd backend && python -m unittest discover -s tests -t .`
 - Gerar dados: `cd backend && python scripts/gerar.py --forcar` (fora de 07:00-18:59 BRT só roda com `--forcar`).
@@ -837,6 +837,27 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   menu (`vaiTabelaBo`; `entrar.tela: null` fica no Resumo); a gerência por `gcDoBo`/`escopoBo` (o menu; front antigo,
   a caixa ou o `#boGc`) e o `escolhe(page, 'cadGc', g)` usa o menu quando existe. Com dado real: bloco "Back Office para
   staff com dado real" do `conferencia_real.test.js` ((a) G2 AT GU RI PO; (b) antes x depois; (c) larguras).
+- **Prioridades de hoje em CAIXAS, no Back Office e na aba Executiva (07/12/2026; `frontend/js/prioridades.js`, global
+  `PRIO`; README, "Prioridades de hoje em caixas"; R-BO-13, R-EXE)**: só front, nenhum número novo. A regra das 5
+  prioridades saiu do `backoffice_staff.js` para `PRIO.monta(P, {nivel:'dir'|'gc'|'sv'|'rota', gcs, sv, rota})`, PURA
+  (payload + escopo; sem DOM, ONLINE, campos de hoje nem `Date`; soma pelo `NUCLEO.agrega`), e é a MESMA nos dois
+  lugares. Nos níveis gc/sv/rota o texto é byte a byte o de antes (`BOS.prioridades()` igual à main nas 16 gerências e
+  numa sv de cada, com dado real). `nivel:'dir'` (novo, só na Executiva da Diretoria) = ranking entre gerências ("GC.X
+  (n)"), sem a Neutraliza à parte. `PRIO.caixas(ps, botao, vazio, clsVazio)` desenha `.prCont > ol.prCaixas >
+  li.prCx[data-prio][data-n][data-cat]` com `.prEtq` (`.prN` + etiqueta `PRIO.CAT`: VENDA ZERO, CLIENTES, COBERTURAS,
+  VOLUME = a "atenção", ESTRUTURA), `b.prTit`, `.prSub` e o link. CSS: bloco próprio no fim do `app.css` entre
+  `/* Prioridades de hoje em caixas` e `/* fim das Prioridades de hoje em caixas */` (container query no `.prCont`:
+  1 / 2 a partir de 440 px / 4 a partir de 760 px; as regras `.bosPrio*` saíram). BO: `prioridades()` chama o PRIO; a
+  barra da agenda e a aba "Prioridades" do Excel não mudaram; `TOP_PRIORIDADE` = `PRIO.TOP`. Executiva (`app.js`):
+  `pintaPrioExec(ctx)` logo depois do `pintaKpisExec`, `section.bloco.exPrio#exPrio` inserida antes do `.exFocos` e
+  REMOVIDA no escopo de rota (PREMISSA: rota sem bloco) — fora dele o resto do `#exec` fica byte a byte; escopo pelo
+  `ctxInicial()` (segue o escopo do nível acima); links `button.prIr[data-prio-ir]` → `abrePrio(id)` (VZ e ICS =
+  `abreIndicador`; sem compra = `abreSemCompra`, "Todos" em dia não útil; atenção = cascata do indicador empilhada na
+  unidade; estrutura sem link). Guardas `typeof PRIO` (index.html antigo dos antes x depois). Testes: Parte AW do
+  front.test.js (variantes `prio`/`priosab`/`priofech`, `montaPrio`), `frontend/tests/prioridades_invariantes.js`
+  (recontagem independente, `esperado`/`compara`/`LE_CAIXAS`) e o bloco "Prioridades de hoje com dado real" do
+  `conferencia_real.test.js`. **Todo antes x depois que compara o `#exec` usa `execHtml(page)`** (o `#exec` sem o
+  `#exPrio`), em front.test.js e conferencia_real.test.js; `rotulos_invariantes.js` e o `semEvo` também o tiram.
 - **Caderno de Vendas (tela), layout em CARTÕES (Frente 2; R-BO-07, decisões da Karen de 26 e 27/11/2026;
   `frontend/js/caderno.js`, global `CAD`; README, "Caderno de Vendas")**: aba dentro da página do Back Office, ao
   lado da tabela da R-BO-03, que **não é tocada**. Folhas A4 retrato (794x1123 px, `padding:20px 24px 12px`, dentro
