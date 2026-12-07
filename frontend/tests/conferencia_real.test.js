@@ -2966,8 +2966,10 @@ describe('Caderno do vendedor com dado real (PN-78)', {skip: pular}, () => {
   const GCS = (P.GC_ATIVAS || Object.keys(P.DATA)).filter(g => P.DATA[g]);
   const ESCOLHIDAS = ['G2', 'AT', 'GU', 'RI', 'PO'].filter(g => GCS.includes(g));
   const PL = CAD_INV.lePlanilha(DIR_JS), PLCV = CV_INV.lePlanilhaCv(DIR_JS), ROT = CV_INV.rotulos(DIR_JS);
-  const MAX = CV_INV.maxClientes(DIR_JS);
+  const MAX = CV_INV.maxClientes(DIR_JS), MAX_VERSO = CV_INV.maxClientesVerso(DIR_JS);
   const REF = 'a070d16';
+  const daMain2 = arq => { try { return execSync(`git show ddb5710:frontend/${arq}`, {cwd: path.resolve(FRONT, '..'),
+    stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024}).toString(); } catch(e) { return null; } };
   const daMain = arq => { try { return execSync(`git show ${REF}:frontend/${arq}`, {cwd: path.resolve(FRONT, '..'),
     stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024}).toString(); } catch(e) { return null; } };
   // a gerência do Caderno segue o filtro do menu do Back Office (o #cadGc fica escondido, 02/12/2026): com o menu,
@@ -3007,7 +3009,7 @@ describe('Caderno do vendedor com dado real (PN-78)', {skip: pular}, () => {
         await page.waitForFunction(r => document.querySelector('#cadFolhas .cadCv') &&
           [...document.querySelectorAll('#cadFolhas .cadCv')].every(f => f.dataset.rota === r), r);
         const folhas = await page.evaluate(CV_INV.LE_CV);
-        linhas.push(CV_INV.confereRota(P, PL, PLCV, ROT, gc, sv, r, folhas, cards[r], MAX));
+        linhas.push(CV_INV.confereRota(P, PL, PLCV, ROT, gc, sv, r, folhas, cards[r], MAX, MAX_VERSO));
         assert.deepEqual(await page.evaluate(CV_INV.GEO_CV), [], `${r}: geometria`);
       }
     }
@@ -3088,7 +3090,7 @@ describe('Caderno do vendedor com dado real (PN-78)', {skip: pular}, () => {
           await page.waitForFunction(r => document.querySelector('#cadFolhas .cadCv') &&
             [...document.querySelectorAll('#cadFolhas .cadCv')].every(f => f.dataset.rota === r), r);
           const fl = await page.evaluate(CV_INV.LE_CV);
-          CV_INV.confereRota(P, PL, PLCV, ROT, gc, sv, r, fl, {}, MAX);
+          CV_INV.confereRota(P, PL, PLCV, ROT, gc, sv, r, fl, {}, MAX, MAX_VERSO);
           assert.deepEqual(await page.evaluate(CV_INV.GEO_CV), [], `${r}: geometria`);
           n++; folhas += fl.length;
         }
@@ -3119,9 +3121,9 @@ describe('Caderno do vendedor com dado real (PN-78)', {skip: pular}, () => {
           await page.waitForFunction(r => document.querySelector('#cadFolhas .cadCv') &&
             [...document.querySelectorAll('#cadFolhas .cadCv')].every(f => f.dataset.rota === r), r);
           const fl = await page.evaluate(CV_INV.LE_CV);
-          const c = CV_INV.confereRota(Q, PL, PLCV, ROT, gc, sv, r, fl, {}, MAX);
+          const c = CV_INV.confereRota(Q, PL, PLCV, ROT, gc, sv, r, fl, {}, MAX, MAX_VERSO);
           assert.deepEqual(await page.evaluate(CV_INV.GEO_CV), [], `${r}: geometria`);
-          const porFolha = fl.filter(f => !f.verso).map(f => f.clientes.length);
+          const porFolha = fl.filter(f => !f.vazio).map(f => (f.verso ? 'v' : '') + f.clientes.length);
           linhas.push([gc, r, c.clientes, porFolha.join('+'), fl.length]);
         }
       }
@@ -3132,6 +3134,114 @@ describe('Caderno do vendedor com dado real (PN-78)', {skip: pular}, () => {
     console.log(`# ${linhas.length} rotas, ${linhas.reduce((a, l) => a + l[4], 0)} folhas, nada cortado`);
     assert.deepEqual(erros, []);
     await ctx.close();
+  });
+
+  /* (9) PV e segmento na carteira; frente e verso (04/12/2026): antes x depois contra a main de antes da etapa
+     (REF_PRE_VERSO), com o MESMO payload (o real com a carteira simulada, pior caso e típica: a chave real ainda não
+     existe no payload da main). Em todas as rotas com página de G2, AT, GU, RI e PO: os clientes (por PV, comparados
+     por dentro) e os números de cada um iguais nas duas versões, só redistribuídos nas folhas; o placar da frente = o
+     de hoje; as folhas de GC e SV iguais (HTML). Imprime só códigos de rota e contagens. */
+  const REF_PRE_VERSO = 'ddb5710';
+  test(`(9) PV e segmento; frente e verso: antes x depois contra a main ${REF_PRE_VERSO} (carteira simulada)`, async t => {
+    const antesCv = daMain2('js/caderno_vendedor.js'), antesCss = daMain2('css/app.css');
+    if(antesCv == null || antesCss == null) return t.skip(`sem o commit ${REF_PRE_VERSO}`);
+    const ANTES = {'/js/caderno_vendedor.js': () => antesCv, '/css/app.css': () => antesCss};
+    const tabela = [];
+    for(const [nome, Q] of [['pior', CV_INV.carteiraSimulada(P)], ['tipica', CV_INV.carteiraTipica(P)]]){
+      const fotos = [];
+      for(const troca of [{}, ANTES]){
+        const {page, ctx, erros} = await abre(1440, undefined, {...troca, '/data/payload.json': () => JSON.stringify(Q)});
+        await entra(page, {perfil: 'bo', gc: ESCOLHIDAS[0]});
+        await vaiCaderno(page);
+        const out = {rotas: {}, html: {}};
+        for(const gc of ESCOLHIDAS){
+          await escolhe(page, 'cadGc', gc);
+          await escolhe(page, 'cadNivel', 'gc');
+          out.html[gc] = await page.innerHTML('#cadFolhas');
+          await escolhe(page, 'cadNivel', 'sv');
+          for(const sv of await page.$$eval('#cadSv option', os => os.map(o => o.value))){
+            await escolhe(page, 'cadSv', sv);
+            out.html[sv] = await page.innerHTML('#cadFolhas');
+          }
+          await escolhe(page, 'cadNivel', 'cv');
+          for(const sv of svsComPagina(gc)){
+            await escolhe(page, 'cadSv', sv);
+            for(const r of rotasComPagina(gc, sv)){
+              await escolhe(page, 'cadRota', r);
+              await page.waitForFunction(r => document.querySelector('#cadFolhas .cadCv') &&
+                [...document.querySelectorAll('#cadFolhas .cadCv')].every(f => f.dataset.rota === r), r);
+              const fl = await page.evaluate(CV_INV.LE_CV);
+              if(!fotos.length){
+                CV_INV.confereRota(Q, PL, PLCV, ROT, gc, sv, r, fl, {}, MAX, MAX_VERSO);
+                assert.deepEqual(await page.evaluate(CV_INV.GEO_CV), [], `${nome}/${r}: geometria`);
+              }
+              out.rotas[r] = {gc, folhas: fl.length, frente: fl.filter(f => !f.verso && !f.vazio).map(f => f.clientes.length),
+                verso: fl.filter(f => f.verso && !f.vazio).map(f => f.clientes.length),
+                placar: fl[0].placar, clientes: fl.flatMap(f => f.clientes.map(({id, ...c}) => c))};
+            }
+          }
+        }
+        assert.deepEqual(erros, [], nome);
+        fotos.push(out);
+        await ctx.close();
+      }
+      const [dep, ant] = fotos;
+      assert.deepEqual(Object.keys(dep.html), Object.keys(ant.html));
+      for(const k of Object.keys(ant.html)) assert.equal(dep.html[k], ant.html[k], `${nome}: folha de ${k} igual`);
+      assert.deepEqual(Object.keys(dep.rotas), Object.keys(ant.rotas), `${nome}: as mesmas rotas`);
+      for(const r of Object.keys(ant.rotas)){
+        const a = ant.rotas[r], d = dep.rotas[r];
+        // por dentro: a sequência de PVs e os números de cada cliente (VENDER, POSITIVAR, positivado / total, B2B)
+        assert.deepEqual(d.clientes, a.clientes, `${nome}/${r}: clientes e números iguais`);
+        assert.deepEqual(d.placar, a.placar, `${nome}/${r}: o placar da frente = o de hoje`);
+        tabela.push([nome, a.gc, r, a.clientes.length, a.folhas, d.folhas, d.frente.join('+') + (d.verso.length ? ' | ' + d.verso.join('+') : '')]);
+      }
+    }
+    console.log('# | carteira | gerência | rota | clientes | folhas antes | folhas depois | frente(s) | verso(s) |');
+    console.log('# |---|---|---|---|---|---|---|');
+    for(const l of tabela) console.log(`# | ${l.join(' | ')} |`);
+    for(const nome of ['pior', 'tipica']){
+      const ls = tabela.filter(l => l[0] === nome);
+      console.log(`# ${nome}: ${ls.length} rotas, ${ls.reduce((a, l) => a + l[4], 0)} folhas antes -> ` +
+        `${ls.reduce((a, l) => a + l[5], 0)} depois; ${ls.reduce((a, l) => a + l[3], 0)} clientes iguais nas duas versões`);
+    }
+  });
+
+  /* (10) PDF real da G2, antes x depois (carteira simulada típica): páginas e tamanho; cada rota numa página ímpar */
+  test(`(10) PDF real da G2 (rotas da gerência), antes x depois contra ${REF_PRE_VERSO}: páginas e tamanho`, async t => {
+    const busca = [path.resolve(FRONT, '..'), ...(process.env.NODE_PATH || '').split(path.delimiter).filter(Boolean)];
+    let libs = null;
+    try { libs = {html2canvas: require.resolve('html2canvas/dist/html2canvas.min.js', {paths: busca}),
+      jspdf: require.resolve('jspdf/dist/jspdf.umd.min.js', {paths: busca})}; } catch(e) {}
+    const antesCv = daMain2('js/caderno_vendedor.js'), antesCss = daMain2('css/app.css');
+    if(!libs) return t.skip('sem html2canvas/jspdf');
+    if(antesCv == null || antesCss == null) return t.skip(`sem o commit ${REF_PRE_VERSO}`);
+    const Q = CV_INV.carteiraTipica(P), gc = 'G2', res = [];
+    for(const [lado, troca] of [['depois', {}], ['antes', {'/js/caderno_vendedor.js': () => antesCv, '/css/app.css': () => antesCss}]]){
+      const {page, ctx, erros} = await abre(1440, undefined, {...troca, '/data/payload.json': () => JSON.stringify(Q)});
+      await page.unroute(/cdnjs\.cloudflare\.com/);
+      await page.route(/cdnjs\.cloudflare\.com/, r => r.fulfill({status: 200, contentType: 'text/javascript',
+        body: fs.readFileSync(/html2canvas/.test(r.request().url()) ? libs.html2canvas : libs.jspdf),
+        headers: {'access-control-allow-origin': '*'}}));
+      page.on('dialog', d => d.accept());                       // "Exportar N páginas?" (acima de 12)
+      await entra(page, {perfil: 'bo', gc});
+      await vaiCaderno(page);
+      await escolhe(page, 'cadGc', gc);
+      await escolhe(page, 'cadNivel', 'cv');
+      await page.selectOption('#cadCvEsc', 'gc');
+      const comp = await page.evaluate(() => { const fs = CV.paginas(P, 'gc', CAD.escopoCaderno()); const ini = [];
+        fs.forEach((f, i) => { if(!i || fs[i - 1].rota !== f.rota) ini.push(i + 1); }); return {n: fs.length, ini}; });
+      const [dl] = await Promise.all([page.waitForEvent('download', {timeout: 600000}), page.click('#cadCvPdf')]);
+      const arq = await dl.path(), kb = Math.round(fs.statSync(arq).size / 1024);
+      const bytes = fs.readFileSync(arq).toString('latin1');
+      const pags = (bytes.match(/\/Type\s*\/Page[^s]/g) || []).length;
+      assert.equal(pags, comp.n, `${lado}: páginas do PDF = as folhas`);
+      if(lado === 'depois') assert.ok(comp.ini.every(i => i % 2 === 1), 'cada rota começa numa página ímpar');
+      res.push(`${lado}: ${pags} páginas, ${kb} KB`);
+      assert.deepEqual(erros.filter(e => !/net::ERR_FAILED|cdnjs/.test(e)), [], lado);
+      await ctx.close();
+    }
+    console.log(`# PDF do Caderno do vendedor da G2 (todas as rotas, carteira simulada típica): ${res.join(' · ')}`);
   });
 
   test(`(6) antes x depois (main ${REF}, mesmo payload): Caderno de GC e SV das 16 gerências, Tabela, Executiva e cards`, async t => {

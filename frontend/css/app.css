@@ -1690,6 +1690,9 @@ body.boAtivo{padding-left:0}
 .cadCvCli{display:grid;grid-template-columns:150px 1fr 40px;column-gap:6px;row-gap:2px;padding:3px 0;
   border-bottom:.5px solid #b5b5b5;align-items:start}
 .cadCvNome{font-size:7.5px;font-weight:700;line-height:12px;overflow-wrap:anywhere}
+/* "PV 123456 · Boteco" embaixo do nome, na coluna do nome (04/12/2026): menor e em cinza escuro, linha de 8 px
+   (o CAD_CV.id do js) */
+.cadCvId{display:block;font-size:6.5px;font-weight:500;line-height:8px;color:#444;letter-spacing:.01em}
 .cadCvCel{vertical-align:-1.5px;margin-right:3px}
 /* uma linha = 12 px (a forma tem 10 e o vão entre linhas 2; o nome tem line-height 12): a conta do js é essa */
 .cadCvA,.cadCvB{display:flex;flex-wrap:wrap;gap:2px 3px;align-content:flex-start;min-width:0;padding-top:1px}
@@ -1708,8 +1711,10 @@ body.boAtivo{padding-left:0}
 .cadCvLeg .cadCvCel{vertical-align:-2px;margin-right:1px}
 .cadCvPe{display:flex;align-items:baseline;gap:12px;font-size:8px;font-weight:700;margin-top:2px}
 .cadCvPg{margin-left:auto;white-space:nowrap}
-/* o verso (R-BO-10): só o cabeçalho */
-.cadCvVerso{grid-template-rows:auto;align-content:start}
+/* o verso (04/12/2026): sem o placar, a carteira em duas colunas iguais, cada uma com o desenho da carteira da frente */
+.cadCvCorpoVerso{grid-template-columns:1fr 1fr}
+/* o verso em branco (R-BO-10): só o cabeçalho */
+.cadCvVazio{grid-template-rows:auto;align-content:start}
 /* PDF do vendedor: o palco e a página em paisagem */
 .cadFiltros .cadCvAcoes{display:flex;align-items:center;gap:8px}
 .cadFiltros .cadCvAcoes[hidden],.cadAcoes .boBtn[hidden]{display:none}

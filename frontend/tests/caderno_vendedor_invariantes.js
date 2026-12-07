@@ -29,6 +29,22 @@ function maxClientes(dirJs){
   const m = /maxClientes:\s*(\d+)/.exec(fs.readFileSync(path.join(dirJs, 'caderno_vendedor.js'), 'utf-8'));
   return m ? Number(m[1]) : null;
 }
+// o teto do VERSO (duas colunas, sem o placar), lido do mesmo jeito
+function maxClientesVerso(dirJs){
+  const m = /maxClientesVerso:\s*(\d+)/.exec(fs.readFileSync(path.join(dirJs, 'caderno_vendedor.js'), 'utf-8'));
+  return m ? Number(m[1]) : null;
+}
+/* a linha do cliente embaixo do nome, recontada por fora: "PV <pv> · <segmento com a 1ª maiúscula>"; sem segmento,
+   só o PV. O segmento é o do SEGS pelo índice do CLIENTES_HOJE (ou do CLIENT_ROSTER, quem não está na agenda). */
+function idEsperado(P, rota, pv){
+  let seg = '';
+  for(const c of [...(P.CLIENT_ROSTER[rota] || []), ...(P.CLIENTES_HOJE[rota] || [])])
+    if(String(c[0]) === String(pv)) seg = P.SEGS[c[2]] == null ? '' : String(P.SEGS[c[2]]);
+  seg = seg.normalize('NFC').trim();
+  if(seg && seg === seg.toUpperCase() && seg !== seg.toLowerCase()) seg = seg.toLowerCase();
+  seg = seg ? seg[0].toUpperCase() + seg.slice(1) : '';
+  return `PV ${pv}${seg ? ' · ' + seg : ''}`;
+}
 
 /* ---------- a variante sintética 'cadvend' ----------
    Sobre o sintético 'normal' (que já traz CADERNO_CLIENTES e CADERNO_ITENS), com nomes FICTÍCIOS. Dois perfis:
@@ -82,6 +98,31 @@ function montaCadvend(p){
   p.GERENTE_NOMES = {G1: 'GERENTE FICTICIO UM', G2: 'GERENTE FICTICIA DOIS SILVA', AT: 'GERENTE TESTE TRES'};
   return p;
 }
+/* ---------- a variante sintética 'cvverso' (Parte AV: frente e verso) ----------
+   Sobre o 'cadvend', rotas com 1, 20, 21, 60 e 61 clientes LEVES (nome curto, VENDER [] e tudo comprado: o cliente
+   ocupa a linha do nome e a do PV, 28 px), para a quebra ser pelo TETO e não pela altura:
+   - G211 (mista)  1 cliente  -> frente 1 + verso em branco
+   - G212 (mista) 20          -> frente cheia (20) + verso em branco
+   - G221 (segm.) 21          -> frente 20 + verso 1
+   - G222 (mista) 60          -> frente 20 + verso cheio (40)
+   - AT22 (segm.) 61          -> frente 20 + verso 40 + frente 1 + verso em branco
+   Os segmentos dos clientes dão a volta no SEGS (a linha do PV muda) e um quinto não tem segmento (índice fora). */
+const ROTAS_VERSO = {G211: 1, G212: 20, G221: 21, G222: 60, AT22: 61};
+function montaCvVerso(p){
+  const C = p.CADERNO_CLIENTES, todos = Math.pow(2, C.IND_COB.length) - 1;
+  Object.entries(ROTAS_VERSO).forEach(([r, n], ir) => {
+    const hoje = [], doDia = {};
+    for(let i = 0; i < n; i++){
+      const pv = 700000 + ir * 1000 + i;
+      hoje.push([pv, `CLIENTE LEVE ${i}`, i % 5 === 4 ? 99 : i % p.SEGS.length, i % 5, 1]);
+      doDia[String(pv)] = [[], todos, [1, 0, null][i % 3]];
+    }
+    p.CLIENTES_HOJE[r] = hoje;
+    p.CLIENT_ROSTER[r] = hoje.slice();
+    C.ROTAS[r] = doDia;
+  });
+  return p;
+}
 /* Carteira SIMULADA sobre um payload real, SÓ para a geometria (conferencia_real.test.js): a agenda real
    (CLIENTES_HOJE, com os nomes e segmentos reais) e, por cliente, o pior caso alternado — todos os itens de volume
    no VENDER e nada comprado (POSITIVAR cheio), ou o contrário. Nunca vai para a tela real: é para provar que nomes
@@ -103,6 +144,25 @@ function carteiraSimulada(P){
   q.CADERNO_CLIENTES = {DATA: P.DATA_ONTEM || '2026-12-01', IND_VOL: IND_CC_VOL, IND_COB: IND_CC_COB, ROTAS: rotas};
   // o cabeçalho com o rótulo Gerente (a chave real ainda não existe no payload da main)
   q.GERENTE_NOMES = Object.fromEntries(Object.keys(P.DATA).map(g => [g, 'GERENTE COM NOME BASTANTE COMPRIDO DE TESTE']));
+  return q;
+}
+/* Carteira SIMULADA "típica" sobre um payload real (só no teste, como a de cima): por cliente, de 0 a 6 pares no
+   VENDER e ~6 dos 21 itens de cobertura comprados (a média medida com dado real em 01/12/2026: 3,40 pares e 5,93
+   cobertos), b2b Sim em ~20%. Sorteio determinístico (a mesma carteira em toda rodada). */
+function carteiraTipica(P){
+  const q = carteiraSimulada(P);
+  let h = 7;
+  const rnd = () => { h = (h * 1103515245 + 12345) % 2147483648; return h / 2147483648; };
+  for(const r of Object.keys(q.CADERNO_CLIENTES.ROTAS).sort()) for(const pv of Object.keys(q.CADERNO_CLIENTES.ROTAS[r])){
+    const v = [];
+    for(let j = 0, n = Math.floor(rnd() * 7); j < n; j++){        // índices distintos, como o gerador entrega
+      const i = Math.floor(rnd() * IND_CC_VOL.length);
+      if(!v.some(x => x[0] === i)) v.push([i, 1 + Math.round(rnd() * 300) / 10]);
+    }
+    let bits = 0;
+    for(let j = 0; j < IND_CC_COB.length; j++) if(rnd() < 6 / 21) bits += Math.pow(2, j);
+    q.CADERNO_CLIENTES.ROTAS[r][pv] = [v, bits, rnd() < 0.2 ? 1 : 0];
+  }
   return q;
 }
 /* o caderno_planilha_cv.js servido no teste: o arquivo REAL (os itens do consultor não mudam) com as rotas do
@@ -170,7 +230,7 @@ function carteiraEsperada(P, PL, PLCV, gc, sv, rota, ROT){
       const par = vender.find(x => x[0] === C.IND_VOL.indexOf(c.chave));
       return par && par[1] > 0 ? `${rot(c.chave)} ${CI.num(par[1], 1)}` : null;
     }).filter(Boolean);
-    return {pv, b2b: b2b === 1, vender: v,
+    return {pv, id: idEsperado(P, rota, pv), b2b: b2b === 1, vender: v,
       positivar: val.filter(c => !tem(C.IND_COB.indexOf(c.chave))).map(c => rot(c.chave)),
       pos: `${val.filter(c => tem(C.IND_COB.indexOf(c.chave))).length} / ${val.length}`};
   });
@@ -178,7 +238,12 @@ function carteiraEsperada(P, PL, PLCV, gc, sv, rota, ROT){
 
 /* ---------- leitura da tela ---------- */
 const LE_CV = () => [...document.querySelectorAll('#cadFolhas .cadCv')].map(f => ({
-  rota: f.dataset.rota, parte: Number(f.dataset.parte), verso: f.dataset.verso === '1',
+  rota: f.dataset.rota, parte: Number(f.dataset.parte), verso: f.dataset.verso === '1', vazio: f.dataset.vazio === '1',
+  temPlacar: !!f.querySelector('.cadCvPlacar'), colunas: f.querySelectorAll('.cadCvCart').length,
+  porColuna: [...f.querySelectorAll('.cadCvCart')].map(c => c.querySelectorAll('.cadCvCli').length),
+  temRodape: !!f.querySelector('.cadCvRod'),
+  visitas: ((f.querySelector('.cadCvPe span') || {}).textContent || '').replace(/\s+/g, ' '),
+  folhaDe: ((f.querySelector('.cadCvPg') || {}).textContent || '').replace(/^.* · folha /, ''),
   w: f.offsetWidth, h: f.offsetHeight,
   segmento: (f.querySelector('.cadCvCab .cadTipo') || {}).textContent || '',
   pessoas: [...f.querySelectorAll('.cadCvPessoas span')].map(s => s.querySelector('small').textContent),
@@ -190,6 +255,7 @@ const LE_CV = () => [...document.querySelectorAll('#cadFolhas .cadCv')].map(f =>
     seta: (tr.querySelector('.cadCvSeta') || {}).textContent || ''})),
   indisp: !!f.querySelector('.cadCvIndisp'),
   clientes: [...f.querySelectorAll('.cadCvCli')].map(c => ({pv: c.dataset.pv,
+    id: (c.querySelector('.cadCvNome .cadCvId') || {}).textContent || null,
     b2b: !!c.querySelector('.cadCvNome .cadCvCel'),
     vender: c.querySelector('.cadCvNada') ? null : [...c.querySelectorAll('.cadCvVender')].map(x => x.textContent),
     positivar: [...c.querySelectorAll('.cadCvPositivar')].map(x => x.textContent),
@@ -226,14 +292,25 @@ const GEO_CV = () => {
       if(rod.top < rc.bottom - 0.5) out.push(`${id}: o rodapé sobrepõe o corpo`);
       if(rod.bottom > f.getBoundingClientRect().bottom + 0.5) out.push(`${id}: o rodapé passa da folha`);
     }
-    for(const el of f.querySelectorAll('.cadCvTab td, .cadCvTab th, .cadCvF, .cadCvNome, .cadCvPos, .cadCvNada, ' +
+    for(const el of f.querySelectorAll('.cadCvTab td, .cadCvTab th, .cadCvF, .cadCvNome, .cadCvId, .cadCvPos, .cadCvNada, ' +
       '.cadCvBarra, .cadCvPessoas span, .cadCvRota, .cadCvDia, .cadCvPe span'))
       if(el.scrollWidth > el.clientWidth + 1) out.push(`${id}: cortado ${el.className || el.tagName}`);
-    // as formas e o nome não podem sair da coluna da carteira
-    const cart = f.querySelector('.cadCvCart');
-    if(cart){ const rc = cart.getBoundingClientRect();
-      for(const el of cart.querySelectorAll('.cadCvF, .cadCvNome, .cadCvPos'))
-        if(el.getBoundingClientRect().right > rc.right + 0.5) out.push(`${id}: ${el.className} sai da carteira`); }
+    // as formas, o nome e a linha do PV não podem sair da coluna da carteira (no verso, de cada uma das duas), e
+    // nada se encavala dentro do cliente: a linha do PV fica embaixo do nome e dentro da coluna do nome, e nenhuma
+    // forma cobre o nome, o PV ou o positivado / total
+    for(const cart of f.querySelectorAll('.cadCvCart')){ const rc = cart.getBoundingClientRect();
+      for(const el of cart.querySelectorAll('.cadCvF, .cadCvNome, .cadCvId, .cadCvPos'))
+        if(el.getBoundingClientRect().right > rc.right + 0.5 || el.getBoundingClientRect().left < rc.left - 0.5)
+          out.push(`${id}: ${el.className} sai da carteira`); }
+    const cruza = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+    for(const c of f.querySelectorAll('.cadCvCli')){
+      const nome = c.querySelector('.cadCvNome').getBoundingClientRect(), idEl = c.querySelector('.cadCvId');
+      if(idEl){ const r = idEl.getBoundingClientRect();
+        if(r.right > nome.right + 0.5 || r.bottom > nome.bottom + 0.5) out.push(`${id}: a linha do PV sai da coluna do nome`); }
+      const fixos = [nome, c.querySelector('.cadCvPos').getBoundingClientRect()];
+      for(const fo of c.querySelectorAll('.cadCvF, .cadCvNada')){ const r = fo.getBoundingClientRect();
+        if(fixos.some(x => cruza(x, r))) { out.push(`${id}: forma encavalada no nome/PV/positivado`); break; } }
+    }
     // fonte mínima 6,5 px
     for(const el of f.querySelectorAll('*')){
       if(!el.childNodes.length || ![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue;
@@ -252,23 +329,34 @@ const GEO_CV = () => {
 /* ---------- conferência de uma rota na tela ----------
    `folhas` = LE_CV() com a rota aberta; `cardsSv` = LE_SV_ROTA(rota) lido da TELA da folha da supervisão (a linha
    da rota em cada cartão; só os itens que a folha da SV também tem). Devolve uma linha de resumo (só códigos e contagens). */
-function confereRota(P, PL, PLCV, ROT, gc, sv, rota, folhas, cardsSv, max){
+function confereRota(P, PL, PLCV, ROT, gc, sv, rota, folhas, cardsSv, max, maxVerso){
   const onde = `${gc}/${sv}/${rota}`;
   assert.ok(folhas.length >= 2 && folhas.length % 2 === 0, `${onde}: número par de folhas (${folhas.length})`);
   assert.ok(folhas.every(f => f.rota === rota), `${onde}: só folhas da rota`);
   assert.deepEqual(folhas.map(f => f.parte), folhas.map((_, i) => i + 1), `${onde}: partes em ordem`);
+  // frente e verso alternados: folhas ímpares = frente (com o placar), pares = verso (sem o placar); toda rota começa
+  // numa frente; só o ÚLTIMO verso pode ser em branco (R-BO-10)
+  folhas.forEach((f, i) => {
+    assert.equal(f.verso, i % 2 === 1, `${onde}/${f.parte}: ${i % 2 ? 'verso' : 'frente'}`);
+    assert.equal(f.temPlacar, !f.verso, `${onde}/${f.parte}: placar só na frente`);
+    if(f.vazio) assert.ok(i === folhas.length - 1 && f.clientes.length === 0 && !f.temRodape && !f.colunas,
+      `${onde}/${f.parte}: o verso em branco é a última folha, só com o cabeçalho`);
+    else if(f.verso) assert.ok([1, 2].includes(f.colunas) && f.porColuna.every(n => n > 0) && f.temRodape,
+      `${onde}/${f.parte}: verso com uma ou duas colunas de carteira (a da direita só com cliente) e o rodapé`);
+    else assert.equal(f.colunas, 1, `${onde}/${f.parte}: frente com uma carteira`);
+  });
   const its = itensVendedor(P, PL, PLCV, gc, sv, rota);
   assert.equal(folhas[0].segmento, its.segmento || '', `${onde}: segmento da folha`);
   const esperadoItens = ['VOLUME', 'FATURAMENTO', 'COBERTURA'].flatMap(t => its[t].map(c => `${t}|${c.chave}`));
-  const normais = folhas.filter(f => !f.verso);
+  const frentes = folhas.filter(f => !f.verso), cheias = folhas.filter(f => !f.vazio);
   let celulasSv = 0, celulasRec = 0;
   const nodo = CI.indices(P);
-  for(const f of normais){
+  for(const f of frentes){
     assert.deepEqual(f.placar.map(l => `${l.tipo}|${l.k}`), esperadoItens, `${onde}/${f.parte}: itens e ordem do placar`);
-    assert.deepEqual(f.placar, normais[0].placar, `${onde}: o placar se repete igual em todas as folhas`);
+    assert.deepEqual(f.placar, frentes[0].placar, `${onde}: o placar se repete igual em todas as frentes`);
   }
   // célula a célula: a linha da rota no cartão do mesmo item na folha da supervisão (TELA)
-  const p0 = normais[0].placar;
+  const p0 = frentes[0].placar;
   for(const l of p0){
     const sv0 = cardsSv[(l.tipo === 'COBERTURA' ? 'cob' : 'vol') + '|' + l.k];
     if(sv0){ assert.deepEqual(l.cels, sv0, `${onde}/${l.k}: = a linha da rota no cartão da folha da SV`); celulasSv += 8; }
@@ -285,27 +373,37 @@ function confereRota(P, PL, PLCV, ROT, gc, sv, rota, folhas, cardsSv, max){
   }
   // a carteira
   const esperada = carteiraEsperada(P, PL, PLCV, gc, sv, rota, ROT);
-  const vistos = normais.flatMap(f => f.clientes);
+  const vistos = cheias.flatMap(f => f.clientes);
   if(!esperada){
-    assert.ok(normais.every(f => f.indisp), `${onde}: a frase de carteira indisponível`);
+    assert.ok(frentes.every(f => f.indisp), `${onde}: a frase de carteira indisponível`);
     assert.equal(vistos.length, 0, `${onde}: nenhum cliente sem a chave`);
-    assert.equal(normais.length, 1, `${onde}: sem carteira, uma folha (e o verso)`);
+    assert.deepEqual(folhas.map(f => [f.verso, f.vazio]), [[false, false], [true, true]], `${onde}: sem carteira, uma frente e o verso em branco`);
   } else {
     assert.deepEqual(vistos.map(c => c.pv), esperada.map(c => c.pv), `${onde}: clientes = a chave, na ordem de CLIENTES_HOJE`);
     vistos.forEach((c, i) => {
       const e = esperada[i];
+      assert.equal(c.id, e.id, `${onde}/${i}: PV e segmento`);
       assert.equal(c.b2b, e.b2b, `${onde}/${i}: ícone do B2B`);
       assert.deepEqual(c.vender, e.vender, `${onde}/${i}: VENDER`);
       assert.deepEqual(c.positivar, e.positivar, `${onde}/${i}: POSITIVAR`);
       assert.equal(c.pos, e.pos, `${onde}/${i}: positivado / total`);
     });
-    for(const f of normais) assert.ok(f.clientes.length <= max, `${onde}/${f.parte}: ${f.clientes.length} > ${max} clientes`);
+    for(const f of frentes) assert.ok(f.clientes.length <= max, `${onde}/${f.parte}: ${f.clientes.length} > ${max} clientes`);
+    if(maxVerso) for(const f of cheias.filter(x => x.verso))
+      assert.ok(f.clientes.length <= maxVerso, `${onde}/${f.parte}: ${f.clientes.length} > ${maxVerso} clientes no verso`);
+    // a coluna da direita do verso só começa quando a da esquerda já não leva o próximo cliente; ninguém repete
+    assert.equal(new Set(vistos.map(c => c.pv)).size, vistos.length, `${onde}: cliente repetido`);
+    // rodapé: Visitas realizadas ___ / N (N = a carteira inteira) e "folha i/n" em toda folha com rodapé
+    for(const f of cheias){
+      assert.match(f.visitas, new RegExp(`/ ${esperada.length}$`), `${onde}/${f.parte}: Visitas realizadas / N`);
+      assert.equal(f.folhaDe, `${f.parte}/${folhas.length}`, `${onde}/${f.parte}: folha i/n`);
+    }
   }
-  const versoOk = (normais.length % 2 === 1) === folhas.some(f => f.verso);
-  assert.ok(versoOk, `${onde}: verso só quando o número de folhas é ímpar`);
+  // o verso em branco existe só quando as folhas com conteúdo são em número ímpar (a última é uma frente)
+  assert.equal(folhas.some(f => f.vazio), cheias.length % 2 === 1, `${onde}: verso em branco só com número ímpar`);
   return {rota, gc, sv, segmento: its.segmento || '—', itens: p0.length, celulasSv, celulasRec,
-    clientes: esperada ? esperada.length : '—', folhas: folhas.length, verso: folhas.some(f => f.verso) ? 'sim' : 'não'};
+    clientes: esperada ? esperada.length : '—', folhas: folhas.length, verso: folhas.some(f => f.vazio) ? 'sim' : 'não'};
 }
 
 module.exports = {lePlanilhaCv, montaCadvend, planilhaCvTeste, itensVendedor, carteiraEsperada, rotulos,
-  maxClientes, LE_CV, LE_SV_ROTA, GEO_CV, confereRota, ROTAS_CV, KSTT, carteiraSimulada};
+  maxClientes, maxClientesVerso, idEsperado, montaCvVerso, ROTAS_VERSO, LE_CV, LE_SV_ROTA, GEO_CV, confereRota, ROTAS_CV, KSTT, carteiraSimulada, carteiraTipica};

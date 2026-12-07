@@ -30,19 +30,25 @@
 
 /* Geometria da folha (A4 paisagem a 96 dpi) e da carteira. UM lugar só: o caderno_vendedor lê daqui a quebra em
    folhas, os testes leem daqui o limite, e a documentação aponta para cá.
-   `maxClientes` é o teto de clientes por folha (decisão da Karen, R-BO-09): para passar a 25, troque SÓ este número —
-   a quebra por altura continua valendo, então folha com clientes de duas linhas leva menos (ver o PR: 25 clientes de
-   duas linhas não cabem na altura medida; com uma linha cabem).
+   `maxClientes` é o teto de clientes por FRENTE (decisão da Karen, R-BO-09): para passar a 25, troque SÓ este número —
+   a quebra por altura continua valendo, então folha com clientes mais altos leva menos.
+   `maxClientesVerso` é o teto do VERSO (04/12/2026): o verso não tem o placar e leva a carteira em DUAS colunas, então o
+   teto é o dobro (= 2 × maxClientes); dentro de cada coluna manda a altura, como na frente.
    As alturas são as do CSS (o bloco "Caderno do vendedor" do app.css usa os mesmos números): `corpo` é a altura FIXA da
    faixa do meio da folha, e a carteira cabe em `corpo` menos o título dela. As larguras dos textos são ESTIMADAS por
    cima (cadCvLargura): a conta nunca promete uma linha que o navegador quebraria em duas (a Parte AS mede). */
 const CAD_CV = Object.freeze({
   maxClientes: 20,
+  maxClientesVerso: 40,       // = 2 × maxClientes: o verso tem duas colunas de carteira e nenhum placar
   larg: 1123, alt: 794,
   corpo: 660,                 // altura da faixa do meio (placar | carteira) = --cv-corpo do app.css
   // carteira: largura da coluna (o CSS dá 547 px; a conta usa um pouco menos), título, borda+padding de cada
   // cliente, altura de UMA linha (nome ou formas), coluna do nome, coluna positivado/total e o vão entre colunas
   carteira: Object.freeze({larg: 540, titulo: 16, pad: 8, linha: 12, nome: 150, posTot: 40, gapCol: 6}),
+  // verso: cada uma das duas colunas tem 532,5 px no CSS ((1081 − 16) / 2; a da frente tem 545): a conta usa 525
+  verso: Object.freeze({larg: 525}),
+  // a linha "PV 1234567 · Segmento" embaixo do nome (6,5 px, altura de linha 8)
+  id: Object.freeze({px: 6.5, linha: 8}),
   forma: Object.freeze({px: 6.5, pad: 7, gap: 3}),   // pad = as duas bordas internas da forma, somadas
   nome: Object.freeze({px: 7.5, icone: 11}),
   // placar: título, cabeçalho de cada bloco, linha do nome do item e cada linha de selos embaixo dele; `item` é a
@@ -85,6 +91,16 @@ function cadCvLinhas(ws, W, gap){
   }
   return n;
 }
+/* Segmento do cliente para a linha do PV: a 1ª letra maiúscula (o SEGS já vem assim: 'Boteco', 'Lj. Conveniências';
+   um valor todo em maiúsculas vira 'Boteco'), em NFC para o acento não quebrar. Vazio = ''. */
+function cadCvSegTexto(s){
+  let t = String(s == null ? '' : s).normalize('NFC').trim();
+  if(!t) return '';
+  if(t === t.toUpperCase() && t !== t.toLowerCase()) t = t.toLowerCase();
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+// a linha do cliente embaixo do nome: "PV 123456 · Boteco"; sem segmento, só o PV
+const cadCvIdCliente = (pv, seg) => { const t = cadCvSegTexto(seg); return `PV ${pv}${t ? ' · ' + t : ''}`; };
 // primeiro + último nome capitalizados; "ROTA SEM VENDEDOR" (qualquer caixa) ou vazio = "Sem vendedor" (R-ESC-14)
 function cadNomeCurto(s){
   const n = String(s == null ? '' : s).trim();
@@ -205,61 +221,82 @@ function cadCvRota(P, alvo, memo){
       const segCli = cadSemAcento(segDe.get(pv) || '').toUpperCase();
       const validos = cob.filter(it => it.k !== 'KS TT' || CAD_CV_KSTT.has(segCli));
       const feitos = validos.filter(it => bitDe(bits, it.bit));
-      clientes.push({pv, nome: nomeDe.get(pv) || 'PV ' + pv, b2b: b2b === 1 ? 1 : b2b === 0 ? 0 : null,
+      clientes.push({pv, nome: nomeDe.get(pv) || 'PV ' + pv, id: cadCvIdCliente(pv, segDe.get(pv)), b2b: b2b === 1 ? 1 : b2b === 0 ? 0 : null,
         vender: vend, positivar: validos.filter(it => !bitDe(bits, it.bit)).map(it => ({k: it.k, rotulo: it.rotulo})),
         positivado: feitos.length, total: validos.length});
     }
   }
 
   /* ---- altura de cada cliente (aritmética de constantes, como o cadLinhasGrade dos cartões) ----
-     Mista: o nome divide a 1ª linha com o VENDER e o POSITIVAR vem embaixo, na largura toda. Segmentada: o nome divide
-     a 1ª linha com o POSITIVAR e o VENDER vem embaixo. Nada é cortado: o que não cabe numa linha vai para a seguinte e
-     o cliente fica mais alto — e a folha leva menos clientes. */
-  const K = CAD_CV.carteira, F = CAD_CV.forma, NM = CAD_CV.nome;
+     Mista: o nome (e, embaixo dele, a linha "PV · segmento") divide a 1ª linha com o VENDER e o POSITIVAR vem
+     embaixo, na largura toda. Segmentada: o nome divide a 1ª linha com o POSITIVAR e o VENDER vem embaixo. Nada é
+     cortado: o que não cabe numa linha vai para a seguinte e o cliente fica mais alto — e a folha leva menos clientes.
+     Duas alturas: a da carteira da FRENTE e a de uma coluna do VERSO (mais estreita). */
+  const K = CAD_CV.carteira, F = CAD_CV.forma, NM = CAD_CV.nome, ID = CAD_CV.id;
   const mista = seg !== 'SEGMENTADA';
   // VENDER: rótulo normal + quantidade em negrito; POSITIVAR: rótulo em negrito; o aviso sem meta do dia: texto solto
   const largForma = f => f.txt != null ? cadCvLargura(f.txt, F.px)
     : f.qtd != null ? F.pad + cadCvLargura(f.rotulo + ' ' + f.qtd, F.px)
     : F.pad + cadCvLargura(f.rotulo, F.px);
   const formasVender = c => c.vender == null ? [{txt: CAD_CV_SEM_META_DIA}] : c.vender;
-  const larguraA = K.larg - K.nome - K.posTot - 2 * K.gapCol, larguraB = K.larg - K.posTot - K.gapCol;
-  function linhasNome(c){
-    const W = K.nome, pal = String(c.nome).split(/\s+/).filter(Boolean);
-    let n = 1, x = c.b2b === 1 ? NM.icone : 0;
-    const esp = cadCvLargura(' ', NM.px);
+  // linhas de um texto que quebra nas palavras numa faixa de largura W (x0 = o que já ocupa a 1ª linha: o ícone)
+  function linhasTexto(txt, px, W, x0){
+    const pal = String(txt).split(/\s+/).filter(Boolean);
+    let n = 1, x = x0 || 0;
+    const esp = cadCvLargura(' ', px);
     for(const p of pal){
-      const w = cadCvLargura(p, NM.px);
+      const w = cadCvLargura(p, px);
       if(x > 0 && x + esp + w > W){ n++; x = 0; }
       if(x === 0){ x = w; while(x > W){ n++; x -= W; } }    // palavra maior que a faixa: quebra dentro dela
       else x += esp + w;
     }
     return n;
   }
-  for(const c of clientes){
+  function alturaCli(c, larg){
     const A = mista ? formasVender(c) : c.positivar, B = mista ? c.positivar : formasVender(c);
-    const la = cadCvLinhas(A.map(largForma), larguraA, F.gap), lb = cadCvLinhas(B.map(largForma), larguraB, F.gap);
-    c.linhas = {nome: linhasNome(c), a: la, b: lb};
-    c.altura = K.pad + (Math.max(linhasNome(c), la, 1) + lb) * K.linha;
+    const la = cadCvLinhas(A.map(largForma), larg - K.nome - K.posTot - 2 * K.gapCol, F.gap);
+    const lb = cadCvLinhas(B.map(largForma), larg - K.posTot - K.gapCol, F.gap);
+    const ln = linhasTexto(c.nome, NM.px, K.nome, c.b2b === 1 ? NM.icone : 0), li = linhasTexto(c.id, ID.px, K.nome, 0);
+    return {linhas: {nome: ln, id: li, a: la, b: lb},
+      altura: K.pad + Math.max(ln * K.linha + li * ID.linha, la * K.linha, K.linha) + lb * K.linha};
+  }
+  for(const c of clientes){
+    const fr = alturaCli(c, K.larg), vs = alturaCli(c, CAD_CV.verso.larg);
+    c.linhas = fr.linhas; c.altura = fr.altura; c.alturaVerso = vs.altura;
   }
 
-  /* ---- folhas: até CAD_CV.maxClientes clientes e até a altura da carteira; o cliente nunca é partido ---- */
+  /* ---- folhas: FRENTE e VERSO alternados (04/12/2026) ----
+     Frente (folhas 1, 3, 5…): o placar + a carteira, até CAD_CV.maxClientes e até a altura da carteira. Verso (2, 4,
+     6…): sem o placar, a carteira em DUAS colunas (a da esquerda, depois a da direita), cada uma até a altura de uma
+     carteira, e até CAD_CV.maxClientesVerso no total. O cliente nunca é partido; ordem = a da agenda. */
   const cabe = CAD_CV.corpo - K.titulo;
-  const grupos = [];
-  let atual = [], usado = 0;
-  for(const c of clientes){
-    if(atual.length && (atual.length >= CAD_CV.maxClientes || usado + c.altura > cabe)){
-      grupos.push(atual); atual = []; usado = 0;
+  let pos = 0;
+  function pega(max, chave){
+    const g = [];
+    let usado = 0;
+    while(pos < clientes.length && g.length < max){
+      const h = clientes[pos][chave];
+      if(g.length && usado + h > cabe) break;
+      g.push(clientes[pos++]); usado += h;
     }
-    atual.push(c); usado += c.altura;
+    return g;
   }
-  if(atual.length || !grupos.length) grupos.push(atual);
+  const lados = [];          // [{verso: false, colunas: [[...]]} | {verso: true, colunas: [[...], [...]]}]
+  do {
+    lados.push({verso: false, colunas: [pega(CAD_CV.maxClientes, 'altura')]});
+    if(pos >= clientes.length) break;
+    const c1 = pega(CAD_CV.maxClientesVerso, 'alturaVerso');
+    // a coluna da direita só existe com cliente (verso com poucos clientes = só a da esquerda)
+    lados.push({verso: true, colunas: [c1, pega(CAD_CV.maxClientesVerso - c1.length, 'alturaVerso')].filter(g => g.length)});
+  } while(pos < clientes.length);
   // placar: se nem ele couber no corpo (muitos itens), a folha cresce — nunca corta linha (caso-limite)
   const PZ = CAD_CV.placar;
   const linhasSelo = l => l.selo ? cadCvLinhas(l.selo.split(' · ').map((x, i, a) =>
     cadCvLargura(x + (i < a.length - 1 ? ' ·' : ''), F.px)), PZ.item, cadCvLargura(' ', F.px)) : 1;
   for(const b of placar) for(const l of b.linhas) l.altura = PZ.nome + linhasSelo(l) * PZ.selo;
   const altPlacar = PZ.titulo + placar.reduce((a, b) => a + PZ.bloco + b.linhas.reduce((x, l) => x + l.altura, 0), 0);
-  const altCarteira = Math.max(0, ...grupos.map(g => K.titulo + g.reduce((a, c) => a + c.altura, 0)));
+  const altCarteira = Math.max(0, ...lados.flatMap(l => l.colunas.map(g =>
+    K.titulo + g.reduce((a, c) => a + (l.verso ? c.alturaVerso : c.altura), 0))));
   const altura = Math.max(CAD_CV.alt, Math.ceil(CAD_CV.alt + Math.max(altPlacar, altCarteira) - CAD_CV.corpo));
 
   /* ---- cabeçalho e rodapé ---- */
@@ -276,11 +313,14 @@ function cadCvRota(P, alvo, memo){
     tags.push({tag: l.tag, texto: CAD_TAG_SEGMENTO[l.k].segmentos});
   const rod = {visitas: clientes.length, rotulo: `ROTA ${rota} · ${sv} · GC.${gc}`, tags};
 
-  const n = grupos.length, verso = n % 2 === 1;      // R-BO-10: número ímpar de folhas ganha um verso em branco
-  const folhas = grupos.map((g, i) => ({rota, gc, sv, verso: false, parte: i + 1, partes: n + (verso ? 1 : 0),
-    cab, placar, clientes: g, disponivel, mista, rod, altura}));
-  if(verso) folhas.push({rota, gc, sv, verso: true, parte: n + 1, partes: n + 1, cab, placar: [], clientes: [],
-    disponivel, mista, rod, altura: CAD_CV.alt});
+  /* R-BO-10: número ímpar de folhas (a última é uma frente) ganha no fim o verso EM BRANCO, só com o cabeçalho: cada
+     rota começa sempre numa frente, também no PDF da supervisão e da gerência. `verso` = o lado de trás (folhas pares);
+     `vazio` = o verso em branco. */
+  const n = lados.length, vazio = n % 2 === 1, partes = n + (vazio ? 1 : 0);
+  const folhas = lados.map((l, i) => ({rota, gc, sv, verso: l.verso, vazio: false, parte: i + 1, partes, cab,
+    placar: l.verso ? [] : placar, colunas: l.colunas, clientes: l.colunas.flat(), disponivel, mista, rod, altura}));
+  if(vazio) folhas.push({rota, gc, sv, verso: true, vazio: true, parte: n + 1, partes, cab, placar: [], colunas: [],
+    clientes: [], disponivel, mista, rod, altura: CAD_CV.alt});
   return {rota, gc, sv, segmento: seg, cab, placar, clientes, disponivel, folhas};
 }
 
@@ -348,22 +388,24 @@ const CV = (()=>{
   }
   const formaV = x => `<span class="cadCvF cadCvVender">${esc(x.rotulo)} <b>${esc(x.qtd)}</b></span>`;
   const formaP = x => `<span class="cadCvF cadCvPositivar">${esc(x.rotulo)}</span>`;
-  function clienteHtml(c, mista){
+  function clienteHtml(c, mista, verso){
     const vend = c.vender == null ? `<span class="cadCvNada">${esc(CAD_CV_SEM_META_DIA)}</span>`
       : c.vender.map(formaV).join('');
     const posi = c.positivar.map(formaP).join('');
     const [a, b] = mista ? [vend, posi] : [posi, vend];
-    return `<div class="cadCvCli" data-pv="${esc(c.pv)}" data-alt="${c.altura}">
-      <div class="cadCvNome">${c.b2b === 1 ? CELULAR : ''}${esc(c.nome)}</div>
+    return `<div class="cadCvCli" data-pv="${esc(c.pv)}" data-alt="${verso ? c.alturaVerso : c.altura}">
+      <div class="cadCvNome">${c.b2b === 1 ? CELULAR : ''}${esc(c.nome)}<span class="cadCvId">${esc(c.id)}</span></div>
       <div class="cadCvA">${a}</div>
       <div class="cadCvPos"><b>${c.positivado}</b> / ${c.total}</div>
       ${b ? `<div class="cadCvB">${b}</div>` : ''}
     </div>`;
   }
-  function carteiraHtml(f){
+  // uma coluna de carteira: a da frente (ao lado do placar) ou uma das duas do verso (data-col 1 e 2)
+  function carteiraHtml(f, clientes, col){
     const corpo = !f.disponivel ? `<p class="cadCvIndisp">${esc(CAD_CV_SEM_CARTEIRA)}</p>`
-      : f.clientes.map(c => clienteHtml(c, f.mista)).join('');
-    return `<div class="cadCvCart"><h4 class="cadCvTit">Carteira de clientes · o que falta hoje</h4>${corpo}</div>`;
+      : clientes.map(c => clienteHtml(c, f.mista, f.verso)).join('');
+    return `<div class="cadCvCart"${col ? ` data-col="${col}"` : ''}>` +
+      `<h4 class="cadCvTit">Carteira de clientes · o que falta hoje</h4>${corpo}</div>`;
   }
   function rodapeHtml(f){
     const r = f.rod;
@@ -379,13 +421,18 @@ const CV = (()=>{
     </footer>`;
   }
   /* A MESMA marcação da tela e do PDF. Sem `op`, dentro do .cadRola (a rolagem lateral fica na caixa, nunca na
-     página); com `op.pdf`, crua, para o palco. O verso (R-BO-10) é a folha só com o cabeçalho. */
+     página); com `op.pdf`, crua, para o palco. Frente = cabeçalho, placar | carteira e rodapé; verso = cabeçalho, as
+     duas colunas de carteira (sem o placar) e rodapé; o verso em branco (R-BO-10) = só o cabeçalho. */
   function folhaHtml(f, op){
     const o = op || {};
     const estilo = f.altura !== CAD_CV.alt ? ` style="height:${f.altura}px"` : '';
-    const miolo = `<section class="cadCv${f.verso ? ' cadCvVerso' : ''}" data-rota="${esc(f.rota)}" ` +
-      `data-parte="${f.parte}"${f.verso ? ' data-verso="1"' : ''}${estilo}>${cabHtml(f)}${f.verso ? '' :
-      `<div class="cadCvCorpo">${placarHtml(f)}${carteiraHtml(f)}</div>${rodapeHtml(f)}`}</section>`;
+    const corpo = f.vazio ? '' : f.verso
+      ? `<div class="cadCvCorpo cadCvCorpoVerso">${f.colunas.map((g, i) => carteiraHtml(f, g, i + 1)).join('')}</div>` +
+        rodapeHtml(f)
+      : `<div class="cadCvCorpo">${placarHtml(f)}${carteiraHtml(f, f.clientes)}</div>${rodapeHtml(f)}`;
+    const miolo = `<section class="cadCv${f.verso ? ' cadCvVerso' : ''}${f.vazio ? ' cadCvVazio' : ''}" ` +
+      `data-rota="${esc(f.rota)}" data-parte="${f.parte}"${f.verso ? ' data-verso="1"' : ''}` +
+      `${f.vazio ? ' data-vazio="1"' : ''}${estilo}>${cabHtml(f)}${corpo}</section>`;
     return o.pdf ? miolo : `<div class="cadRola">${miolo}</div>`;
   }
   const paginaHtml = (f, i, n) => `<div class="cadCvPag"${f.altura === CAD_CV.alt ? '' :
