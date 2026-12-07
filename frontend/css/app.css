@@ -516,6 +516,7 @@ select{flex:1 1 0;min-width:0;background:var(--escuro-1);color:#fff;border:1px s
 .tCobU td.ok{background:var(--menta);color:var(--verdeE)}
 .tCobU td.amb{background:var(--alerta-bg);color:#8a5f00}
 .tCobU td.no{background:var(--rosa);color:var(--vermelho2)}
+/* fim do Mapa por unidade */
 .exec{font-variant-numeric:lining-nums tabular-nums}
 /* ---------- Executiva no escopo de uma rota (PN-60): só os blocos novos, todas as classes com prefixo .exr ----------
    A caixa .exr é criada pelo app.js e removida fora do escopo de rota; os blocos dentro dela usam o .bloco/.bCab de

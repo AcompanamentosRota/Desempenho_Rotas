@@ -8368,8 +8368,10 @@ describe('Parte AC — gaveta "Categoria por unidade" na Executiva', {skip: pula
     assert.match(await page.textContent('#exGauges .gCard[data-k="VOL AGUA MINERAL"]'), /sem meta neste escopo/);
     await abreCat(page, 'VOL AGUA MINERAL');
     assert.equal(await gavetaAberta(page), false, 'meta 0: não abre');
-    // os chips do celular só escolhem (não abrem a gaveta)
+    // os chips do celular só escolhem (não abrem a gaveta); desde o Mapa por unidade (07/12/2026) eles só existem no "Abrir
+    // por" diferente do nível (o bloco por dimensão)
     await page.setViewportSize({width: 390, height: 844});
+    await page.click('#exAbrir .fchip[data-ab="canal"]');
     await page.click('#exChips .fchip[data-k="VOL AGUA MINERAL"]');
     assert.deepEqual([await gavetaAberta(page), await page.evaluate(() => catAtual())], [false, 'VOL AGUA MINERAL']);
     assert.deepEqual(erros, []);
@@ -10464,9 +10466,14 @@ const QUADRO_MED_CSS = (() => { const css = fs.readFileSync(path.join(FRONT, 'cs
 const PRIO_CSS = (() => { const css = fs.readFileSync(path.join(FRONT, 'css', 'app.css'), 'utf-8');
   const i = css.indexOf('/* Prioridades de hoje em caixas'), j = css.indexOf('/* fim das Prioridades de hoje em caixas */');
   return i >= 0 && j > i ? css.slice(i, j) : ''; })();
+/* o mesmo para o Mapa e as Coberturas por unidade (07/12/2026): do comentário "Mapa por unidade (07/12/2026" ao "fim do Mapa
+   por unidade" (sem a regra .exChips[hidden], o #exChips escondido aparece com o CSS de antes) */
+const MAPA_CSS = (() => { const css = fs.readFileSync(path.join(FRONT, 'css', 'app.css'), 'utf-8');
+  const i = css.indexOf('/* Mapa por unidade (07/12/2026'), j = css.indexOf('/* fim do Mapa por unidade */');
+  return i >= 0 && j > i ? css.slice(i, j) : ''; })();
 const CSS_PRE_PC = (() => {
   try { return execSync(`git show ${REF_PRE_PC}:frontend/css/app.css`, {cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore']}).toString() + '\n' + QUADRO_MED_CSS
-    + '\n' + PRIO_CSS; }
+    + '\n' + PRIO_CSS + '\n' + MAPA_CSS; }
   catch(e){ return null; }
 })();
 // variáveis de :root e do escopo .wrap / .wrap .ind em cada faixa (antes -> 90% -> 85%)
@@ -14137,8 +14144,14 @@ describe('Parte AS — Caderno do vendedor no navegador', {skip: pular}, () => {
 
   test('(17) antes x depois (main a070d16, mesmo payload): Caderno de GC e SV, aba Tabela e o painel idênticos',
     {skip: !FRONT_PRE_CV && `sem o commit ${REF_PRE_CV}`}, async () => {
+    /* (o index.html de antes com o miolo da Executiva de hoje: desde o Mapa por unidade, 07/12/2026, o app.js atual escreve
+       no #exMapaTab; o resto da página continua o de antes, e o execHtml tira esses blocos da comparação) */
+    const miolo = h => { const i = h.indexOf('<section class="bloco" aria-labelledby="exTDiv">'), j = h.indexOf('<!-- Evolução contra o mês anterior');
+      return [i, j]; };
+    const atual = fs.readFileSync(path.join(FRONT, 'index.html'), 'utf-8'), [ai, aj] = miolo(atual), [vi, vj] = miolo(FRONT_PRE_CV.html);
+    const htmlAntes = FRONT_PRE_CV.html.slice(0, vi) + atual.slice(ai, aj) + FRONT_PRE_CV.html.slice(vj);
     const ANTES = {'/js/caderno.js': () => FRONT_PRE_CV.caderno, '/js/backoffice.js': () => FRONT_PRE_CV.backoffice,
-      '/css/app.css': () => FRONT_PRE_CV.css, '/index.html': () => FRONT_PRE_CV.html};
+      '/css/app.css': () => FRONT_PRE_CV.css, '/index.html': () => htmlAntes};
     const fotos = [];
     for(const troca of [TROCA_CV, ANTES]){
       const {page, ctx, erros} = await abre('cadvend', {entrar: 'bo', troca});
