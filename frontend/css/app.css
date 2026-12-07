@@ -1798,14 +1798,6 @@ body.boAtivo{padding-left:0}
 .bosAgJa{background:var(--verde)}
 .bosAgSem{background:var(--vermelho2)}
 .bosAgLeg{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:5px;font-size:11px;color:var(--txt-apoio)}
-.bosPrios{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
-.bosPrio{display:grid;grid-template-columns:26px minmax(0,1fr) auto;align-items:center;gap:10px;padding:9px 10px;
-  border:1px solid var(--linha);border-radius:10px}
-.bosPrioN{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--preto);color:#fff;
-  font-size:12px;font-weight:800}
-.bosPrioTx{min-width:0;overflow-wrap:anywhere}
-.bosPrioTx b{display:block;font-size:13px;color:var(--txt)}
-.bosPrioTx small{display:block;font-size:11px;color:var(--txt-apoio);margin-top:2px}
 .bosIr{font:inherit;font-size:11.5px;font-weight:700;white-space:nowrap;cursor:pointer;border-radius:8px;padding:6px 10px;
   border:1px solid var(--linha-forte);background:var(--branco);color:var(--txt)}
 .bosIr:hover{border-color:var(--preto)}
@@ -1924,8 +1916,6 @@ body.boAtivo{padding-left:0}
   .bosFAcoes{margin-left:0}
 }
 @media (max-width:420px){
-  .bosPrio{grid-template-columns:26px minmax(0,1fr)}
-  .bosPrio .bosIr{grid-column:2;justify-self:start}
   .bosDias{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 /* filtro de Gerência no menu (vale para todas as páginas, 02/12/2026): os seletores de gerência da Tabela (#boGc) e do
@@ -1941,3 +1931,36 @@ body.boAtivo{padding-left:0}
   .bosMFil select{max-width:210px}
 }
 /* fim do Back Office para staff */
+/* Prioridades de hoje em caixas (R-BO-13; 07/12/2026): o mesmo desenho no Resumo do Back Office e na aba Executiva
+   (PRIO.caixas, prioridades.js). Uma caixa por prioridade, lado a lado: etiqueta da categoria (o texto, não só a cor),
+   título em negrito com o número, uma ou duas linhas de detalhe e o link "Abrir … →". Quatro por linha com espaço (PC),
+   duas no tablet, uma no celular, pela largura do próprio bloco (container), não da janela: o menu/painel lateral aberto
+   ou recolhido não muda a conta. Escala própria (--pr-fs-*), só aqui dentro. A faixa de cima é só enfeite. */
+.prCont{container-type:inline-size;--pr-fs-etq:10px;--pr-fs-tit:13px;--pr-fs-sub:11.5px;--pr-fs-ir:11.5px}
+.prCaixas{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+@container (min-width:440px){.prCaixas{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container (min-width:760px){.prCaixas{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.prCx{display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-width:0;padding:11px 12px 12px;
+  background:var(--branco);border:1px solid var(--linha);border-top:3px solid var(--txt-apoio);border-radius:10px;
+  overflow-wrap:anywhere;break-inside:avoid}
+.prCx[data-prio="vz"]{border-top-color:var(--vermelho2)}
+.prCx[data-prio="semcompra"]{border-top-color:#2f6fd6}
+.prCx[data-prio="ics"]{border-top-color:var(--verde)}
+.prCx[data-prio="atencao"]{border-top-color:#c98a00}
+.prEtq{display:inline-flex;align-items:center;gap:6px;font-size:var(--pr-fs-etq);font-weight:700;letter-spacing:.08em;
+  text-transform:uppercase;color:var(--txt-apoio)}
+.prN{display:inline-grid;place-items:center;min-width:16px;height:16px;padding:0 3px;border-radius:999px;background:var(--preto);
+  color:#fff;font-size:var(--pr-fs-etq);letter-spacing:0}
+.prTit{display:block;font-size:var(--pr-fs-tit);font-weight:700;line-height:1.3;color:var(--txt);max-width:100%}
+.prSub{display:block;font-size:var(--pr-fs-sub);line-height:1.35;color:var(--txt-apoio);max-width:100%}
+.prIr{margin-top:auto;font-family:inherit;font-size:var(--pr-fs-ir);font-weight:700;cursor:pointer;border-radius:8px;padding:6px 10px;
+  border:1px solid var(--linha-forte);background:var(--branco);color:var(--txt);max-width:100%;white-space:normal;text-align:left}
+.prIr:hover{border-color:var(--preto)}
+.prIr:focus-visible{outline:2px solid var(--preto);outline-offset:2px}
+.prVazio{margin:8px 0 0;font-size:var(--pr-fs-sub,11px);color:var(--txt-apoio)}
+.exPrio .prCont{margin-top:2px}
+@media print{
+  .prCx{box-shadow:none}
+  .prIr{display:none}
+}
+/* fim das Prioridades de hoje em caixas */

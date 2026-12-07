@@ -46,6 +46,10 @@ const CASC_INV = require('./cascata_invariantes.js');
 const {trocaHash, trocaLiberadas, digitaSenha, trocaNomes, SENHA_BO, trocaHashBo} = require('./senha_teste.js');
 const BO_INV = require('./backoffice_invariantes.js');
 const CAD_INV = require('./caderno_invariantes.js');
+/* HTML da Executiva SEM o bloco "Prioridades de hoje" (#exPrio, 07/12/2026): os antes x depois comparam o resto da
+   aba byte a byte (o bloco é novo de propósito e tem a conferência própria, no fim deste arquivo) */
+const execHtml = page => page.evaluate(() => { const c = document.getElementById('exec').cloneNode(true);
+  const pr = c.querySelector('#exPrio'); if(pr) pr.remove(); return c.innerHTML; });
 
 const FRONT = path.resolve(__dirname, '..');
 // pasta dos js do front: a conferência do Caderno lê daí o `caderno_planilha.js` (R-BO-08), o mesmo arquivo que o navegador lê
@@ -493,7 +497,7 @@ const FRONT_PRE_EVO = (() => {
 const SEM_EVO = () => { const c = document.getElementById('exec').cloneNode(true);
   [...c.childNodes].filter(n => n.nodeType === 8 && /Evolução/.test(n.data))
     .forEach(n => { n.previousSibling.remove(); n.nextSibling.remove(); n.remove(); });
-  c.querySelector('#exEvo').remove();
+  c.querySelector('#exEvo').remove(); const pr = c.querySelector('#exPrio'); if(pr) pr.remove();
   return c.innerHTML; };
 // (sem o botão "Clientes" da Etapa 4 do pacote v3, que os fronts de antes não têm: o espaço antes dele sai junto)
 const TELA_ABA = () => ({topo: document.getElementById('abaTopo').innerHTML.replace(/\s*<button class="abCli"[^>]*>[\s\S]*?<\/button>/, ''), lista: document.getElementById('lista').innerHTML,
@@ -636,7 +640,7 @@ describe('Gaveta "Categoria por unidade" com dado real', {skip: pular}, () => {
       const comp = [];
       if(e.perfil !== 'rota'){
         for(const {page} of [novo, velho]) await vaiAba(page, 'EXEC');
-        assert.equal(ROT.desfazAE(await novo.page.innerHTML('#exec')), desfazMed(await velho.page.innerHTML('#exec')), `${onde}: Executiva`);
+        assert.equal(ROT.desfazAE(await execHtml(novo.page)), desfazMed(await execHtml(velho.page)), `${onde}: Executiva`);
         for(const id of ['exBase', 'exSem', 'exVis'])
           assert.equal(await gaveta(novo.page, clica(id)), await gaveta(velho.page, clica(id)), `${onde}: gaveta do KPI ${id}`);
         comp.push('Executiva (HTML) e as gavetas dos KPIs');
@@ -707,7 +711,7 @@ describe('Ajustes visuais da Executiva com dado real: antes x depois', {skip: pu
         // todas as categorias da Evolução abertas nos dois
         for(const {page} of [novo, velho])
           await page.evaluate(() => document.querySelectorAll('#exEvLinhas .evLin.cat[aria-expanded="false"]').forEach(el => el.click()));
-        const [a, b] = [await novo.page.innerHTML('#exec'), await velho.page.innerHTML('#exec')];
+        const [a, b] = [await execHtml(novo.page), await execHtml(velho.page)];
         assert.equal(ROT.desfazAE(a), desfazMed(b), `${onde}: Executiva`);
         const nf = (a.match(/class="gFalta/g) || []).length;
         comp.push(`Executiva (HTML; ${nf} linhas "faltam")`);
@@ -999,7 +1003,7 @@ describe('Resumo: bloco Todos a Bordo com dado real: antes x depois', {skip: pul
       const comp = [];
       if(e.perfil !== 'rota'){
         for(const {page} of [novo, velho]) await vaiAba(page, 'EXEC');
-        assert.equal(desfazFalta(await novo.page.innerHTML('#exec')), desfazFalta(await velho.page.innerHTML('#exec')), `${onde}: Executiva`);
+        assert.equal(desfazFalta(await execHtml(novo.page)), desfazFalta(await execHtml(velho.page)), `${onde}: Executiva`);
         comp.push('Executiva');
       }
       for(const ab of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
@@ -1179,7 +1183,7 @@ describe('Cascata com Dif (Real + Online) e cards com Real + online, com dado re
       const comp = [];
       if(e.perfil !== 'rota'){
         for(const {page} of [novo, velho]) await vaiAba(page, 'EXEC');
-        assert.equal(desfazFalta(await novo.page.innerHTML('#exec')), desfazFalta(await velho.page.innerHTML('#exec')), `${onde}: Executiva`);
+        assert.equal(desfazFalta(await execHtml(novo.page)), desfazFalta(await execHtml(velho.page)), `${onde}: Executiva`);
         comp.push('Executiva');
       }
       let telas = 0, vz = 0;
@@ -1234,7 +1238,7 @@ describe('Cascata com Dif (Real + Online) e cards com Real + online, com dado re
       if(e.perfil !== 'rota'){
         for(const {page} of [novo, velho]) await vaiAba(page, 'EXEC');
         // (desde 10/11/2026 o medidor com Real + Online: desfazMed só nele)
-        assert.equal(desfazMed(await novo.page.innerHTML('#exec')), desfazMed(await velho.page.innerHTML('#exec')), `${onde}: Executiva`);
+        assert.equal(desfazMed(await execHtml(novo.page)), desfazMed(await execHtml(velho.page)), `${onde}: Executiva`);
         comp.push('Executiva (byte a byte fora do medidor)');
       }
       let telas = 0, vz = 0;
@@ -1352,7 +1356,7 @@ describe('Botão "Clientes" por agrupador com dado real', {skip: pular}, () => {
       const comp = [];
       if(e.perfil !== 'rota'){
         for(const {page} of [novo, velho]) await vaiAba(page, 'EXEC');
-        assert.equal(desfazFalta(await novo.page.innerHTML('#exec')), desfazFalta(await velho.page.innerHTML('#exec')), `${onde}: Executiva`);
+        assert.equal(desfazFalta(await execHtml(novo.page)), desfazFalta(await execHtml(velho.page)), `${onde}: Executiva`);
         comp.push('Executiva');
       }
       let telas = 0;
@@ -1482,7 +1486,7 @@ describe('"Abrir por" e busca da Executiva com dado real', {skip: pular}, () => 
         for(const {page} of [novo, velho]){ await entra(page, e); if(e.dgc) await page.selectOption('#fgc', e.dgc); }
         const onde = `${largura} ${JSON.stringify(e)}`;
         const exec = async p => { await p.evaluate(() => document.querySelectorAll('#exEvLinhas .evLin.cat').forEach(el => el.click()));
-          const h = await p.innerHTML('#exec'); await p.evaluate(() => document.querySelectorAll('#exEvLinhas .evLin.cat').forEach(el => el.click())); return h; };
+          const h = await execHtml(p); await p.evaluate(() => document.querySelectorAll('#exEvLinhas .evLin.cat').forEach(el => el.click())); return h; };
         assert.equal(desfazFalta(await exec(novo.page)), desfazFalta(await exec(velho.page)), `${onde}: Executiva`);
         for(const ab of ['canal', 'cli', 'ka', 'nivel']) await DIMI.clicaAbrir(novo.page, ab);
         assert.equal(desfazFalta(await exec(novo.page)), desfazFalta(await exec(velho.page)), `${onde}: Executiva depois dos modos`);
@@ -1555,7 +1559,6 @@ const FRONT_PRE_ESC = (() => {
   } catch(e) { return null; }
 })();
 const clicaEsc = (page, i) => page.evaluate(i => document.querySelector(`#exEsc .fchip[data-esc="${i}"]`).click(), i);
-const execHtml = page => page.innerHTML('#exec');
 // cabeçalho e cards de uma aba com os atributos em ordem (a ordem do DOM depende do histórico de hidden/data-*)
 const TELA_CANON = () => { const canon = n => n.nodeType === 3 ? n.data : n.nodeType !== 1 ? '' :
   `<${n.localName}${[...n.attributes].map(a => ` ${a.name}="${a.value}"`).sort().join('')}>${[...n.childNodes].map(canon).join('')}</${n.localName}>`;
@@ -1885,7 +1888,7 @@ describe('"Sem meta do dia" em dia não útil, com dado real', {skip: pular}, ()
       for(const k of VOL5){
         for(const {page} of [novo, velho]) await escolheCatReal(page, k);
         assert.equal(await h(novo.page, '#exec'), await h(velho.page, '#exec'), `${s.onde} ${k}: Executiva`);
-        if(nao && await novo.page.innerHTML('#exec') !== await velho.page.innerHTML('#exec')) mudou++;
+        if(nao && await execHtml(novo.page) !== await execHtml(velho.page)) mudou++;
         if(await novo.page.$(`#exGauges .gCard[data-k="${k}"][role="button"]`)){
           const g = [];
           for(const {page} of [novo, velho]){ await page.click(`#exGauges .gCard[data-k="${k}"]`); g.push(await h(page, '#drw')); await page.keyboard.press('Escape'); }
@@ -2015,7 +2018,7 @@ describe('Medidor da Executiva com o online em dia não útil, com dado real', {
     const nao = await novo.page.evaluate(() => !P.FECHAMENTO && P.DIA_HOJE === P.DIA_ONTEM);
     if(nao){ t.skip('o payload é de um dia não útil: ver (a)'); for(const {ctx} of [novo, velho]) await ctx.close(); return; }
     // (o medidor com Real + Online de 10/11/2026 sai antes: desfazMed)
-    const h = p => p.innerHTML('#exec').then(x => desfazMed(x).replace(/ data-tend="[^"]*"/g, ''));
+    const h = p => execHtml(p).then(x => desfazMed(x).replace(/ data-tend="[^"]*"/g, ''));
     const linhas = [];
     for(const s of await escoposSemDia(novo.page)){
       for(const {page} of [novo, velho]){ await vaiEscopo(page, s); await vaiAba(page, 'EXEC'); }
@@ -2164,7 +2167,7 @@ describe('Medidor com Real + Online e coluna "Real + Online" da gaveta, com dado
       // Executiva com a Evolução aberta (KPIs, quadros, medidores, Tendência x Meta, Sem compra, Agenda, coberturas, Evolução)
       for(const {page} of [novo, velho])
         await page.evaluate(() => document.querySelectorAll('#exEvLinhas .evLin.cat[aria-expanded="false"]').forEach(el => el.click()));
-      const [a, b] = [await novo.page.innerHTML('#exec'), await velho.page.innerHTML('#exec')];
+      const [a, b] = [await execHtml(novo.page), await execHtml(velho.page)];
       assert.notEqual(a, b, `${s.onde}: o medidor mudou`);
       assert.equal(desfazMed(a), desfazMed(b), `${s.onde}: Executiva fora do medidor`);
       comp.push('Executiva');
@@ -2774,7 +2777,7 @@ describe('Caderno de Vendas com dado real (Frente 2)', {skip: pular}, () => {
     for(const quem of [{perfil: 'dir'}, {perfil: 'gc', gc: GCS[0]}]){
       for(const {page} of [novo, velho]) await entra(page, quem);
       const onde = quem.perfil === 'dir' ? 'Diretoria' : `GC.${quem.gc}`;
-      assert.equal(await novo.page.innerHTML('#exec'), await velho.page.innerHTML('#exec'), `${onde}: Executiva`);
+      assert.equal(await execHtml(novo.page), await execHtml(velho.page), `${onde}: Executiva`);
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
         for(const {page} of [novo, velho]) await page.evaluate(a => {
           const t = document.querySelector(`.tab[data-g="${a}"]`);
@@ -3268,7 +3271,7 @@ describe('Caderno do vendedor com dado real (PN-78)', {skip: pular}, () => {
       }
       await entra(page, {perfil: 'gc', gc: 'G2'});
       await page.waitForFunction(() => (document.getElementById('exGauges') || {}).innerHTML);
-      out.exec = await page.innerHTML('#exec');
+      out.exec = await execHtml(page);
       await page.evaluate(() => document.querySelector('.tab[data-g="ICS_GC"]').click());
       await page.waitForFunction(() => document.getElementById('lista').innerHTML !== '');
       out.lista = await page.innerHTML('#lista');
@@ -3393,7 +3396,7 @@ describe('Back Office para staff com dado real', {skip: pular}, () => {
     const pn = await abre(1440), pv = await abre(1440, undefined, FRONT_PRE);
     for(const {page} of [pn, pv]) await entra(page, {perfil: 'gc', gc: 'G2'});
     const semTam = h => String(h).replace(/ style="font-size: [\d.]+px;"/g, '');
-    assert.equal(semTam(await pn.page.innerHTML('#exec')), semTam(await pv.page.innerHTML('#exec')), 'Executiva G2');
+    assert.equal(semTam(await execHtml(pn.page)), semTam(await execHtml(pv.page)), 'Executiva G2');
     for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
       for(const {page} of [pn, pv]) await page.evaluate(a => { const b = document.querySelector(`.tab[data-g="${a}"]`); if(b) b.click(); }, aba);
       assert.equal(semTam(await pn.page.innerHTML('#lista')), semTam(await pv.page.innerHTML('#lista')), `cards ${aba}`);
@@ -3414,7 +3417,7 @@ describe('Back Office para staff com dado real', {skip: pular}, () => {
           await page.evaluate(t => BOS.vai(t), t);
           await page.waitForFunction(t => BOS.estado().tela === t, t);
           const g = await page.evaluate(() => ({sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth,
-            corta: [...document.querySelectorAll('#bosCorpo .bosCardN, #bosCorpo .bosPrioTx b, #bosMenu .bosMItN')]
+            corta: [...document.querySelectorAll('#bosCorpo .bosCardN, #bosCorpo .prTit, #bosCorpo .prSub, #bosMenu .bosMItN')]
               .filter(e => e.scrollWidth > e.clientWidth + 1).length}));
           assert.ok(g.sw <= g.cw, `${largura}${rec ? ' recolhido' : ''} ${t}: rolagem lateral`);
           assert.equal(g.corta, 0, `${largura} ${t}: número cortado`);
@@ -3425,5 +3428,154 @@ describe('Back Office para staff com dado real', {skip: pular}, () => {
       await ctx.close();
     }
     console.log(`# Back Office para staff (dado real, G2): 11 telas sem rolagem lateral nem número cortado em ${tab.join(', ')}`);
+  });
+});
+
+/* Prioridades de hoje em caixas com dado real (R-BO-13 no Back Office e na aba Executiva; 07/12/2026; prioridades.js).
+   Invariantes em prioridades_invariantes.js (recontagem INDEPENDENTE do payload, as mesmas da Parte AW do front.test.js):
+   (a) Executiva na Diretoria (ranking entre gerências), em cada gerência (filtro da Diretoria), no grupo IT+MO e na 1ª
+       supervisão de cada gerência; Back Office na GC e na 1ª supervisão de cada gerência: o MESMO texto e os mesmos
+       números da Executiva no mesmo escopo; tabela-resumo só de códigos e números;
+   (b) antes x depois contra a main (c9d7105) com o mesmo payload: a Executiva sem o bloco novo e o Resumo do Back Office
+       fora das prioridades iguais, e o conteúdo das prioridades do Back Office = o de antes (só o desenho muda);
+   (c) 360/390/1000/1440 px, painel aberto e recolhido, Diretoria e G2: sem rolagem lateral nem texto cortado, link
+       focável, sem erro no console. */
+const PRIO_INV = require('./prioridades_invariantes.js');
+describe('Prioridades de hoje com dado real', {skip: pular}, () => {
+  const P = JSON.parse(fs.readFileSync(PAYLOAD, 'utf-8'));
+  const GCS = (P.GC_ATIVAS || []).filter(g => P.DATA[g]);
+  const REF = 'c9d7105';
+  const FRONT_PRE = (() => { try {
+    const arq = f => execSync(`git show ${REF}:frontend/${f}`, {cwd: path.resolve(FRONT, '..'), stdio: ['ignore', 'pipe', 'ignore']}).toString();
+    return Object.fromEntries(['index.html', 'css/app.css', 'js/app.js', 'js/backoffice_staff.js'].map(f => { const t = arq(f); return ['/' + f, () => t]; }));
+  } catch(e) { return null; } })();
+  const caixas = (page, raiz) => page.evaluate(PRIO_INV.LE_CAIXAS, raiz);
+  const tira = cx => cx.map(c => ({id: c.id, n: c.n, cat: c.cat, tit: c.tit, sub: c.sub}));
+  const exec = async (page, f) => { await page.evaluate(f => { Object.assign(sel, f); document.querySelector('.tab[data-g="EXEC"]').click(); render(); }, f); };
+  const naFaixa = async (page, {gc, sv = '', rota = ''}) => {
+    if(gc){ await page.selectOption('#bosGcMenu', 'gc:' + gc); await page.waitForFunction(g => BOS.estado().gc === g, gc); }
+    await page.selectOption('#bosSv', sv); await page.waitForFunction(v => BOS.estado().sv === v, sv);
+    if(rota){ await page.selectOption('#bosRota', rota); await page.waitForFunction(v => BOS.estado().rota === v, rota); }
+    await page.waitForSelector('#bosPrioridades');
+  };
+  const primeiraSv = g => Object.keys(P.DATA[g]).filter(sv => Object.keys(P.DATA[g][sv]).some(r =>
+    !(P.NEUTRALIZA_ROTAS || []).includes(r) && !(P.VIRTUAIS_ROTAS || []).includes(r) && !(P.EVENTUAIS_ROTAS || []).includes(r)))
+    .sort((a, b) => a.localeCompare(b, 'pt-BR', {numeric: true}))[0];
+
+  test('(a) recontagem: Diretoria, cada gerência, IT+MO e a 1ª supervisão de cada gerência; Back Office = Executiva no mesmo escopo', async () => {
+    const linhas = [], vistos = {};
+    const confere = async (page, e, raiz, onde) => {
+      const cx = await caixas(page, raiz);
+      const {dif, x} = PRIO_INV.compara(P, e, cx);
+      assert.deepEqual(dif, [], `${onde}: ${dif.join(' | ')}`);
+      return {cx, x};
+    };
+    const d = await abre(1440);
+    await entra(d.page, {perfil: 'dir'});
+    await exec(d.page, {});
+    let r = await confere(d.page, {nivel: 'dir', gcs: GCS}, '#exPrio', 'BAND');
+    linhas.push(`${'BAND'.padEnd(9)} | ${PRIO_INV.resumo(r.x)}`);
+    for(const g of GCS){
+      await exec(d.page, {dgc: g});
+      r = await confere(d.page, {nivel: 'gc', gcs: [g]}, '#exPrio', 'GC.' + g);
+      vistos['GC.' + g] = r.cx; linhas.push(`${('GC.' + g).padEnd(9)} | ${PRIO_INV.resumo(r.x)}`);
+    }
+    await d.ctx.close();
+    const gr = await abre(1440);
+    await entra(gr.page, {perfil: 'gc', gc: 'IT+MO'});
+    await exec(gr.page, {});
+    r = await confere(gr.page, {nivel: 'gc', gcs: ['IT', 'MO']}, '#exPrio', 'IT+MO');
+    linhas.push(`${'IT+MO'.padEnd(9)} | ${PRIO_INV.resumo(r.x)}`);
+    // a 1ª supervisão de cada gerência, pelo filtro do painel (perfil Gerência)
+    for(const g of GCS){
+      const sv = primeiraSv(g);
+      await exec(gr.page, {gc: g, sv, rota: ''});
+      r = await confere(gr.page, {nivel: 'sv', gcs: [g], sv}, '#exPrio', sv);
+      vistos[sv] = r.cx; linhas.push(`${sv.padEnd(9)} | ${PRIO_INV.resumo(r.x)}`);
+    }
+    await gr.ctx.close();
+    // Back Office: GC e a 1ª supervisão de cada gerência, o MESMO texto da Executiva
+    const bo = await abre(1440);
+    await entra(bo.page, {perfil: 'bo', gc: GCS[0], tela: null});
+    for(const g of GCS){
+      await naFaixa(bo.page, {gc: g});
+      r = await confere(bo.page, {nivel: 'gc', gcs: [g]}, '#bosPrioridades', 'BO GC.' + g);
+      assert.deepEqual(tira(r.cx), tira(vistos['GC.' + g]), `GC.${g}: Back Office x Executiva`);
+      const sv = primeiraSv(g);
+      await naFaixa(bo.page, {sv});
+      r = await confere(bo.page, {nivel: 'sv', gcs: [g], sv}, '#bosPrioridades', 'BO ' + sv);
+      assert.deepEqual(tira(r.cx), tira(vistos[sv]), `${sv}: Back Office x Executiva`);
+    }
+    console.log(`# Prioridades de hoje, dado real (${P.FECHAMENTO ? 'fechamento ' + P.MES_LABEL : 'dia útil ' + P.DIA_HOJE + '/' +
+      P.TOTAL_DIAS_UTEIS}${!P.FECHAMENTO && P.DIA_HOJE === P.DIA_ONTEM ? ', dia não útil' : ''}); Back Office = Executiva em ` +
+      `${GCS.length} GC + ${GCS.length} SV:\n` + linhas.map(l => '#   ' + l).join('\n'));
+    assert.deepEqual([...d.erros, ...gr.erros, ...bo.erros], []);
+    await bo.ctx.close();
+  });
+
+  test('(b) antes x depois contra a main: Executiva fora do bloco novo e Resumo do Back Office fora das prioridades iguais; mesmo conteúdo', async (t) => {
+    if(!FRONT_PRE){ t.skip('sem o histórico do git'); return; }
+    let n = 0;
+    const novo = await abre(1440), velho = await abre(1440, undefined, FRONT_PRE);
+    for(const pg of [novo, velho]) await entra(pg.page, {perfil: 'dir'});
+    for(const f of [{dgc: ''}, ...GCS.map(g => ({dgc: g}))]){
+      for(const {page} of [novo, velho]) await exec(page, f);
+      assert.equal(await execHtml(novo.page), await velho.page.innerHTML('#exec'), `Executiva ${f.dgc || 'BAND'}`);
+      n++;
+    }
+    for(const pg of [novo, velho]){ await entra(pg.page, {perfil: 'gc', gc: 'G2'}); await exec(pg.page, {sv: primeiraSv('G2'), rota: ''}); }
+    assert.equal(await execHtml(novo.page), await velho.page.innerHTML('#exec'), 'Executiva SV G2'); n++;
+    const semPrio = page => page.evaluate(() => { const c = document.getElementById('bosCorpo').cloneNode(true);
+      c.querySelector('#bosPrioridades').innerHTML = ''; return c.innerHTML; });
+    const conteudo = page => page.evaluate(() => [...document.querySelectorAll('#bosPrioridades .prCx, #bosPrioridades .bosPrio')]
+      .map(c => ({id: c.dataset.prio, n: c.dataset.n, tit: (c.querySelector('.prTit, .bosPrioTx b') || {}).textContent,
+        sub: (c.querySelector('.prSub, .bosPrioTx small') || {}).textContent || '', ir: (c.querySelector('.bosIr') || {}).dataset.ir}))
+      .concat([(document.querySelector('#bosPrioridades .bosAgenda') || {}).outerHTML || '']));
+    for(const pg of [novo, velho]) await entra(pg.page, {perfil: 'bo', gc: GCS[0], tela: null});
+    let m = 0;
+    for(const g of GCS){
+      const sv = primeiraSv(g);
+      for(const {page} of [novo, velho]) await naFaixa(page, {gc: g});
+      for(const e of [{}, {sv}, {sv, rota: Object.keys(P.DATA[g][sv]).sort()[0]}]){
+        for(const {page} of [novo, velho]) await naFaixa(page, e);
+        assert.equal(await semPrio(novo.page), await semPrio(velho.page), `BO ${g} ${e.sv || ''} ${e.rota || ''}: Resumo fora das prioridades`);
+        assert.deepEqual(await conteudo(novo.page), await conteudo(velho.page), `BO ${g} ${e.sv || ''} ${e.rota || ''}: conteúdo`);
+        m++;
+      }
+    }
+    console.log(`# Prioridades (dado real): antes x depois contra ${REF}: ${n} Executivas iguais fora do bloco; ${m} Resumos do ` +
+      'Back Office iguais fora das prioridades, com o mesmo conteúdo');
+    assert.deepEqual([...novo.erros, ...velho.erros], []);
+    await novo.ctx.close(); await velho.ctx.close();
+  });
+
+  test('(c) 360/390/1000/1440 px, painel aberto e recolhido: sem rolagem lateral nem texto cortado; link focável', async () => {
+    const tab = [];
+    for(const largura of [360, 390, 1000, 1440]) for(const rec of largura >= 1000 ? [false, true] : [false])
+      for(const e of [{perfil: 'dir'}, {perfil: 'gc', gc: 'G2'}]){
+        const {page, ctx, erros} = await abre(largura);
+        await entra(page, e);
+        await exec(page, {});
+        if(rec) await page.click('#ladoMenu');
+        await page.waitForTimeout(50);
+        const g = await page.evaluate(() => {
+          const cx = [...document.querySelectorAll('#exPrio .prCx')], tops = cx.map(c => Math.round(c.getBoundingClientRect().top));
+          const b = document.querySelector('#exPrio .prIr'); if(b) b.focus();
+          return {sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, n: cx.length,
+            porLinha: tops.filter(t => t === tops[0]).length, foco: !!b && document.activeElement === b,
+            corta: [...document.querySelectorAll('#exPrio .prEtq, #exPrio .prTit, #exPrio .prSub, #exPrio .prIr')]
+              .filter(el => el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().right > el.closest('.prCx').getBoundingClientRect().right + 1).length};
+        });
+        const onde = `${largura}${rec ? ' recolhido' : ''} ${e.gc || 'BAND'}`;
+        assert.ok(g.sw <= g.cw, `${onde}: rolagem lateral (${g.sw} > ${g.cw})`);
+        assert.equal(g.corta, 0, `${onde}: texto cortado`);
+        assert.ok(g.n === 0 || g.foco, `${onde}: link focável`);
+        if(largura <= 390) assert.equal(g.porLinha, 1, `${onde}: empilhadas`);
+        if(largura === 1440) assert.equal(g.porLinha, Math.min(4, g.n), `${onde}: 4 por linha`);
+        tab.push(`${onde}: ${g.n} caixas, ${g.porLinha} por linha`);
+        assert.deepEqual(erros, [], `${onde}: erro no console`);
+        await ctx.close();
+      }
+    console.log('# Prioridades (dado real), larguras:\n' + tab.map(l => '#   ' + l).join('\n'));
   });
 });

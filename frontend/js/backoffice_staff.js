@@ -37,8 +37,8 @@ const BOS = (()=>{
   // régua das coberturas pelo ritmo do dia: verde = no ritmo (onPace); âmbar = até 10 p.p. abaixo do ritmo esperado
   // (% >= PACE_ONTEM_PCT - 10); vermelho = mais de 10 p.p. abaixo
   const AMBAR_PP = 10;
-  // quantas rotas/itens cada prioridade cita
-  const TOP_PRIORIDADE = 3;
+  // quantas rotas/itens cada prioridade cita (a constante mora no prioridades.js, a regra única)
+  const TOP_PRIORIDADE = typeof PRIO!=='undefined' ? PRIO.TOP : 3;
   const TELA_INICIAL = 'resumo';
 
   /* Telas do menu, na ordem do menu. `nativa` = uma aba de sempre do backoffice.js (a Tabela da R-BO-03 e o Caderno);
@@ -174,94 +174,17 @@ const BOS = (()=>{
       estrutura:`${e.rotas.filter(r => !ehVirtual(r)).length} rotas`};
   }
 
-  /* ---------- 3.1 Prioridades de hoje ---------- */
-  // cada prioridade: {id, tit, sub, tela, botao}; a que não tem nada a mostrar não entra (a numeração segue)
+  /* ---------- 3.1 Prioridades de hoje ----------
+     A regra mora no prioridades.js (PRIO.monta, pura: payload + escopo; R-BO-13), a MESMA da aba Executiva. Aqui só o
+     escopo da faixa: gerência (a do menu; um grupo já chega como a 1ª gerência dele), supervisão (ou "Neutraliza") e rota.
+     Cada prioridade: {id, n, cat, tit, sub, tela, botao, ...}; a que não tem nada a mostrar não entra (a numeração segue). */
   function prioridades(){
-    const e = escopo(), us = unidades(e), out = [];
-    const rotasRank = e.rotas.filter(r => !ehVirtual(r) && !ehNeutraliza(r) && !ehOculta(rotaSv(S.gc, r)));
-    const ordem = (p, q) => q.n - p.n || ordemNatural(p.r, q.r);
-    // 1. Venda Zero: o gap do escopo (o "reverter N" do Painel de Ritmo), em equipamentos; as 3 rotas de maior gap
-    const vz = vzDe(e.rotas);
-    if(vz && vz.gap > 0){
-      const rs = rotasRank.map(r => ({r, b:A([r]).ind.VENDAZERO})).filter(x => x.b && !x.b.unavailable && x.b.gap > 0)
-        .map(x => ({r:x.r, n:x.b.gap})).sort(ordem).slice(0, TOP_PRIORIDADE);
-      const quem = e.nivel==='rota' || !rs.length ? `Venda Zero: ${n0(vz.gap)} equipamentos a reverter`
-        : `Venda Zero: ${rs.length===1 ? 'rota' : 'rotas'} ${lista(rs, x => `${x.r} (${n0(x.n)})`)} ${rs.length===1 ? 'lidera' : 'lideram'}`;
-      out.push({id:'vz', tit:quem, sub:`${n0(vz.gap)} equipamentos a reverter ${e.rot} · meta ${n0(vz.meta)}`,
-        tela:'vz', botao:'Abrir Venda Zero'});
-    }
-    // 2. Clientes sem compra: os da agenda de hoje (SEM_COMPRA_HOJE); em dia não útil, os sem compra no mês
-    const sdu = semDiaUtil();
-    const porRota = r => sdu ? ((nodo(S.gc, r) || {}).semCompra || 0) : ((SEM_COMPRA_HOJE[r] || []).length);
-    const N = sdu ? (A(e.rotas).tot.semCompra || 0) : agendaDe(e.rotas).sem;
-    if(N > 0){
-      const rs = rotasRank.map(r => ({r, n:porRota(r)})).filter(x => x.n > 0).sort(ordem).slice(0, TOP_PRIORIDADE);
-      const neu = e.rotas.filter(ehNeutraliza).reduce((s, r) => s + porRota(r), 0);
-      const sub = [rs.length && e.nivel!=='rota' ? `Mais na ${lista(rs, x => `${x.r} (${n0(x.n)})`)}` : '',
-        neu > 0 && !e.neutra ? `a Neutraliza tem ${n0(neu)}, sem vendedor` : ''].filter(Boolean).join(' · ');
-      out.push({id:'semcompra', tit:sdu ? `${n0(N)} clientes sem compra no mês`
-        : `Visitar os ${n0(N)} clientes sem compra da agenda de hoje`, sub, tela:'semcompra', botao:'Abrir lista',
-        sc:sdu ? 'Todos' : 'Hoje'});
-    }
-    // 3. Maiores oportunidades do ICS GC: itens fora do ritmo, pelos clientes que faltam (Meta - Real)
-    const ind = A(e.rotas).ind;
-    const fora = ICS_ITENS().map((k, i) => ({k, i, b:ind[k]})).filter(x => comMeta(x.b) && !x.b.onPace)
-      .map(x => ({...x, f:x.b.meta - x.b.real})).sort((p, q) => q.f - p.f || p.i - q.i).slice(0, TOP_PRIORIDADE);
-    if(fora.length){
-      const [p1, ...resto] = fora;
-      const rk = us.filter(u => !u.fora);
-      const longe = fora.map(x => {
-        const c = rk.map(u => ({u, b:A(u.rotas).ind[x.k]})).filter(y => comMeta(y.b))
-          .map(y => ({u:y.u, p:y.b.real / y.b.meta})).sort((p, q) => p.p - q.p || ordemNatural(p.u.cod, q.u.cod));
-        return c.length ? c[0].u.rot : null;
-      }).filter(Boolean);
-      const unic = [...new Set(longe)];
-      const nos = fora.length===1 ? '' : fora.length===2 ? ' nos dois' : ' nos três';
-      const dist = !unic.length ? '' : unic.length===1 && longe.length===fora.length
-        ? `${unic[0]} é a mais distante${nos}` : `${lista(unic)} são as mais distantes`;
-      const faltam = resto.length ? resto.map((x, j) => `${rotuloInd(x.k)}${j===0 ? ' faltam' : ''} ${fmtN(r1(x.f))}`)
-        .join(resto.length===2 ? ' e ' : '') : '';
-      out.push({id:'ics', tit:`${rotuloInd(p1.k)}: faltam ${fmtN(r1(p1.f))} clientes para a meta`,
-        sub:[faltam, dist].filter(Boolean).join(' · '), tela:'ics', botao:'Abrir ICS GC', itens:fora.map(x => x.k)});
-    }
-    // 4. Atenção: a unidade com MAIS indicadores abaixo (volume fora da tendência + coberturas fora do ritmo)
-    if(e.nivel!=='rota'){
-      const covs = [...new Set([...(P.COV_GRUPO.ICS_GC || []), ...(P.COV_GRUPO.NOVOS_NEG || [])])];
-      const cand = us.filter(u => !u.fora).map(u => {
-        const ui = A(u.rotas).ind;
-        const vol = GROUPS.VOLUME.filter(k => comMeta(ui[k])), cob = covs.filter(k => comMeta(ui[k]));
-        const vAbx = vol.filter(k => !ui[k].onPace), cAbx = cob.filter(k => !ui[k].onPace);
-        const refri = ui['VOL REFRIGERANTES'];
-        const tr = comMeta(refri) ? (P.FECHAMENTO ? refri.real : refri.tendencia) / refri.meta : null;
-        return {u, x:vAbx.length + cAbx.length, n:vol.length + cob.length, vAbx, cAbx, tr};
-      }).filter(c => c.x > 0);
-      cand.sort((p, q) => q.x - p.x || (p.tr==null) - (q.tr==null) || (p.tr==null ? 0 : p.tr - q.tr)
-        || ordemNatural(p.u.cod, q.u.cod));
-      const c = cand[0];
-      if(c){
-        const det = [c.vAbx.length ? `Volume: ${c.vAbx.map(rotuloInd).join(', ')}` : '',
-          c.cAbx.length ? `Coberturas: ${c.cAbx.map(rotuloInd).join(', ')}` : ''].filter(Boolean).join(' · ');
-        out.push({id:'atencao', tit:`Atenção: ${c.u.rot} · ${c.u.nome} com ${c.x} de ${c.n} indicadores abaixo do ritmo`,
-          sub:det, tela:'tendencia', botao:'Abrir Tendência', unidade:c.u.cod});
-      }
-    }
-    // 5. Estrutura: rota sem vendedor, supervisão sem supervisor, gerência sem gerente
-    const est = faltasEstrutura(e);
-    if(est.rotas.length || est.svs.length || est.gerente){
-      const partes = [];
-      if(est.rotas.length) partes.push(`${est.rotas.length===1 ? 'Rota' : 'Rotas'} ${lista(est.rotas)} sem vendedor`);
-      if(est.svs.length) partes.push(`${lista(est.svs)} sem supervisor`);
-      if(est.gerente) partes.push(`GC.${S.gc} sem gerente`);
-      const base = est.rotas.reduce((s, r) => s + ((nodo(S.gc, r) || {}).baseTotal || 0), 0);
-      const sem = est.rotas.reduce((s, r) => s + ((nodo(S.gc, r) || {}).semCompra || 0), 0);
-      out.push({id:'estrutura', tit:partes.join(' · '),
-        sub:est.rotas.length ? `${n0(base)} clientes na base · ${n0(sem)} sem compra no mês` : '',
-        tela:'estrutura', botao:'Abrir Estrutura', rotas:est.rotas});
-    }
-    return out.map((p, i) => ({...p, n:i + 1}));
+    const e = escopo();
+    // sem o prioridades.js (index.html antigo, em cache ou servido por um antes x depois): nenhuma prioridade, sem erro
+    return typeof PRIO==='undefined' ? [] : PRIO.monta(P, {nivel:e.nivel, gcs:[S.gc], sv:S.sv, rota:S.rota});
   }
   // rotas sem vendedor (fora Neutraliza, virtuais e EV*), supervisões visíveis sem supervisor (fora as ocultas) e a
-  // gerência sem GERENTE_NOMES (só quando o payload traz a chave)
+  // gerência sem GERENTE_NOMES (só quando o payload traz a chave); usada pela tela Estrutura
   function faltasEstrutura(e){
     const rotas = e.rotas.filter(r => !ehVirtual(r) && !ehNeutraliza(r) && semNome(consultor(r))).sort(ordemNatural);
     const svs = e.nivel==='rota' ? [] : (e.nivel==='gc' ? svsVisiveis(S.gc) : (S.sv && S.sv!==SV_NEUTRA ? [S.sv] : []))
@@ -274,7 +197,7 @@ const BOS = (()=>{
   const bloco = (tit, sub, corpo, extra = '') =>
     `<section class="bosBloco"${extra}><div class="bosBCab"><div><h3 class="bosBTit">${esc(tit)}</h3>` +
     (sub ? `<p class="bosBSub">${esc(sub)}</p>` : '') + `</div></div>${corpo}</section>`;
-  const botao = (tela, rot, extra = '') => `<button type="button" class="bosIr" data-ir="${esc(tela)}"${extra}>${esc(rot)} →</button>`;
+  const botao = (tela, rot, extra = '', cls = '') => `<button type="button" class="bosIr${cls}" data-ir="${esc(tela)}"${extra}>${esc(rot)} →</button>`;
   // tabela simples a partir do modelo {cab:[...], num:[índices numéricos], linhas:[{cls, cel:[html]}]}
   const tabelaHtml = (cab, linhas, num = new Set(), cls = '') => `<div class="bosRola"><table class="bosTab ${cls}">` +
     `<thead><tr>${cab.map((t, i) => `<th scope="col"${num.has(i) ? ' class="bosNum"' : ''}>${esc(t)}</th>`).join('')}</tr></thead>` +
@@ -304,10 +227,9 @@ const BOS = (()=>{
       `<i class="bosAgSem" style="width:${(ag.sem / ag.ag * 100).toFixed(2)}%"></i></div>` +
       `<div class="bosAgLeg"><span><b class="bosOkT">${n0(ag.ja)}</b> já compraram no mês</span>` +
       `<span><b class="bosNoT">${n0(ag.sem)}</b> sem compra no mês · visitar hoje</span></div></div>` : '';
-    const prios = ps.length ? `<ol class="bosPrios">${ps.map(p => `<li class="bosPrio" data-prio="${p.id}" data-n="${p.n}">` +
-      `<span class="bosPrioN" aria-hidden="true">${p.n}</span><div class="bosPrioTx"><b>${esc(p.tit)}</b>` +
-      (p.sub ? `<small>${esc(p.sub)}</small>` : '') + `</div>${botao(p.tela, p.botao, p.sc ? ` data-sc="${p.sc}"` : '')}</li>`).join('')}</ol>`
-      : '<p class="bosVazio">Nada a priorizar neste escopo.</p>';
+    // as caixas (PRIO.caixas); o link "Abrir … →" é o botão de sempre (data-ir / data-sc), ligado pelo liga()
+    const prios = typeof PRIO==='undefined' ? '<p class="bosVazio">Nada a priorizar neste escopo.</p>' : PRIO.caixas(ps, p => botao(p.tela, p.botao, p.sc ? ` data-sc="${p.sc}"` : '', ' prIr'),
+      'Nada a priorizar neste escopo.', 'bosVazio');
     html += bloco('Prioridades de hoje', `${P.DIA_SEMANA || ''}${ag.ag ? ` · ${n0(ag.ag)} clientes na agenda` : ''}`,
       agenda + prios, ' id="bosPrioridades"');
     abas.push(aba('Prioridades', ['Nº', 'Prioridade', 'Detalhe', 'Tela'], ps.map(p => [p.n, p.tit, p.sub || null,

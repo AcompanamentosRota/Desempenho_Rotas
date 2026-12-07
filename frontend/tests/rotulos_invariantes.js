@@ -96,7 +96,8 @@ const TEXTOS_TELA_PAGINA = () => {
   const cli = topo.querySelector('#btnClientes'); if(cli) cli.remove();
   // nem o "Abrir por" e a busca do cabeçalho fixo da Executiva (Etapa 5 do pacote v3; só na aba Executiva)
   const fer = topo.querySelector('#exFer'); if(fer) fer.remove();
-  const ex = document.getElementById('exec');
+  // sem o bloco "Prioridades de hoje" (#exPrio, 07/12/2026), que os fronts de antes não têm
+  const ex = document.getElementById('exec').cloneNode(true); const pr = ex.querySelector('#exPrio'); if(pr) pr.remove();
   return {lista: [...document.querySelectorAll('#lista .ind')].map(limpa), topo: limpa(topo), exec: ex.hidden ? '' : limpa(ex)};
 };
 // NaN vira 'NaN' (o JSON perderia a diferença entre NaN e null); o lado de antes ganha o nome novo

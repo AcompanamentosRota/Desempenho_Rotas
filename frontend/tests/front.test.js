@@ -22,6 +22,10 @@ const {senhasNoTexto, varre: varreSenhas, DIRS: DIRS_GUARDA, N_GRAMAS: N_GRAMAS_
 const CAD_INV = require('./caderno_invariantes.js');
 // Caderno do vendedor (Parte AS): a variante sintética e a recontagem independente da folha da rota
 const CV_INV = require('./caderno_vendedor_invariantes.js');
+/* HTML da Executiva SEM o bloco "Prioridades de hoje" (#exPrio, 07/12/2026): os antes x depois comparam o resto da
+   aba byte a byte (o bloco é novo de propósito e tem a parte própria, a AW do front.test.js) */
+const execHtml = page => page.evaluate(() => { const c = document.getElementById('exec').cloneNode(true);
+  const pr = c.querySelector('#exPrio'); if(pr) pr.remove(); return c.innerHTML; });
 
 /* Números escolhidos para quebrar a ordem do arredondamento (R-QLD-15), na 1ª rota da SV.G2.1 do sintético:
    volume (1 casa) meta 1,25 e real 2,00 -> Dif certa 0,8 e a errada (arredondar antes) 0,7; cobertura (inteiro)
@@ -375,6 +379,17 @@ before(async () => {
     fs.writeFileSync(path.join(dir, 'online.json'), JSON.stringify(or));
     DADOS[nome] = dir;
   }
+  // Parte AW (prioridades em caixas): o 'vol5' (dia útil), o 'sab' (dia não útil) e o 'vol5fech' (fechamento) com Venda Zero
+  // a reverter e uma rota sem vendedor na G2 (montaPrio)
+  for(const [nome, origem] of [['prio', 'vol5'], ['priosab', 'sab'], ['priofech', 'vol5fech']]){
+    const dir = path.join(tmp, nome);
+    fs.mkdirSync(dir);
+    const pp = JSON.parse(fs.readFileSync(path.join(DADOS[origem], 'payload.json'), 'utf-8'));
+    montaPrio(pp);
+    fs.writeFileSync(path.join(dir, 'payload.json'), JSON.stringify(pp));
+    fs.copyFileSync(path.join(DADOS[origem], 'online.json'), path.join(dir, 'online.json'));
+    DADOS[nome] = dir;
+  }
   browser = await pw.chromium.launch(CHROMIUM ? {executablePath: CHROMIUM} : {});
 });
 after(async () => {
@@ -388,7 +403,7 @@ const TIPOS = {'.html':'text/html', '.js':'text/javascript', '.css':'text/css', 
 /* Abre o painel com os dados `nome` ('normal' | 'fech' | 'semdv' | 'antigo' | 'semsv' | 'grupo' | 'semdados' | 'evcob' |
    'semscm' | 'inc' | 'incfech' | 'seminc' | 'grande' | 'exec' | 'dias' | 'diasscm' | 'evo' | 'evogrupo' | 'evogrande' |
    'evofech' | 'semevo' | 'vol5' | 'vol5fech' | 'dim' | 'sab' | 'dom' | 'fer' | 'semdsem' | 'util0' |
-   'exrota' | 'exrotafech' | 'semcad' | 'cadtrap' | 'cadgrande');
+   'exrota' | 'exrotafech' | 'semcad' | 'cadtrap' | 'cadgrande' | 'prio' | 'priosab' | 'priofech');
    devolve {page, erros}.
    `armazenado` = localStorage inicial; `busca` = query string (ex.: link do Resumo); `fuso` = fuso do navegador;
    `antes(page)` roda antes de abrir (ex.: relógio simulado); `entrar` = como entra pela entrada (ver entra()); `aba` = a
@@ -3377,7 +3392,7 @@ describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
       const [novo, velho] = [await abre('incz', {entrar, largura: 1280, aba: null}),
                              await abre('incz', {entrar, largura: 1280, aba: null, troca: FRONT_PRE_PN68})];
       for(const {page} of [novo, velho]){ await vaiAba(page, 'VOLUME'); await vaiAba(page, 'EXEC'); }
-      assert.equal(await novo.page.innerHTML('#exec'), await velho.page.innerHTML('#exec'), `${onde}: Executiva`);
+      assert.equal(await execHtml(novo.page), await execHtml(velho.page), `${onde}: Executiva`);
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG']){
         for(const {page} of [novo, velho]) await filtra(page, {aba});
         assert.deepEqual(await novo.page.evaluate(CABECALHO), await velho.page.evaluate(CABECALHO), `${onde} ${aba}: cabeçalho`);
@@ -6575,7 +6590,11 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
         emFoco: [...document.querySelectorAll('.emFoco')].map(e => e.dataset.u || e.id), desc: [...document.querySelectorAll('[aria-describedby="dica"]')].length};
     });
     let {page, ctx, erros} = await abre('exec', {entrar: {perfil: 'gc', gc: 'G1'}, aba: null, largura: 1440});
-    const div = page.locator('#exDivs .dv.sel .dRow[data-u="SV.G1.1"]'), box = await div.boundingBox();
+    const div = page.locator('#exDivs .dv.sel .dRow[data-u="SV.G1.1"]');
+    // o bloco "Prioridades de hoje" (07/12/2026) desceu a linha para fora da tela: centraliza (o cabeçalho é fixo)
+    await div.evaluate(e => e.scrollIntoView({block: 'center'}));
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));   // o scroll fecha a dica: espera ele passar
+    const box = await div.boundingBox();
     await page.mouse.move(box.x + 20, box.y + box.height / 2);
     let e = await estado(page);
     const d = await page.evaluate(() => { const b = agrega(rotasNormais('G1', 'SV.G1.1')).ind['VOL REFRIGERANTES'];
@@ -6675,7 +6694,7 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
     assert.equal(r.flag, true);
     assert.equal(r.chave, false);
     assert.doesNotMatch(r.txt, /Evolução|mês anterior/);
-    assert.deepEqual(r.blocos, ['Categorias', 'Tendência x Meta por gerência', 'Sem compra por gerência', 'Agenda de hoje por gerência',
+    assert.deepEqual(r.blocos, ['Prioridades de hoje', 'Categorias', 'Tendência x Meta por gerência', 'Sem compra por gerência', 'Agenda de hoje por gerência',
                                 'Coberturas por gerência']);
     assert.deepEqual(erros, []);
     await ctx.close();
@@ -7073,9 +7092,9 @@ describe('Parte X — gavetas com barra de dias (Etapa 6)', {skip: pular}, () =>
         const semEvo = () => { const c = document.getElementById('exec').cloneNode(true);
           [...c.childNodes].filter(n => n.nodeType === 8 && /Evolução/.test(n.data))
             .forEach(n => { n.previousSibling.remove(); n.nextSibling.remove(); n.remove(); });
-          c.querySelector('#exEvo').remove();
+          c.querySelector('#exEvo').remove(); const pr = c.querySelector('#exPrio'); if(pr) pr.remove();
           return c.innerHTML; };
-        assert.equal(...igualRotulo(await novo.page.evaluate(semEvo), await velho.page.innerHTML('#exec')), `${onde}: Executiva`);
+        assert.equal(...igualRotulo(await novo.page.evaluate(semEvo), await execHtml(velho.page)), `${onde}: Executiva`);
       }
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
         for(const {page} of [novo, velho]) await filtra(page, {aba});
@@ -7189,8 +7208,8 @@ describe('Parte Z — Evolução contra o mês anterior em barras pareadas', {sk
       assert.equal(await evoVisivel(page), vis, onde);
       const blocos = await page.evaluate(() => [...document.querySelectorAll('#exec .bloco h3')].filter(h => h.getClientRects().length)
         .map(h => h.textContent));
-      assert.deepEqual(blocos, ['Categorias', 'Tendência x Meta por gerência', 'Sem compra por gerência', 'Agenda de hoje por gerência',
-        'Coberturas por gerência', ...(vis ? ['Evolução contra o mês anterior'] : [])], onde);
+      assert.deepEqual(blocos, ['Prioridades de hoje', 'Categorias', 'Tendência x Meta por gerência', 'Sem compra por gerência',
+        'Agenda de hoje por gerência', 'Coberturas por gerência', ...(vis ? ['Evolução contra o mês anterior'] : [])], onde);
       if(!vis) assert.deepEqual(await page.evaluate(() => [document.getElementById('exEvLinhas').innerHTML, document.getElementById('exEvLeg').innerHTML]),
         ['', ''], onde);
       // o desenho antigo saiu: sem os chips de categoria e sem as colunas divergentes
@@ -7555,7 +7574,7 @@ describe('Parte Z — Evolução contra o mês anterior em barras pareadas', {sk
     const semEvo = () => { const c = document.getElementById('exec').cloneNode(true);
       [...c.childNodes].filter(n => n.nodeType === 8 && /Evolução/.test(n.data))
         .forEach(n => { n.previousSibling.remove(); n.nextSibling.remove(); n.remove(); });
-      c.querySelector('#exEvo').remove();
+      c.querySelector('#exEvo').remove(); const pr = c.querySelector('#exPrio'); if(pr) pr.remove();
       return c.innerHTML; };
     const vistos = [];
     for(const entrar of ['dir', {perfil: 'gc', gc: 'G1'}, {perfil: 'gc', gc: 'IT+MO'}, {perfil: 'sv', gc: 'G2', sv: '1'},
@@ -8516,7 +8535,7 @@ describe('Parte AC — gaveta "Categoria por unidade" na Executiva', {skip: pula
         if(c.perfil !== 'rota'){
           for(const {page} of [novo, velho]) await vaiAba(page, 'EXEC');
           // a linha "faltam" do medidor e os data-meta/data-real dele (Parte AE) fora da comparação
-          assert.equal(...igualSemFalta(await novo.page.innerHTML('#exec'), await velho.page.innerHTML('#exec')), `${onde}: Executiva`);
+          assert.equal(...igualSemFalta(await execHtml(novo.page), await execHtml(velho.page)), `${onde}: Executiva`);
           for(const id of ['exBase', 'exSem', 'exVis']){
             const gav = async p => { await p.evaluate(id => document.getElementById(id).click(), id); const h = await p.innerHTML('#drw'); await p.keyboard.press('Escape'); return h; };
             assert.equal(await gav(novo.page), await gav(velho.page), `${onde}: gaveta do KPI ${id}`);
@@ -9398,7 +9417,7 @@ describe('Parte AG — cascata com Dif (Real + Online), selo e cards com Diferen
                              await abre(dados, {entrar, aba: null, largura: 1280, troca: FRONT_PRE_CASC})];
       const quem = `${dados} ${JSON.stringify(entrar)}`;
       // (a linha .gFalta do medidor conta o online de hoje desde a correção de 30/10/2026: desfazFalta nos dois)
-      const lerExec = p => p.evaluate(() => document.getElementById('exec').innerHTML).then(semTam).then(desfazFalta);
+      const lerExec = p => execHtml(p).then(semTam).then(desfazFalta);
       assert.equal(await lerExec(novo.page), await lerExec(velho.page), `${quem}: Executiva`);
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
         for(const {page} of [novo, velho]) await filtra(page, {aba});
@@ -9539,7 +9558,7 @@ describe('Parte AG — cascata com Dif (Real + Online), selo e cards com Diferen
       // Executiva (medidores, gaveta da categoria, Evolução, tabela) byte a byte: a etapa não a toca
       // (desde 10/11/2026 o medidor e a gaveta da categoria têm a etapa "Real + Online" por cima: desfazMed só nela)
       if(await novo.page.$('#exec:not([hidden])')){
-        assert.equal(desfazMed(await novo.page.innerHTML('#exec')), desfazMed(await velho.page.innerHTML('#exec')), `${quem}: Executiva`);
+        assert.equal(desfazMed(await execHtml(novo.page)), desfazMed(await execHtml(velho.page)), `${quem}: Executiva`);
       }
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
         if(!(await novo.page.$(`.tab[data-g="${aba}"]`))) continue;
@@ -10048,7 +10067,7 @@ describe('Parte AI — Executiva: cabeçalho fixo, "Abrir por" e busca', {skip: 
         for(const {page} of [novo, velho]) await vaiPara(page, e, null);
         const onde = `${largura} ${JSON.stringify(e)}`;
         const exec = async p => { await p.evaluate(() => document.querySelectorAll('#exEvLinhas .evLin.cat').forEach(el => el.click()));
-          const h = semTam(await p.innerHTML('#exec')); await p.evaluate(() => document.querySelectorAll('#exEvLinhas .evLin.cat').forEach(el => el.click())); return h; };
+          const h = semTam(await execHtml(p)); await p.evaluate(() => document.querySelectorAll('#exEvLinhas .evLin.cat').forEach(el => el.click())); return h; };
         assert.equal(desfazFalta(await exec(novo.page)), desfazFalta(await exec(velho.page)), `${onde}: Executiva`);
         assert.equal(await novo.page.textContent('#abTit'), await velho.page.textContent('#abTit'), `${onde}: título`);
         // passa pelos modos e volta: igual de novo
@@ -10210,7 +10229,7 @@ const LE_ESC = () => { const b = document.getElementById('exEsc');
   return {no: !!b && !!b.closest('#abaTopo'), hidden: !b || b.hidden, traco: !!document.querySelector('#abaTopo .exTraco:not([hidden])'),
     bts: b ? [...b.querySelectorAll('.fchip')].map(x => [x.textContent, x.getAttribute('aria-pressed'), x.classList.contains('on')]) : []}; };
 const clicaEsc = (page, i) => page.evaluate(i => document.querySelector(`#exEsc .fchip[data-esc="${i}"]`).click(), i);
-const htmlExec = page => page.innerHTML('#exec');
+const htmlExec = page => execHtml(page);
 const gavetaCat = async (page, k) => { await page.click(`#exGauges .gCard[data-k="${k}"]`); await page.mouse.move(1, 1);
   const h = await page.innerHTML('#drw'); await page.keyboard.press('Escape'); return h; };
 // cabeçalho, cards e #sub de uma aba (atributos em ordem alfabética: a ordem do DOM depende do histórico de hidden/data-*)
@@ -10420,8 +10439,16 @@ const REF_PRE_PC = 'b83a341';
 const QUADRO_MED_CSS = (() => { const css = fs.readFileSync(path.join(FRONT, 'css', 'app.css'), 'utf-8');
   const i = css.indexOf('/* ---------- Quadro Meta | Real | Online do medidor'), j = css.indexOf('/* fim do quadro Meta | Real | Online */');
   return i >= 0 && j > i ? css.slice(i, j) : ''; })();
+/* O bloco "Prioridades de hoje" da Executiva (07/12/2026) entra no #exec com classes próprias (.pr*), que o CSS de antes não
+   tem: sem elas a caixa sai sem estilo e muda a altura do #exec e da .wrap. Como o quadro, o CSS de antes recebe o trecho do
+   app.css atual (do comentário "Prioridades de hoje em caixas" ao "fim das Prioridades de hoje em caixas"); nenhuma
+   comparação muda. */
+const PRIO_CSS = (() => { const css = fs.readFileSync(path.join(FRONT, 'css', 'app.css'), 'utf-8');
+  const i = css.indexOf('/* Prioridades de hoje em caixas'), j = css.indexOf('/* fim das Prioridades de hoje em caixas */');
+  return i >= 0 && j > i ? css.slice(i, j) : ''; })();
 const CSS_PRE_PC = (() => {
-  try { return execSync(`git show ${REF_PRE_PC}:frontend/css/app.css`, {cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore']}).toString() + '\n' + QUADRO_MED_CSS; }
+  try { return execSync(`git show ${REF_PRE_PC}:frontend/css/app.css`, {cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore']}).toString() + '\n' + QUADRO_MED_CSS
+    + '\n' + PRIO_CSS; }
   catch(e){ return null; }
 })();
 // variáveis de :root e do escopo .wrap / .wrap .ind em cada faixa (antes -> 90% -> 85%)
@@ -10834,7 +10861,7 @@ describe('Parte AM — medidor da Executiva com o online em dia não útil', {sk
   test(`(${nome}: medidores idênticos aos da main antes da etapa (fora o data-tend novo)`, {skip: !FRONT_PRE_MED && `sem o commit ${REF_PRE_MED}`}, async () => {
     for(const entrar of ['dir', {perfil: 'gc', gc: 'G1'}, {perfil: 'gc', gc: 'IT+MO'}, {perfil: 'sv', gc: 'G2', sv: '1'}]){
       const [novo, velho] = [await abre(dados, {entrar, aba: null, largura: 1440}), await abre(dados, {entrar, aba: null, largura: 1440, troca: FRONT_PRE_MED})];
-      const h = p => p.innerHTML('#exec').then(x => desfazMed(x).replace(/ data-tend="[^"]*"/g, ''));
+      const h = p => execHtml(p).then(x => desfazMed(x).replace(/ data-tend="[^"]*"/g, ''));
       for(const k of VOL_AA){
         for(const {page} of [novo, velho]) await page.evaluate(k => { catExec = k; render(); }, k);
         assert.equal(await h(novo.page), await h(velho.page), `${JSON.stringify(entrar)} ${k}: #exec`);
@@ -11038,7 +11065,7 @@ describe('Parte AN — medidor com Real + Online e coluna "Real + Online" na gav
       const [novo, velho] = [await abre(dados, {entrar, aba: null, largura: 1280}),
                              await abre(dados, {entrar, aba: null, largura: 1280, troca: FRONT_PRE_MEDRO})];
       const quem = `${dados} ${JSON.stringify(entrar)}`;
-      const exec = p => p.innerHTML('#exec');
+      const exec = p => execHtml(p);
       assert.notEqual(await exec(novo.page), await exec(velho.page), `${quem}: a Executiva mudou (o medidor)`);
       assert.equal(desfazMed(await exec(novo.page)), desfazMed(await exec(velho.page)), `${quem}: Executiva fora do medidor`);
       // a gaveta da categoria de cada medidor com meta: só a coluna nova (e a linha da dica)
@@ -11097,7 +11124,7 @@ describe('Parte AN — medidor com Real + Online e coluna "Real + Online" na gav
 
   test('desfazMed no HTML de antes só tira o font-size do encaixa() nos números do quadro', async () => {
     const {page, ctx} = await abre('vol5', {entrar: {perfil: 'gc', gc: 'G1'}, aba: null, largura: 1440, troca: FRONT_PRE_MEDRO || {}});
-    const h = await page.innerHTML('#exec');
+    const h = await execHtml(page);
     assert.equal(desfazMed(h), h.replace(/(<b data-fit="" data-fit-min="9") style="font-size: [^"]*"/g, '$1'), 'Executiva de antes: só o font-size do quadro');
     await abreCat(page, 'VOL REFRIGERANTES');
     const d = await page.innerHTML('#drw');
@@ -11243,7 +11270,7 @@ describe('Parte AN — medidor com Real + Online e coluna "Real + Online" na gav
       const [novo, velho] = [await abre(dados, {entrar, aba: null, largura}),
                              await abre(dados, {entrar, aba: null, largura, troca: FRONT_PRE_3CX})];
       const quem = `${dados} ${JSON.stringify(entrar)} ${largura}px`;
-      const exec = p => p.innerHTML('#exec').then(semTam);
+      const exec = p => execHtml(p).then(semTam);
       const [a, b] = [await exec(novo.page), await exec(velho.page)];
       assert.equal(minQuadroAntes(a), b, `${quem}: #exec só muda no data-fit-min do quadro`);
       if(/data-fit-min="9"/.test(b)) assert.notEqual(a, b, `${quem}: o atributo mudou de propósito`);
@@ -11818,7 +11845,7 @@ describe('Parte AP — Back Office (Frente 1)', {skip: pular}, () => {
                              await abre(dados, {entrar, aba: null, largura, troca: FRONT_PRE_BO})];
       const quem = `${dados} ${JSON.stringify(entrar)} ${largura}px`;
       // semTam nos dois lados, como na Parte AN: o font-size que o encaixa() grava depende da largura medida (só o #exec)
-      assert.equal(semTam(await novo.page.innerHTML('#exec')), semTam(await velho.page.innerHTML('#exec')), `${quem}: Executiva`);
+      assert.equal(semTam(await execHtml(novo.page)), semTam(await execHtml(velho.page)), `${quem}: Executiva`);
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
         if(await novo.page.isHidden(`.tab[data-g="${aba}"]`)) continue;
         for(const {page} of [novo, velho]) await filtra(page, {aba});
@@ -12147,7 +12174,7 @@ describe('Parte AQ — aba Executiva no escopo de uma rota (PN-60)', {skip: pula
       const [novo, velho] = [await abre('exrota', {entrar, largura: 1280, aba: null}),
                              await abre('exrota', {entrar, largura: 1280, aba: null, troca: FRONT_PRE_PN60})];
       for(const {page} of [novo, velho]){ await vaiAba(page, 'VOLUME'); await vaiAba(page, 'EXEC'); }
-      assert.equal(await novo.page.innerHTML('#exec'), await velho.page.innerHTML('#exec'), `${onde}: Executiva`);
+      assert.equal(await execHtml(novo.page), await execHtml(velho.page), `${onde}: Executiva`);
       vistos.push(`${onde} EXEC`);
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG']){
         for(const {page} of [novo, velho]) await filtra(page, {aba});
@@ -13562,7 +13589,7 @@ describe('Parte AR — Caderno de Vendas no navegador', {skip: pular}, () => {
     const n2 = await abre('normal', {entrar: {perfil: 'gc', gc: 'G2'}, aba: null});
     const v2 = await abre('normal', {entrar: {perfil: 'gc', gc: 'G2'}, aba: null, troca});
     const pgs2 = [n2, v2];
-    assert.equal(await n2.page.innerHTML('#exec'), await v2.page.innerHTML('#exec'), 'Executiva');
+    assert.equal(await execHtml(n2.page), await execHtml(v2.page), 'Executiva');
     for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
       for(const {page} of pgs2) await vaiAba(page, aba);
       assert.equal(await n2.page.innerHTML('#abaTopo'), await v2.page.innerHTML('#abaTopo'), `${aba}: cabeçalho`);
@@ -14116,7 +14143,7 @@ describe('Parte AS — Caderno do vendedor no navegador', {skip: pular}, () => {
       await page.click('#boCasa');
       await entra(page, {perfil: 'gc', gc: 'G2'}, null);
       await page.waitForFunction(() => (document.getElementById('exGauges') || {}).innerHTML);
-      out.exec = await page.innerHTML('#exec');
+      out.exec = await execHtml(page);
       await vaiAba(page, 'ICS_GC');
       await page.waitForFunction(() => document.getElementById('lista').innerHTML !== '');
       out.lista = await page.innerHTML('#lista');
@@ -14587,7 +14614,7 @@ describe('Parte AT — Back Office para staff', {skip: pular}, () => {
           await page.evaluate(t => BOS.vai(t), t);
           await page.waitForFunction(t => BOS.estado().tela === t, t);
           const g = await page.evaluate(() => ({sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth,
-            corta: [...document.querySelectorAll('#bosCorpo .bosCardN, #bosCorpo .bosPrioTx b, #bosMenu .bosMItN')]
+            corta: [...document.querySelectorAll('#bosCorpo .bosCardN, #bosCorpo .prTit, #bosCorpo .prSub, #bosMenu .bosMItN')]
               .filter(e => e.scrollWidth > e.clientWidth + 1).length,
             menuSobre: (() => { const m = document.getElementById('bosMenu').getBoundingClientRect(),
               c = document.getElementById('bosCorpo').getBoundingClientRect();
@@ -14645,7 +14672,7 @@ describe('Parte AT — Back Office para staff', {skip: pular}, () => {
     // o painel (perfil Gerência): Executiva e cards das abas iguais
     const pn = await abre('vol5', {entrar: 'gc', aba: null, largura: 1440});
     const pv = await abre('vol5', {entrar: 'gc', aba: null, largura: 1440, troca: FRONT_PRE_BOS});
-    assert.equal(semTam(await pn.page.innerHTML('#exec')), semTam(await pv.page.innerHTML('#exec')), 'Executiva');
+    assert.equal(semTam(await execHtml(pn.page)), semTam(await execHtml(pv.page)), 'Executiva');
     for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG']){
       for(const {page} of [pn, pv]) await vaiAba(page, aba);
       assert.equal(semTam(await pn.page.innerHTML('#lista')), semTam(await pv.page.innerHTML('#lista')), `cards ${aba}`);
@@ -14774,5 +14801,240 @@ describe('Parte AU — a caixa Online dos cards no fechamento do mês', {skip: p
     }
     assert.deepEqual(erros, []);
     await ctx.close();
+  });
+});
+
+/* =====================================================================
+   Parte AW — Prioridades de hoje em CAIXAS, no Back Office e na aba Executiva (R-BO-13; KO de 07/12/2026)
+   A regra é UMA só (PRIO.monta, prioridades.js, pura): o Back Office (Resumo) e a Executiva mostram o MESMO texto e os
+   mesmos números no mesmo escopo. Recontagem INDEPENDENTE em prioridades_invariantes.js (sem nenhuma função do front).
+   Variantes: 'prio' (dia útil), 'priosab' (dia não útil: sem compra do mês) e 'priofech' (fechamento: sem Venda Zero),
+   montadas por montaPrio (Venda Zero a reverter em três rotas da G2 e uma rota sem vendedor). Antes x depois contra a
+   main antes da etapa (REF_PRE_PRIO): a Executiva sem o bloco novo e o Resumo do Back Office fora do bloco iguais, e o
+   conteúdo das prioridades do Back Office = o de antes (só o desenho muda).
+   ===================================================================== */
+function montaPrio(p){
+  const no = (sv, i) => p.DATA.G2[sv][Object.keys(p.DATA.G2[sv]).sort()[i]];
+  [[no('SV.G2.1', 0), 1, 5], [no('SV.G2.1', 1), 2, 4], [no('SV.G2.2', 0), 1, 8]].forEach(([n, meta, real]) => {
+    const b = n.indicators.VENDAZERO;
+    if(b && !b.unavailable) Object.assign(b, {meta, real});
+  });
+  no('SV.G2.2', 1).consultor = 'ROTA SEM VENDEDOR';
+}
+const PRIO_INV = require('./prioridades_invariantes.js');
+const REF_PRE_PRIO = 'c9d7105';
+const FRONT_PRE_PRIO = (() => {
+  try {
+    const arq = f => execSync(`git show ${REF_PRE_PRIO}:frontend/${f}`, {cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore']}).toString();
+    const fs_ = ['index.html', 'css/app.css', 'js/app.js', 'js/backoffice_staff.js'].map(f => [f, arq(f)]);
+    return Object.fromEntries(fs_.map(([f, t]) => ['/' + f, () => t]));
+  } catch(e) { return null; }
+})();
+describe('Parte AW — Prioridades de hoje em caixas (Back Office e Executiva)', {skip: pular}, () => {
+  const caixasDe = (page, raiz) => page.evaluate(PRIO_INV.LE_CAIXAS, raiz);
+  const payload = page => page.evaluate(() => P);
+  // escopo da Executiva pelo filtro do painel (Diretoria: sel.dgc; Gerência: sel.sv), como o usuário faria pelo menu
+  const execEm = async (page, {dgc, sv} = {}) => {
+    await page.evaluate(({dgc, sv}) => { if(dgc !== undefined) sel = {...sel, dgc}; if(sv !== undefined) sel = {...sel, sv, rota: ''};
+      document.querySelector('.tab[data-g="EXEC"]').click(); render(); }, {dgc, sv});
+  };
+  const confere = async (page, P, e, raiz, onde) => {
+    const cx = await caixasDe(page, raiz);
+    const {dif, x} = PRIO_INV.compara(P, e, cx);
+    assert.deepEqual(dif, [], `${onde}: ${dif.join(' | ')}`);
+    return {cx, x};
+  };
+  const tira = cx => cx.map(c => ({id: c.id, n: c.n, cat: c.cat, tit: c.tit, sub: c.sub}));
+  const abreBo = (nome, op = {}) => abre(nome, {entrar: {perfil: 'bo', gc: op.gc || '', tela: null}, aba: null,
+    largura: op.largura || 1440, altura: op.altura || 900, ...(op.troca ? {troca: op.troca} : {})});
+  const boEm = async (page, {gc, sv = '', rota = ''}) => {
+    if(gc){ await page.selectOption('#bosGcMenu', 'gc:' + gc); await page.waitForFunction(g => BOS.estado().gc === g, gc); }
+    await page.selectOption('#bosSv', sv); await page.waitForFunction(v => BOS.estado().sv === v, sv);
+    if(rota){ await page.selectOption('#bosRota', rota); await page.waitForFunction(v => BOS.estado().rota === v, rota); }
+    await page.waitForSelector('#bosPrioridades');
+  };
+
+  test('(1) Executiva = recontagem: Diretoria, cada gerência, IT+MO e a 1ª supervisão de cada gerência; Back Office com o MESMO texto', async () => {
+    const {page, ctx, erros} = await abre('prio', {entrar: 'dir', aba: 'EXEC'});
+    const P = await payload(page), gcs = P.GC_ATIVAS.filter(g => P.DATA[g]), exec = {};
+    exec.dir = (await confere(page, P, {nivel: 'dir', gcs}, '#exPrio', 'Diretoria')).cx;
+    assert.ok(exec.dir.length >= 3, 'Diretoria: prioridades');
+    for(const g of gcs){
+      await execEm(page, {dgc: g});
+      exec[g] = (await confere(page, P, {nivel: 'gc', gcs: [g]}, '#exPrio', `GC.${g}`)).cx;
+    }
+    await ctx.close();
+    // a 1ª supervisão visível de cada gerência, pelo perfil Gerência (o filtro de supervisão do painel)
+    const g2 = await abre('prio', {entrar: {perfil: 'gc', gc: 'G2'}, aba: 'EXEC'});
+    for(const g of gcs){
+      await g2.page.evaluate(g => { sel = {...sel, gc: g, sv: '', rota: ''}; }, g);
+      const sv = await g2.page.evaluate(g => svsVisiveis(g).sort(ordemNatural)[0], g);
+      await execEm(g2.page, {sv});
+      exec[sv] = (await confere(g2.page, P, {nivel: 'sv', gcs: [g], sv}, '#exPrio', sv)).cx;
+    }
+    assert.deepEqual(g2.erros, []);
+    await g2.ctx.close();
+    const gr = await abre('grupo', {entrar: {perfil: 'gc', gc: 'IT+MO'}, aba: 'EXEC'});
+    await confere(gr.page, await payload(gr.page), {nivel: 'gc', gcs: ['IT', 'MO']}, '#exPrio', 'IT+MO');
+    assert.deepEqual(gr.erros, []);
+    await gr.ctx.close();
+    // Back Office: o mesmo escopo, o mesmo texto (gerência e supervisão)
+    const bo = await abreBo('prio', {gc: 'G2'});
+    for(const g of gcs){
+      await boEm(bo.page, {gc: g});
+      const cx = (await confere(bo.page, P, {nivel: 'gc', gcs: [g]}, '#bosPrioridades', `BO GC.${g}`)).cx;
+      assert.deepEqual(tira(cx), tira(exec[g]), `GC.${g}: Back Office x Executiva`);
+      const sv = Object.keys(exec).find(k => k.startsWith(`SV.${g}.`));
+      await boEm(bo.page, {sv});
+      const cs = (await confere(bo.page, P, {nivel: 'sv', gcs: [g], sv}, '#bosPrioridades', `BO ${sv}`)).cx;
+      assert.deepEqual(tira(cs), tira(exec[sv]), `${sv}: Back Office x Executiva`);
+    }
+    assert.deepEqual(erros, []); assert.deepEqual(bo.erros, []);
+    await bo.ctx.close();
+  });
+
+  test('(2) escopo de uma rota: a Executiva NÃO mostra o bloco; voltar ao escopo da supervisão traz o bloco de volta', async () => {
+    const {page, ctx, erros} = await abre('prio', {entrar: {perfil: 'gc', gc: 'G2'}, aba: 'EXEC'});
+    assert.ok(await page.$('#exPrio'), 'gerência: o bloco');
+    // logo depois dos KPIs
+    assert.equal(await page.evaluate(() => document.getElementById('exPrio').previousElementSibling.classList.contains('exKpis')), true);
+    await page.evaluate(() => { sel = {...sel, sv: 'SV.G2.1', rota: 'G211'}; render(); });
+    assert.equal(await page.$('#exPrio'), null, 'rota: sem o bloco');
+    assert.ok(await page.$('#exRota'), 'rota: os blocos próprios da rota');
+    await page.evaluate(() => { sel = {...sel, rota: ''}; render(); });
+    assert.ok(await page.$('#exPrio'), 'supervisão: o bloco de volta');
+    await ctx.close();
+    const r = await abre('prio', {entrar: {perfil: 'rota', gc: 'G2', rota: 'G211'}, aba: 'EXEC'});
+    assert.equal(await r.page.$('#exPrio'), null, 'perfil Rota: sem o bloco');
+    assert.deepEqual([...erros, ...r.erros], []);
+    await r.ctx.close();
+  });
+
+  test('(3) dia útil x dia não útil x fechamento: o que aparece em cada um (Venda Zero some no fechamento; sem compra do mês em dia não útil)', async () => {
+    const vistos = {};
+    for(const nome of ['prio', 'priosab', 'priofech']){
+      const {page, ctx, erros} = await abre(nome, {entrar: {perfil: 'gc', gc: 'G2'}, aba: 'EXEC'});
+      const P = await payload(page);
+      const {cx} = await confere(page, P, {nivel: 'gc', gcs: ['G2']}, '#exPrio', nome);
+      vistos[nome] = cx.map(c => c.id);
+      const sc = cx.find(c => c.id === 'semcompra');
+      if(nome === 'priosab') assert.ok(sc && /sem compra no mês$/.test(sc.tit), `${nome}: sem compra do mês`);
+      if(nome === 'prio') assert.ok(sc && /da agenda de hoje$/.test(sc.tit), `${nome}: sem compra da agenda`);
+      assert.equal(cx.some(c => c.id === 'vz'), nome !== 'priofech', `${nome}: Venda Zero`);
+      assert.deepEqual(erros, []);
+      await ctx.close();
+    }
+    console.log(`# AW (3) G2: dia útil ${vistos.prio} · dia não útil ${vistos.priosab} · fechamento ${vistos.priofech}`);
+  });
+
+  test('(4) links: cada "Abrir … →" leva à gaveta certa, pelo mouse e pelo teclado; a Estrutura é só texto', async () => {
+    const {page, ctx, erros} = await abre('prio', {entrar: {perfil: 'gc', gc: 'G2'}, aba: 'EXEC'});
+    const ps = await page.evaluate(() => PRIO.monta(P, {nivel: 'gc', gcs: ['G2']}));
+    assert.deepEqual(ps.map(p => p.id), ['vz', 'semcompra', 'ics', 'atencao', 'estrutura']);
+    const espera = async (p) => {
+      await page.waitForFunction(() => document.getElementById('drw').classList.contains('on'));
+      const t = await page.textContent('#dTit');
+      const rot = k => page.evaluate(k => rotuloInd(k), k);
+      if(p.id === 'vz') assert.ok(t.startsWith(await rot('VENDAZERO')), `vz: ${t}`);
+      if(p.id === 'ics') assert.ok(t.startsWith(await rot(p.itens[0])), `ics: ${t}`);
+      if(p.id === 'semcompra') assert.equal(t, 'Sem compra hoje');
+      if(p.id === 'atencao') assert.ok(t.startsWith(await rot(p.ks[0])) && t.includes(p.unidadeRot), `atenção: ${t}`);
+      await page.click('#dX');
+      await page.waitForFunction(() => !document.getElementById('drw').classList.contains('on'));
+    };
+    for(const p of ps){
+      const b = `#exPrio [data-prio="${p.id}"] .prIr`;
+      if(p.id === 'estrutura'){ assert.equal(await page.$(b), null, 'estrutura sem link'); continue; }
+      await page.click(b); await espera(p);
+      await page.focus(b);
+      assert.equal(await page.evaluate(() => document.activeElement.classList.contains('prIr')), true, `${p.id}: focável`);
+      await page.keyboard.press('Enter'); await espera(p);
+    }
+    // pelo Tab: os botões das caixas estão na ordem de tabulação, um depois do outro
+    await page.focus('#exPrio [data-prio="vz"] .prIr');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.closest('.prCx').dataset.prio), 'semcompra');
+    // dia não útil: a gaveta Sem compra abre no "Todos" (o sem compra do mês)
+    const sab = await abre('priosab', {entrar: {perfil: 'gc', gc: 'G2'}, aba: 'EXEC'});
+    await sab.page.click('#exPrio [data-prio="semcompra"] .prIr');
+    await sab.page.waitForFunction(() => document.getElementById('drw').classList.contains('on'));
+    assert.equal(await sab.page.textContent('#dTit'), 'Sem compra');
+    assert.deepEqual([...erros, ...sab.erros], []);
+    await ctx.close(); await sab.ctx.close();
+  });
+
+  test('(5) 360/390/1000/1440 px, painel aberto e recolhido: caixas lado a lado no PC, empilhadas no celular, nada cortado', async () => {
+    for(const largura of [360, 390, 1000, 1440]){
+      for(const rec of largura >= 1000 ? [false, true] : [false]){
+        for(const [nome, entrar] of [['prio', 'dir'], ['prio', {perfil: 'gc', gc: 'G2'}]]){
+          const {page, ctx, erros} = await abre(nome, {entrar, aba: 'EXEC', largura, altura: 900});
+          if(rec) await page.click('#ladoMenu');
+          await page.waitForTimeout(50);
+          const g = await page.evaluate(() => {
+            const cx = [...document.querySelectorAll('#exPrio .prCx')], tops = cx.map(c => Math.round(c.getBoundingClientRect().top));
+            return {sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, n: cx.length,
+              porLinha: tops.filter(t => t === tops[0]).length,
+              corta: [...document.querySelectorAll('#exPrio .prEtq, #exPrio .prTit, #exPrio .prSub, #exPrio .prIr')]
+                .filter(e => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > e.closest('.prCx').getBoundingClientRect().right + 1).length};
+          });
+          const onde = `${largura}${rec ? ' recolhido' : ''} ${entrar.perfil || entrar}`;
+          assert.ok(g.sw <= g.cw, `${onde}: rolagem lateral (${g.sw} > ${g.cw})`);
+          assert.equal(g.corta, 0, `${onde}: texto cortado`);
+          if(largura <= 390) assert.equal(g.porLinha, 1, `${onde}: empilhadas`);
+          if(largura === 1440) assert.equal(g.porLinha, Math.min(4, g.n), `${onde}: 4 por linha`);
+          assert.deepEqual(erros, [], `${onde}: erro no console`);
+          await ctx.close();
+        }
+      }
+    }
+    // Back Office: o Resumo nas mesmas larguras (o menu aberto e recolhido já é a Parte AT (9))
+    for(const largura of [360, 1440]){
+      const {page, ctx, erros} = await abreBo('prio', {gc: 'G2', largura});
+      const g = await page.evaluate(() => { const cx = [...document.querySelectorAll('#bosPrioridades .prCx')],
+        tops = cx.map(c => Math.round(c.getBoundingClientRect().top));
+        return {n: cx.length, porLinha: tops.filter(t => t === tops[0]).length, sw: document.documentElement.scrollWidth,
+          cw: document.documentElement.clientWidth}; });
+      assert.ok(g.sw <= g.cw, `BO ${largura}: rolagem lateral`);
+      assert.equal(g.porLinha, largura === 1440 ? Math.min(4, g.n) : 1, `BO ${largura}: caixas por linha`);
+      assert.deepEqual(erros, []);
+      await ctx.close();
+    }
+  });
+
+  test('(6) antes x depois (main c9d7105): Executiva igual fora do bloco novo; Back Office igual fora das prioridades, com o mesmo conteúdo', {skip: !FRONT_PRE_PRIO && `sem o commit ${REF_PRE_PRIO}`}, async () => {
+    for(const [nome, entrar] of [['prio', 'dir'], ['prio', {perfil: 'gc', gc: 'G2'}], ['grupo', {perfil: 'gc', gc: 'IT+MO'}],
+        ['prio', {perfil: 'sv', gc: 'G2', sv: '1'}], ['priofech', {perfil: 'gc', gc: 'G2'}], ['priosab', {perfil: 'gc', gc: 'G2'}]]){
+      const [novo, velho] = [await abre(nome, {entrar, aba: 'EXEC', largura: 1440}),
+                             await abre(nome, {entrar, aba: 'EXEC', largura: 1440, troca: FRONT_PRE_PRIO})];
+      const onde = `${nome} ${entrar.perfil || entrar}`;
+      assert.ok(await novo.page.$('#exPrio'), `${onde}: o bloco novo`);
+      assert.equal(await velho.page.$('#exPrio'), null);
+      assert.equal(await execHtml(novo.page), await velho.page.innerHTML('#exec'), `${onde}: Executiva fora do bloco`);
+      assert.deepEqual([...novo.erros, ...velho.erros], []);
+      await novo.ctx.close(); await velho.ctx.close();
+    }
+    // Back Office: o Resumo inteiro fora do bloco "Prioridades de hoje" e, dentro dele, o mesmo conteúdo
+    const semPrio = page => page.evaluate(() => { const c = document.getElementById('bosCorpo').cloneNode(true);
+      const b = c.querySelector('#bosPrioridades'); b.innerHTML = ''; return c.innerHTML; });
+    const agenda = page => page.evaluate(() => { const a = document.querySelector('#bosPrioridades .bosAgenda'); return a ? a.outerHTML : ''; });
+    const conteudo = page => page.evaluate(() => [...document.querySelectorAll('#bosPrioridades .prCx, #bosPrioridades .bosPrio')]
+      .map(c => ({id: c.dataset.prio, n: c.dataset.n, tit: (c.querySelector('.prTit, .bosPrioTx b') || {}).textContent,
+        sub: (c.querySelector('.prSub, .bosPrioTx small') || {}).textContent || '',
+        ir: [(c.querySelector('.bosIr') || {}).dataset.ir, (c.querySelector('.bosIr') || {}).dataset.sc || '', (c.querySelector('.bosIr') || {}).textContent]})));
+    for(const nome of ['prio', 'priosab', 'priofech']){
+      const [novo, velho] = [await abreBo(nome, {gc: 'G2'}), await abreBo(nome, {gc: 'G2', troca: FRONT_PRE_PRIO})];
+      for(const esc of [{}, {sv: 'SV.G2.1'}, {sv: 'SV.G2.1', rota: 'G211'}, {sv: 'Neutraliza'}]){
+        for(const {page} of [novo, velho]) await boEm(page, esc);
+        const onde = `BO ${nome} ${esc.rota || esc.sv || 'GC.G2'}`;
+        assert.equal(await semPrio(novo.page), await semPrio(velho.page), `${onde}: Resumo fora das prioridades`);
+        assert.equal(await agenda(novo.page), await agenda(velho.page), `${onde}: barra da agenda`);
+        const [cn, cv] = [await conteudo(novo.page), await conteudo(velho.page)];
+        assert.ok(cn.length > 0, `${onde}: prioridades`);
+        assert.deepEqual(cn, cv, `${onde}: conteúdo das prioridades`);
+        assert.equal(await novo.page.$('#bosPrioridades .bosPrio'), null, `${onde}: sem a lista antiga`);
+      }
+      assert.deepEqual([...novo.erros, ...velho.erros], []);
+      await novo.ctx.close(); await velho.ctx.close();
+    }
   });
 });

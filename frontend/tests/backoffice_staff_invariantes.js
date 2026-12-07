@@ -187,8 +187,9 @@ const LE_RESUMO = () => {
     mapa: qa('#bosMapa tr[data-rota]').map(tr => ({r: tr.dataset.rota, comp: tr.dataset.comp, sch: tr.dataset.sch, vz: tr.dataset.vz,
       cores: qa('.bosCel', tr).map(mc), neutra: !!tr.closest('.bosNeu')})),
     blocosMapa: qa('#bosMapa .bosMB').map(b => b.dataset.u),
-    prios: qa('#bosPrioridades .bosPrio').map(p => ({id: p.dataset.prio, n: +p.dataset.n, tit: t(p.querySelector('.bosPrioTx b')),
-      sub: t(p.querySelector('.bosPrioTx small'))})),
+    // desde 07/12/2026 as prioridades são caixas (.prCx, PRIO.caixas do prioridades.js), com o mesmo conteúdo
+    prios: qa('#bosPrioridades .prCx').map(p => ({id: p.dataset.prio, n: +p.dataset.n, tit: t(p.querySelector('.prTit')),
+      sub: t(p.querySelector('.prSub'))})),
     agenda: q('.bosAgenda') ? {ag: +q('.bosAgenda').dataset.ag, sem: +q('.bosAgenda').dataset.sem} : null,
   };
 };

@@ -776,7 +776,9 @@ páginas da GC e das SVs; supervisão = a dela; Neutraliza = a gerência; rota =
    abaixo (volume fora da tendência — no fechamento, Real ÷ Meta — e ICS/NN fora do ritmo, cada item uma vez);
    desempate pela menor tendência de Refrigerantes, depois o menor código; fora Neutraliza e ocultas; não existe no
    nível rota. (5) **Estrutura**: rota sem vendedor (fora Neutraliza, virtuais e EV*), supervisão sem supervisor e
-   gerência sem `GERENTE_NOMES`. Cada item tem "Abrir … →".
+   gerência sem `GERENTE_NOMES`. Cada item tem "Abrir … →". **Desde 07/12/2026 em CAIXAS** (bloco "Prioridades de
+   hoje em caixas", abaixo): a regra saiu para o `frontend/js/prioridades.js` e é a mesma da aba Executiva; ordem,
+   números, textos e links não mudaram.
 2. **Cartões**: CLIENTES (Base, Compraram + % da base, Sem compra + "% · n hoje") e RESULTADO (Volume x/5 com as
    categorias abaixo, Coberturas x/n = ICS GC + Novos Negócios, Venda Zero a reverter + meta). Os mesmos números dos
    cards e KPIs do painel; cada cartão abre a tela dele. **Coberturas** soma os dois KPIs do painel (ARTD KO conta
@@ -793,8 +795,9 @@ páginas da GC e das SVs; supervisão = a dela; Neutraliza = a gerência; rota =
 7. **Por supervisão** (na supervisão, por rota): rotas, base, compraram, sem compra, Vol. x/5, Cob. x/n e VZ; o total
    em cima e a Neutraliza por último, em itálico.
 
-As faixas, os 10 p.p. e o "3 rotas" das prioridades são constantes no topo do `backoffice_staff.js`
-(`FAIXAS_MAPA`, `AMBAR_PP`, `TOP_PRIORIDADE`), não no `config.js`.
+As faixas e os 10 p.p. são constantes no topo do `backoffice_staff.js` (`FAIXAS_MAPA`, `AMBAR_PP`), não no
+`config.js`; o "3 rotas" das prioridades é o `PRIO.TOP` do `prioridades.js` (o `TOP_PRIORIDADE` do
+`backoffice_staff.js` o lê).
 
 **Telas por item.** **Base de clientes** e **Análise sem compra** (Todos = `SEM_COMPRA_MES`; Hoje = `SEM_COMPRA_HOJE`
 da agenda, com quem pediu online riscado): cartões, "Por dia de visita" (`noDia`), "Por rota" e a lista com busca por
@@ -805,6 +808,39 @@ seletor de categoria. **Evolução**: o mês atual x `MES_ANTERIOR`. **ICS GC / 
 matriz item x (total + supervisões + Neutraliza) com a régua de cor do Resumo. **Venda Zero**: por rota (Meta · Real ·
 Reverter · peso), Neutraliza fora, equipamentos num bloco recolhido; no fechamento, "Venda Zero indisponível no
 fechamento". **Estrutura**: gerência → supervisões → rotas, com as faltas destacadas (ocultas e virtuais fora).
+
+### Prioridades de hoje em caixas (Back Office e aba Executiva; 07/12/2026)
+
+As prioridades (R-BO-13) viraram **caixas lado a lado** e passaram a aparecer **também na aba Executiva**, com a
+MESMA regra. Só front: nenhum número novo.
+
+- **Regra única e pura**: `frontend/js/prioridades.js` (global `PRIO`, carregado logo depois do `nucleo.js`).
+  `PRIO.monta(P, {nivel, gcs, sv, rota})` só lê o payload e o escopo (sem DOM, sem online, sem relógio) e soma pelo
+  `NUCLEO.agrega` — os números dos cards. Devolve os itens na ordem fixa (1 Venda Zero, 2 sem compra, 3 ICS GC,
+  4 atenção, 5 estrutura), com a numeração que segue quando um some. O que era o `prioridades()` do
+  `backoffice_staff.js` foi MOVIDO para lá sem mudar nada no nível gerência, supervisão e rota (conferido: mesmo
+  texto, item a item, nas 16 gerências e numa supervisão de cada uma, com dado real). `PRIO.caixas(...)` desenha.
+- **A caixa**: etiqueta em texto com o número (`VENDA ZERO`, `CLIENTES`, `COBERTURAS`, `ATENÇÃO` para a "atenção" —
+  a unidade com mais indicadores abaixo —, `ESTRUTURA`), título em negrito com o número, uma ou duas linhas de
+  detalhe e o link "Abrir … →". Quatro por linha a partir de ~760 px de largura do bloco, duas entre ~440 e 760
+  e uma abaixo (o celular empilha); a cor fica só na faixa de cima e na etiqueta escrita, nunca como única
+  informação. Na impressão, os links somem.
+- **Back Office (Resumo)**: a lista numerada virou as caixas; a barra da agenda continua acima delas, os links
+  abrem as mesmas telas e a aba "Prioridades" do Excel não mudou.
+- **Aba Executiva**: bloco "Prioridades de hoje" logo depois dos KPIs, com o dia e quantos clientes há na agenda.
+  Escopo = o que a Executiva mostra (inclusive o escopo do nível acima): Diretoria = **ranking entre as gerências**
+  (Venda Zero e sem compra pelas 3 gerências com mais; ICS pela gerência mais distante; atenção = a gerência com
+  mais indicadores abaixo; estrutura com as gerências com mais faltas; a Neutraliza não vem à parte); gerência ou
+  grupo = supervisões; supervisão = rotas. **PREMISSA: no escopo de uma rota o bloco NÃO aparece** (a Executiva da
+  rota já tem "O que falta hoje", "Venda Zero da rota" e "Clientes de hoje", PN-60). Links: Venda Zero → cascata
+  da Venda Zero; sem compra → gaveta Sem compra (no "Todos" em dia não útil); ICS → cascata do item mais
+  distante; atenção → a cascata do indicador já aberta na unidade; estrutura só texto.
+- **Fechamento e dia não útil**: as regras de antes — no fechamento somem a Venda Zero e o sem compra de hoje (fica
+  ICS, atenção pelo Real ÷ Meta e estrutura); em dia não útil o sem compra vira o do mês.
+- **Testes**: Parte AW do `front.test.js` (variantes `prio`, `priosab` e `priofech`; recontagem INDEPENDENTE em
+  `frontend/tests/prioridades_invariantes.js`; rota sem bloco; BO = Executiva; larguras e teclado) e o bloco
+  "Prioridades de hoje com dado real" do `conferencia_real.test.js`. Os antes x depois da Executiva comparam o
+  `#exec` sem o `#exPrio` (`execHtml`).
 
 **"Em construção"** só em três pontos, porque o dado não existe no payload: a tendência por cliente/canal/KA, a marca
 e o ano anterior.
