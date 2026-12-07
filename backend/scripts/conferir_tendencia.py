@@ -2486,6 +2486,7 @@ def caderno_conferencia(rel: Relatorio, cons: Consulta, estado: dict, anomes: st
     # a data da pré-venda, como o gerador a acha: o último dia com faturamento antes de hoje (decisão da Karen de
     # 07/12/2026), nunca o DATA_ONTEM e nunca o relógio. A busca é uma consulta agregada só por dia x status.
     dia_pre = caderno.DiaPreVenda(cons, cal, gcs)
+    estado["dia_pre"] = dia_pre   # a E15 (itens) usa a MESMA data, como o gerador: uma busca por rodada
     t_busca = time.monotonic()
     dia = dia_pre.resolver()
     t_busca = time.monotonic() - t_busca
@@ -3149,7 +3150,9 @@ def descoberta_itens(rel: Relatorio, cons: Consulta, estado: dict, anomes: str, 
     # E15e. o que a chave CADERNO_ITENS vai trazer ---------------------------------------------------------
     rel.h3("E15e. O que a chave CADERNO_ITENS vai trazer (pelas funções do gerador)")
     t_consultas = time.monotonic()
-    carga = CI.Carga(cons, cal, cal.data_ontem, corte_mes_anterior(cal, estado["linhas_cal"]).anterior, gcs, None,
+    # a data da pré-venda é a que a E14 achou (o gerador compartilha o mesmo DiaPreVenda); sem a E14, busca aqui
+    dia_pre = estado.get("dia_pre") or caderno.dia_pre_venda(cons, cal, gcs)
+    carga = CI.Carga(cons, cal, dia_pre, corte_mes_anterior(cal, estado["linhas_cal"]).anterior, gcs, None,
                      limite_s=10 * 60)
     dados, avisos = carga.resultado()
     segundos = carga.segundos

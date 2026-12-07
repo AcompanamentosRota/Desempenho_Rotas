@@ -383,11 +383,21 @@ def _tolerante(tarefas: dict[str, Callable[[], object]]) -> dict[str, tuple[obje
     return res
 
 
+def _exige_dia_pre(dia_pre) -> None:
+    """A data da pré-venda sai da FONTE (um `DiaPreVenda`), nunca do calendário. Até 07/12/2026 as duas Cargas
+    recebiam um `date` (o `cal.data_ontem`), então um `date` esquecido numa chamada quebrava DENTRO da thread, e a
+    chave sumia com um aviso obscuro em vez de um erro claro (foi o que aconteceu na E15 do conferir)."""
+    if not isinstance(dia_pre, DiaPreVenda):
+        raise TypeError(f"dia_pre precisa ser um caderno.DiaPreVenda, não {type(dia_pre).__name__} "
+                        f"(use caderno.dia_pre_venda(...) ou DiaPreVenda.fixo(cal, dia))")
+
+
 class Carga:
     """As quatro consultas do Caderno numa thread daemon; `resultado()` espera até o limite contado do início."""
 
     def __init__(self, cons: Consulta, dia_pre: DiaPreVenda, mes_ant: date, total_ant: int,
                  gcs: list[str], rota: str | None, limite_s: float | None = None):
+        _exige_dia_pre(dia_pre)
         self.dia_pre, self.mes_ant, self.total_ant = dia_pre, mes_ant, total_ant
         self.limite_s = M.CADERNO_LIMITE_S if limite_s is None else limite_s
         self.inicio = time.monotonic()

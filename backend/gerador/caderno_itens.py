@@ -300,6 +300,7 @@ class Carga:
 
     def __init__(self, cons: Consulta, cal: Calendario, dia_pre: caderno.DiaPreVenda, mes_ant: date,
                  gcs: list[str], rota: str | None, limite_s: float | None = None):
+        caderno._exige_dia_pre(dia_pre)
         self.cal, self.dia_pre, self.mes_ant = cal, dia_pre, mes_ant
         self.limite_s = M.CADERNO_ITENS_LIMITE_S if limite_s is None else limite_s
         self.inicio = time.monotonic()

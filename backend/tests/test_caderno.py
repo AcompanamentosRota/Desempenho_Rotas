@@ -26,7 +26,7 @@ from datetime import date, datetime
 from pathlib import Path
 from unittest import mock
 
-from gerador import caderno, fontes
+from gerador import caderno, caderno_itens, fontes
 from gerador import mapeamento as M
 from gerador.payload import montar_payload
 from gerador.saida import serializar
@@ -376,6 +376,19 @@ class TestDiaPreVenda(unittest.TestCase):
         self.assertEqual(caderno._meses_da_janela(date(2026, 11, 21), date(2026, 11, 30)), [date(2026, 11, 1)])
         self.assertEqual(caderno._meses_da_janela(date(2026, 11, 28), date(2026, 12, 3)),
                          [date(2026, 12, 1), date(2026, 11, 1)])
+
+    def test_as_duas_cargas_recusam_uma_data_crua(self):
+        """A data sai da FONTE: um `date` (o antigo cal.data_ontem) tem de estalar na chamada, não dentro da
+        thread — lá a chave sumiria com um aviso obscuro (foi o que aconteceu na E15 do conferir)."""
+        cal_ = _cal(date(2026, 12, 7))
+        for fabrica in (lambda d: caderno.Carga(ConsultaE10([], []), d, date(2026, 11, 1), 20, ["Gc. G1"], None),
+                        lambda d: caderno_itens.Carga(ConsultaE10([], []), cal_, d, date(2026, 11, 1),
+                                                      ["Gc. G1"], None)):
+            with self.assertRaises(TypeError) as c:
+                fabrica(date(2026, 12, 4))
+            self.assertIn("DiaPreVenda", str(c.exception))
+            # com o objeto certo, a Carga nasce (a thread é daemon; o resultado não interessa aqui)
+            fabrica(caderno.DiaPreVenda.fixo(cal_, date(2026, 12, 4)))
 
 
 def re_anomes(filtro: str) -> str | None:
