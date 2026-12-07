@@ -32,13 +32,13 @@
    supervisão = as normais dela; "Neutraliza" = as Neutraliza das gerências; rota = ela.
 
    Cada prioridade: {id, n, cat (etiqueta), tit, sub, tela (a do Back Office), botao, ...}; `cat` é a etiqueta da caixa
-   (VENDA ZERO / CLIENTES / COBERTURAS / VOLUME / ESTRUTURA). PRIO.caixas() desenha as caixas (HTML em texto, sem DOM).
+   (VENDA ZERO / CLIENTES / COBERTURAS / ATENÇÃO / ESTRUTURA). PRIO.caixas() desenha as caixas (HTML em texto, sem DOM).
    ===================================================================== */
 const PRIO = (()=>{
   // quantas rotas/itens/unidades cada prioridade cita
   const TOP = 3;
   // etiqueta de cada caixa (o texto, não só a cor)
-  const CAT = Object.freeze({vz:'VENDA ZERO', semcompra:'CLIENTES', ics:'COBERTURAS', atencao:'VOLUME', estrutura:'ESTRUTURA'});
+  const CAT = Object.freeze({vz:'VENDA ZERO', semcompra:'CLIENTES', ics:'COBERTURAS', atencao:'ATENÇÃO', estrutura:'ESTRUTURA'});
   const SV_NEUTRA = 'Neutraliza';
 
   /* ---------- formatos (os do Back Office) ---------- */

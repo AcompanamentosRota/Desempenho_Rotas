@@ -845,7 +845,7 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   numa sv de cada, com dado real). `nivel:'dir'` (novo, só na Executiva da Diretoria) = ranking entre gerências ("GC.X
   (n)"), sem a Neutraliza à parte. `PRIO.caixas(ps, botao, vazio, clsVazio)` desenha `.prCont > ol.prCaixas >
   li.prCx[data-prio][data-n][data-cat]` com `.prEtq` (`.prN` + etiqueta `PRIO.CAT`: VENDA ZERO, CLIENTES, COBERTURAS,
-  VOLUME = a "atenção", ESTRUTURA), `b.prTit`, `.prSub` e o link. CSS: bloco próprio no fim do `app.css` entre
+  ATENÇÃO, ESTRUTURA), `b.prTit`, `.prSub` e o link. CSS: bloco próprio no fim do `app.css` entre
   `/* Prioridades de hoje em caixas` e `/* fim das Prioridades de hoje em caixas */` (container query no `.prCont`:
   1 / 2 a partir de 440 px / 4 a partir de 760 px; as regras `.bosPrio*` saíram). BO: `prioridades()` chama o PRIO; a
   barra da agenda e a aba "Prioridades" do Excel não mudaram; `TOP_PRIORIDADE` = `PRIO.TOP`. Executiva (`app.js`):
@@ -858,6 +858,9 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   (recontagem independente, `esperado`/`compara`/`LE_CAIXAS`) e o bloco "Prioridades de hoje com dado real" do
   `conferencia_real.test.js`. **Todo antes x depois que compara o `#exec` usa `execHtml(page)`** (o `#exec` sem o
   `#exPrio`), em front.test.js e conferencia_real.test.js; `rotulos_invariantes.js` e o `semEvo` também o tiram.
+  Na Parte AK (estilos computados contra o CSS do `b83a341`), o CSS de antes recebe, além do `QUADRO_MED_CSS`, o trecho do
+  app.css entre `/* Prioridades de hoje em caixas` e `/* fim das Prioridades de hoje em caixas */` (`PRIO_CSS`; não tirar
+  esses dois comentários): sem ele a caixa sai sem estilo e muda a altura do `#exec` e da `.wrap`.
 - **Caderno de Vendas (tela), layout em CARTÕES (Frente 2; R-BO-07, decisões da Karen de 26 e 27/11/2026;
   `frontend/js/caderno.js`, global `CAD`; README, "Caderno de Vendas")**: aba dentro da página do Back Office, ao
   lado da tabela da R-BO-03, que **não é tocada**. Folhas A4 retrato (794x1123 px, `padding:20px 24px 12px`, dentro

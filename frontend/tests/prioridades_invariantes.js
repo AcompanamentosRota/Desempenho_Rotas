@@ -24,7 +24,7 @@
 const BOS_INV = require('./backoffice_staff_invariantes.js');
 const {indices, somaCob, somaVol, tot} = BOS_INV;
 const ord = (a, b) => String(a).localeCompare(String(b), 'pt-BR', {numeric: true});
-const CAT = {vz: 'VENDA ZERO', semcompra: 'CLIENTES', ics: 'COBERTURAS', atencao: 'VOLUME', estrutura: 'ESTRUTURA'};
+const CAT = {vz: 'VENDA ZERO', semcompra: 'CLIENTES', ics: 'COBERTURAS', atencao: 'ATENÇÃO', estrutura: 'ESTRUTURA'};
 const comMeta = b => !!b && b.meta > 0;
 const semNome = s => !String(s || '').trim() || /SEM VENDEDOR/i.test(String(s));
 const br = v => Number(v).toLocaleString('pt-BR');

@@ -10439,8 +10439,16 @@ const REF_PRE_PC = 'b83a341';
 const QUADRO_MED_CSS = (() => { const css = fs.readFileSync(path.join(FRONT, 'css', 'app.css'), 'utf-8');
   const i = css.indexOf('/* ---------- Quadro Meta | Real | Online do medidor'), j = css.indexOf('/* fim do quadro Meta | Real | Online */');
   return i >= 0 && j > i ? css.slice(i, j) : ''; })();
+/* O bloco "Prioridades de hoje" da Executiva (07/12/2026) entra no #exec com classes próprias (.pr*), que o CSS de antes não
+   tem: sem elas a caixa sai sem estilo e muda a altura do #exec e da .wrap. Como o quadro, o CSS de antes recebe o trecho do
+   app.css atual (do comentário "Prioridades de hoje em caixas" ao "fim das Prioridades de hoje em caixas"); nenhuma
+   comparação muda. */
+const PRIO_CSS = (() => { const css = fs.readFileSync(path.join(FRONT, 'css', 'app.css'), 'utf-8');
+  const i = css.indexOf('/* Prioridades de hoje em caixas'), j = css.indexOf('/* fim das Prioridades de hoje em caixas */');
+  return i >= 0 && j > i ? css.slice(i, j) : ''; })();
 const CSS_PRE_PC = (() => {
-  try { return execSync(`git show ${REF_PRE_PC}:frontend/css/app.css`, {cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore']}).toString() + '\n' + QUADRO_MED_CSS; }
+  try { return execSync(`git show ${REF_PRE_PC}:frontend/css/app.css`, {cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore']}).toString() + '\n' + QUADRO_MED_CSS
+    + '\n' + PRIO_CSS; }
   catch(e){ return null; }
 })();
 // variáveis de :root e do escopo .wrap / .wrap .ind em cada faixa (antes -> 90% -> 85%)

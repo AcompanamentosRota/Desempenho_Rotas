@@ -820,7 +820,7 @@ MESMA regra. Só front: nenhum número novo.
   4 atenção, 5 estrutura), com a numeração que segue quando um some. O que era o `prioridades()` do
   `backoffice_staff.js` foi MOVIDO para lá sem mudar nada no nível gerência, supervisão e rota (conferido: mesmo
   texto, item a item, nas 16 gerências e numa supervisão de cada uma, com dado real). `PRIO.caixas(...)` desenha.
-- **A caixa**: etiqueta em texto com o número (`VENDA ZERO`, `CLIENTES`, `COBERTURAS`, `VOLUME` para a "atenção" —
+- **A caixa**: etiqueta em texto com o número (`VENDA ZERO`, `CLIENTES`, `COBERTURAS`, `ATENÇÃO` para a "atenção" —
   a unidade com mais indicadores abaixo —, `ESTRUTURA`), título em negrito com o número, uma ou duas linhas de
   detalhe e o link "Abrir … →". Quatro por linha a partir de ~760 px de largura do bloco, duas entre ~440 e 760
   e uma abaixo (o celular empilha); a cor fica só na faixa de cima e na etiqueta escrita, nunca como única
