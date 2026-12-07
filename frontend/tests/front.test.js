@@ -6590,7 +6590,11 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
         emFoco: [...document.querySelectorAll('.emFoco')].map(e => e.dataset.u || e.id), desc: [...document.querySelectorAll('[aria-describedby="dica"]')].length};
     });
     let {page, ctx, erros} = await abre('exec', {entrar: {perfil: 'gc', gc: 'G1'}, aba: null, largura: 1440});
-    const div = page.locator('#exDivs .dv.sel .dRow[data-u="SV.G1.1"]'), box = await div.boundingBox();
+    const div = page.locator('#exDivs .dv.sel .dRow[data-u="SV.G1.1"]');
+    // o bloco "Prioridades de hoje" (07/12/2026) desceu a linha para fora da tela: centraliza (o cabeçalho é fixo)
+    await div.evaluate(e => e.scrollIntoView({block: 'center'}));
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));   // o scroll fecha a dica: espera ele passar
+    const box = await div.boundingBox();
     await page.mouse.move(box.x + 20, box.y + box.height / 2);
     let e = await estado(page);
     const d = await page.evaluate(() => { const b = agrega(rotasNormais('G1', 'SV.G1.1')).ind['VOL REFRIGERANTES'];
@@ -6690,7 +6694,7 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
     assert.equal(r.flag, true);
     assert.equal(r.chave, false);
     assert.doesNotMatch(r.txt, /Evolução|mês anterior/);
-    assert.deepEqual(r.blocos, ['Categorias', 'Tendência x Meta por gerência', 'Sem compra por gerência', 'Agenda de hoje por gerência',
+    assert.deepEqual(r.blocos, ['Prioridades de hoje', 'Categorias', 'Tendência x Meta por gerência', 'Sem compra por gerência', 'Agenda de hoje por gerência',
                                 'Coberturas por gerência']);
     assert.deepEqual(erros, []);
     await ctx.close();
@@ -7204,8 +7208,8 @@ describe('Parte Z — Evolução contra o mês anterior em barras pareadas', {sk
       assert.equal(await evoVisivel(page), vis, onde);
       const blocos = await page.evaluate(() => [...document.querySelectorAll('#exec .bloco h3')].filter(h => h.getClientRects().length)
         .map(h => h.textContent));
-      assert.deepEqual(blocos, ['Categorias', 'Tendência x Meta por gerência', 'Sem compra por gerência', 'Agenda de hoje por gerência',
-        'Coberturas por gerência', ...(vis ? ['Evolução contra o mês anterior'] : [])], onde);
+      assert.deepEqual(blocos, ['Prioridades de hoje', 'Categorias', 'Tendência x Meta por gerência', 'Sem compra por gerência',
+        'Agenda de hoje por gerência', 'Coberturas por gerência', ...(vis ? ['Evolução contra o mês anterior'] : [])], onde);
       if(!vis) assert.deepEqual(await page.evaluate(() => [document.getElementById('exEvLinhas').innerHTML, document.getElementById('exEvLeg').innerHTML]),
         ['', ''], onde);
       // o desenho antigo saiu: sem os chips de categoria e sem as colunas divergentes

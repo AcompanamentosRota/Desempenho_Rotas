@@ -183,6 +183,15 @@ const BOS = (()=>{
     // sem o prioridades.js (index.html antigo, em cache ou servido por um antes x depois): nenhuma prioridade, sem erro
     return typeof PRIO==='undefined' ? [] : PRIO.monta(P, {nivel:e.nivel, gcs:[S.gc], sv:S.sv, rota:S.rota});
   }
+  // rotas sem vendedor (fora Neutraliza, virtuais e EV*), supervisões visíveis sem supervisor (fora as ocultas) e a
+  // gerência sem GERENTE_NOMES (só quando o payload traz a chave); usada pela tela Estrutura
+  function faltasEstrutura(e){
+    const rotas = e.rotas.filter(r => !ehVirtual(r) && !ehNeutraliza(r) && semNome(consultor(r))).sort(ordemNatural);
+    const svs = e.nivel==='rota' ? [] : (e.nivel==='gc' ? svsVisiveis(S.gc) : (S.sv && S.sv!==SV_NEUTRA ? [S.sv] : []))
+      .filter(sv => !ehOculta(sv) && semNome(nomeSup(sv))).sort(ordemNatural);
+    const gerente = e.nivel==='gc' && !!P.GERENTE_NOMES && !String(P.GERENTE_NOMES[S.gc] || '').trim();
+    return {rotas, svs, gerente};
+  }
 
   /* ---------- peças de desenho ---------- */
   const bloco = (tit, sub, corpo, extra = '') =>
