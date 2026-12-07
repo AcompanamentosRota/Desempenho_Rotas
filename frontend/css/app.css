@@ -394,15 +394,14 @@ select{flex:1 1 0;min-width:0;background:var(--escuro-1);color:#fff;border:1px s
 .dv{min-width:0}
 .dv h4{margin:0 0 6px;font-size:var(--fs-ex-gtit);font-weight:800;letter-spacing:.04em;text-transform:uppercase;text-align:center;
   color:var(--preto)}
-.dRow,.hRow{display:grid;align-items:center;outline:none;cursor:default;transition:background .12s}
+.dRow{display:grid;align-items:center;outline:none;cursor:default;transition:background .12s}
 /* coluna do valor: 50 px, ou a largura do texto quando ele não cabe (ex.: meta de 0,1 cx na fonte, "+28.715.800,0%");
    a barra cede o espaço, sem rolagem lateral */
 .dRow{grid-template-columns:66px minmax(0,1fr) minmax(50px,max-content);gap:6px;padding:2px 4px;border-radius:5px}
-.hRow{grid-template-columns:70px minmax(0,1fr) 86px;gap:8px;padding:5px 6px;border-radius:6px}
-.dRow.tot,.hRow.tot{font-weight:800;background:var(--papel)}
-.dRow:hover,.dRow.emFoco,.dRow:focus-visible,.hRow:hover,.hRow.emFoco,.hRow:focus-visible{background:#ececef}
-.dRow.tot:hover,.dRow.tot.emFoco,.hRow.tot:hover,.hRow.tot.emFoco{background:#e6e6ea}
-.dRow:focus-visible,.hRow:focus-visible{box-shadow:inset 0 0 0 1.5px var(--preto)}
+.dRow.tot{font-weight:800;background:var(--papel)}
+.dRow:hover,.dRow.emFoco,.dRow:focus-visible{background:#ececef}
+.dRow.tot:hover,.dRow.tot.emFoco{background:#e6e6ea}
+.dRow:focus-visible{box-shadow:inset 0 0 0 1.5px var(--preto)}
 .dNome,.hNome{font-size:var(--fs-ex-rot);text-align:right;white-space:nowrap;overflow:hidden;color:var(--txt)}
 .hNome{font-weight:700}
 .dEixo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);height:14px}
@@ -461,11 +460,6 @@ select{flex:1 1 0;min-width:0;background:var(--escuro-1);color:#fff;border:1px s
 .evD.zero,.evD.nd{color:var(--txt-apoio)}
 .evDet{padding:0 0 8px}
 .evDet[hidden]{display:none}
-/* Agenda de hoje (100% dos agendados: restam | pediram online | já compraram) */
-.hTr{position:relative;height:14px;border-radius:3px;overflow:hidden;display:flex;background:#f1f1f3}
-.hTr i{display:block;height:100%;flex:none}
-.hTr .sc,.lg.sc{background:rgba(198,40,40,.5)} .hTr .ph,.lg.ph{background:rgba(29,158,117,.5)} .hTr .jc,.lg.jc{background:#ececef}
-.hVal b{color:var(--vermelho2)}
 .legenda{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:var(--fs-nota-mini);color:var(--txt-apoio);padding:8px 2px 6px}
 .legenda span{display:inline-flex;align-items:center;gap:5px}
 .lg{display:inline-block;width:12px;height:10px;border-radius:3px;flex:none}
@@ -1983,3 +1977,58 @@ body.boAtivo{padding-left:0}
   .prIr{display:none}
 }
 /* fim das Prioridades de hoje em caixas */
+
+/* Agenda de hoje por unidade (KO, 07/12/2026; no desenho do Mapa por unidade): total na 1ª linha, a 1ª coluna presa, a
+   tabela rola de lado dentro do bloco (a página nunca). Atendidos numa etiqueta com o número (verde ≥ 70%, âmbar 50–69%,
+   vermelho < 50%); barra 100% empilhada já comprou | pediu hoje | restam, com a marca do expediente (07h30–17h30). */
+.agCab{flex-direction:row;align-items:flex-start;justify-content:space-between;gap:10px}
+.agCabT{display:flex;flex-direction:column;gap:2px;min-width:0}
+#exTAg:focus{outline:none}
+#exTAg:focus-visible{outline:2px solid var(--preto);outline-offset:2px;border-radius:3px}
+.agSelo{flex:none;font-size:var(--fs-ex-mini);font-weight:700;color:var(--txt);background:var(--zebra);border:1px solid var(--linha);
+  border-radius:999px;padding:3px 9px;white-space:nowrap}
+.agSelo.nd{color:var(--txt-apoio);font-weight:400}
+.agSelo:empty{display:none}
+.agLeg{padding:0 2px 8px}
+.lg.agJa,.agTr .ja{background:#6b6a70}
+.lg.agPed,.agTr .ped{background:var(--verde)}
+.lg.agRs,.agTr .rs{background:#f0a9a9}
+.lg.agAtOk{background:var(--menta);box-shadow:inset 0 0 0 1px var(--verdeE)}
+.lg.agAtAmb{background:var(--alerta-bg);box-shadow:inset 0 0 0 1px #8a5f00}
+.lg.agAtNo{background:var(--rosa);box-shadow:inset 0 0 0 1px var(--vermelho2)}
+.lg.agMkLg{width:2px;height:12px;border-radius:1px;background:var(--preto)}
+.tAg{border-collapse:separate;border-spacing:0;width:100%;min-width:560px;table-layout:fixed;font-size:var(--fs-ex-cel)}
+.tAg thead th{font-size:var(--fs-ex-th);font-weight:700;color:var(--txt-apoio);text-align:right;padding:4px 6px;
+  border-bottom:1px solid var(--linha-forte);white-space:nowrap;vertical-align:bottom}
+.tAg .un{width:92px;text-align:left;position:sticky;left:0;z-index:1;background:var(--branco)}
+.tAg thead th:nth-child(n+2):nth-child(-n+5){width:72px}
+.tAg thead th:nth-child(6){width:76px;text-align:center}
+.tAg tbody th.un{font-weight:700;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:3px 6px}
+.tAg td{padding:3px 6px;border-bottom:1px solid var(--linha);white-space:nowrap;color:var(--txt)}
+.tAg td.agN{text-align:right;font-variant-numeric:lining-nums tabular-nums}
+.tAg td.agAt{text-align:center}
+.tAg tbody tr:nth-child(even)>*{background:var(--zebra)}
+.tAg tbody tr.tot>*{background:var(--zebra-tot);font-weight:800}
+.agB,.agOrd{font:inherit;font-weight:inherit;color:inherit;background:none;border:0;border-radius:5px;padding:2px 4px;margin:-2px -4px;
+  cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.agIr{color:var(--vermelho2);font-weight:700;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:2px}
+.agNome{text-align:left}
+.agB:hover,.agOrd:hover{background:rgba(0,0,0,.06)}
+.agB:focus-visible,.agOrd:focus-visible,.agTr:focus-visible{outline:2px solid var(--preto);outline-offset:1px}
+.agOrd{font-weight:700;color:var(--txt-apoio);text-transform:inherit;letter-spacing:inherit}
+.agOrd.on{color:var(--vermelho2)}
+.agEt{display:inline-block;min-width:44px;padding:2px 7px;border-radius:999px;font-weight:800;text-align:center}
+.agEt.ok{background:var(--menta);color:var(--verdeE)}
+.agEt.amb{background:var(--alerta-bg);color:#8a5f00}
+.agEt.no{background:var(--rosa);color:var(--vermelho2)}
+.agEt.nd{color:var(--txt-apoio);font-weight:400}
+.tAg td.agBar{padding:3px 8px 3px 10px}
+.agTr{position:relative;display:flex;height:14px;border-radius:3px;background:#f1f1f3;outline:none;cursor:default}
+.agTr i{display:block;height:100%;flex:none}
+.agTr i:first-child{border-radius:3px 0 0 3px}
+.agTr i:nth-last-child(1),.agTr i:nth-last-child(2):has(+ .agMk){border-radius:0 3px 3px 0}
+.agMk{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:var(--preto);border-radius:1px}
+.tAg th.agBar{position:relative}
+.agSr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.prIr+.prIr{margin-top:0}
+/* fim da Agenda de hoje por unidade */

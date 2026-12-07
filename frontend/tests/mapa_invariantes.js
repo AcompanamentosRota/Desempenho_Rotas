@@ -171,12 +171,13 @@ function comparaAntigo(assert, tela, antigo, onde){
 
 /* os blocos por unidade que o Mapa por unidade (07/12/2026) trocou: a Tendência x Meta / Mapa (a section do #exTDiv, que no
    "Abrir por" canal, cliente ou KA traz o bloco por dimensão de sempre), o Sem compra (#exSemc), as Coberturas (#exCob) e a
-   linha dupla de antes (só a Agenda fica, no lugar dela). TIRA_UN é o código de uma função (clone do #exec) => clone, rodado no
+   linha dupla de antes; desde a Agenda de hoje no desenho do Mapa (KO, 07/12/2026) também a Agenda (#exAgenda, a section
+   #exAg com o cabeçalho), que tem conferência própria (agenda_invariantes.js, Parte AY). TIRA_UN é o código de uma função (clone do #exec) => clone, rodado no
    navegador por eval: os antes x depois tiram os blocos dos DOIS lados (e juntam os espaços entre as marcas, que mudam com a
    linha dupla) e comparam o resto byte a byte; os blocos novos têm conferência própria (Parte AX e o bloco "Mapa e Coberturas
    por unidade" do conferencia_real.test.js). */
 const TIRA_UN = `c => {
-  for(const s of ['#exTDiv', '#exSemc', '#exCob']){ const e = c.querySelector(s), b = e && e.closest('.bloco'); if(b) b.remove(); }
+  for(const s of ['#exTDiv', '#exSemc', '#exCob', '#exAgenda']){ const e = c.querySelector(s), b = e && e.closest('.bloco'); if(b) b.remove(); }
   const d = c.querySelector('.dupla');
   if(d){ const ag = d.querySelector('#exAg'); if(ag){ ag.hidden = d.hidden || d.classList.contains('exrOff') || ag.hidden; d.replaceWith(ag); } else d.remove(); }
   return c; }`;

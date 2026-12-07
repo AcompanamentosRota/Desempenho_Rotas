@@ -834,7 +834,9 @@ MESMA regra. Só front: nenhum número novo.
   grupo = supervisões; supervisão = rotas. **PREMISSA: no escopo de uma rota o bloco NÃO aparece** (a Executiva da
   rota já tem "O que falta hoje", "Venda Zero da rota" e "Clientes de hoje", PN-60). Links: Venda Zero → cascata
   da Venda Zero; sem compra → gaveta Sem compra (no "Todos" em dia não útil); ICS → cascata do item mais
-  distante; atenção → a cascata do indicador já aberta na unidade; estrutura só texto.
+  distante; atenção → a cascata do indicador já aberta na unidade; estrutura só texto. A caixa **CLIENTES** da agenda
+  de hoje (dia útil, fora do fechamento) tem também **"Abrir a agenda de hoje →"**, que rola até o bloco "Agenda de
+  hoje" e põe o foco no título dele (KO, 07/12/2026; o texto e os números da caixa não mudam).
 - **Fechamento e dia não útil**: as regras de antes — no fechamento somem a Venda Zero e o sem compra de hoje (fica
   ICS, atenção pelo Real ÷ Meta e estrutura); em dia não útil o sem compra vira o do mês.
 - **Testes**: Parte AW do `front.test.js` (variantes `prio`, `priosab` e `priofech`; recontagem INDEPENDENTE em
@@ -1570,11 +1572,37 @@ GC.IT+MO, SV.AP.1, Neutraliza). Nenhum número é recalculado por fora: tudo sai
   Novos Negócios x / n). A 1ª coluna fica presa; com menos de 600 px de largura útil a tabela rola de lado **dentro do
   bloco** (a página nunca). Com o "Abrir por" diferente do nível, o Mapa sai e entra o bloco por dimensão de sempre (byte a
   byte o de antes). Implementação: `pintaMapa`, `#exMapa`/`#exMapaTab` (classes `.tMapa`, `.mpB`, `.mpV`, `.mpLeg`).
-- **Agenda de hoje por unidade**: barra 100% sobre os agendados de hoje: vermelho = **restam** (sem compra no mês e sem
-  pedido online hoje), verde = sem compra no mês mas pediu online hoje, cinza = já comprou no mês; à direita "restam N",
-  da maior sobra para a menor. Como nas listas de clientes, ficam fora as virtuais, as EV*, a SV.G3.3 (oculta) e as rotas
-  sem venda no mês (sem dado de compra): o "sem compra hoje" do total é exatamente a gaveta "Sem compra hoje" (e os que
-  pediram online são os riscados dela). Por isso os agendados da Agenda podem ser um pouco menos que o KPI Visitas hoje.
+- **Agenda de hoje por gerência / supervisão / rota** (KO, 07/12/2026; no desenho do Mapa, no lugar da lista de barras
+  ordenada por "restam"): uma tabela com o **total na 1ª linha** (BAND, GC.xx, o grupo ou a SV) e as unidades na **mesma
+  ordem do Mapa** (pelo código, "Neutraliza" por último); unidade sem nenhuma rota com agenda fica fora. Subtítulo
+  "Clientes com visita hoje. Atendidos = já comprou no mês + pediu online hoje." e, à direita, o selo **"online até
+  hh:mm"** (a hora do `online.json`; "sem online" sem ele). Colunas: **Visitas** | **Já comprou** (no mês) | **Pediu
+  hoje** (sem compra no mês e pediu online hoje) | **Restam** (sem compra e sem pedido) | **Atendidos** | barra.
+  - **Nenhum número novo de venda**: as quatro contagens são as de antes (`agendaDe`): Visitas = `VISITAS_DIA.geral`,
+    Já comprou = Visitas − |`SEM_COMPRA_HOJE`|, Pediu hoje = os do `SEM_COMPRA_HOJE` no `QUALQUER` do online, Restam =
+    |`SEM_COMPRA_HOJE`| − Pediu hoje. Como nas listas de clientes, ficam fora as virtuais, as EV*, a SV.G3.3 (oculta) e
+    as rotas sem dado de compra no mês: Pediu hoje + Restam do total = a gaveta "Sem compra hoje" (os que pediram são os
+    riscados), e as Visitas podem ficar um pouco abaixo do KPI Visitas hoje (com dado real de 07/12: G1, G3, SL e PO).
+  - **Atendidos** (a única conta nova) = (Já comprou + Pediu hoje) ÷ Visitas, inteiro (arredondado), "—" sem visita;
+    numa etiqueta com o número sempre visível: **verde ≥ 70%**, **âmbar 50–69%** (#8a5f00, como no Mapa), **vermelho
+    < 50%** (decisão da KO; a cor sai do inteiro mostrado).
+  - **Barra** 100% empilhada: já comprou (cinza escuro) → pediu hoje (verde) → restam (vermelho claro), com
+    `role="img"` e os três números no `aria-label`; passar o mouse, focar ou tocar abre a caixa de comentário (visitas,
+    já comprou, pediu, restam, atendidos). **Marca do expediente** (decisão da KO): traço preto em (hora do online −
+    07:30) ÷ 10 h, limitado a 0–100% — "quanto do dia de vendas já passou (07h30–17h30)", na legenda. Sem online e em
+    dia não útil, sem a marca. Nunca o relógio do navegador.
+  - **Ordem**: a do Mapa; clicar (ou Enter/Espaço) em **Restam** ordena por Restam decrescente e o 2º clique volta à
+    ordem do Mapa (`aria-sort`); o total fica sempre em cima e a "Neutraliza" sempre por último. A ordem escolhida fica
+    ao redesenhar (online novo).
+  - **Cliques**: o número de **Restam** abre a gaveta Sem compra no chip **"Hoje"** só com as rotas da unidade (título
+    "Sem compra hoje · SV.G1.1"; no total, a do escopo). O **nome** da gerência (Diretoria) ou da supervisão (Gerência,
+    e a linha "Neutraliza") abre a mesma gaveta: o Mapa não abre o nível de baixo, então a gaveta é a Sem compra. Na
+    supervisão (linhas = rotas) só o Restam é clicável.
+  - Some no **fechamento** (como antes) e no **escopo de uma rota** (R-EXE-10: a rota tem "Clientes de hoje"); segue o
+    escopo do nível acima (R-EXE-07). Celular: a tabela rola de lado **dentro do bloco**, 1ª coluna presa; a página
+    nunca rola de lado. Implementação: `pintaAgenda`, `#exAg`/`#exAgTab` (classes `.tAg`, `.ag*`); recontagem
+    independente em `frontend/tests/agenda_invariantes.js` (Parte AY do `front.test.js` e o bloco "Agenda de hoje no
+    desenho do Mapa com dado real" do `conferencia_real.test.js`).
 - **Coberturas por unidade** (07/12/2026; no lugar da tabela de antes, que tinha as unidades nas linhas): **abas** "ICS GC ·
   x/n", "Novos Neg. · x/n" e "Todos a Bordo · x/n" (a última só com a aba Todos a Bordo ligada; x/n = os itens no ritmo, a
   conta do card "Ritmo de coberturas"; no Todos a Bordo, os itens em 100%, a do card "x / n itens em 100%" da aba — a coluna
@@ -1633,7 +1661,7 @@ GC.IT+MO, SV.AP.1, Neutraliza). Nenhum número é recalculado por fora: tudo sai
     categorias abertas: Real e Meta de cada linha = medidor; % e Δ; Σ unidades + rotas fora = total; "—"; largura das
     barras) e o antes x depois contra a main de antes do redesenho, com o mesmo payload (as outras telas iguais).
 - **Layout**: KPIs em 4 colunas no PC e 2 no celular; os dois quadros lado a lado no PC; medidores 5 por linha a partir de
-  1200 px, 3 entre 700 e 1199 px e 2 no celular; Sem compra e Agenda lado a lado no PC.
+  1200 px, 3 entre 700 e 1199 px e 2 no celular; o Mapa, a Agenda e as Coberturas na largura toda.
 
 ### Cabeçalho das abas (Volume, ICS GC, Novos Negócios, Todos a Bordo)
 

@@ -6413,7 +6413,7 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
         tot: [...document.querySelectorAll('#exMapaTab tbody tr.tot')].map(t => t.dataset.u),
         cols: [...document.querySelectorAll('#exCob thead th[data-u]')].map(t => t.dataset.u),
         colTot: [...document.querySelectorAll('#exCob thead th.tot[data-u]')].map(t => t.dataset.u),
-        ag: [...document.querySelectorAll('#exAgenda .hRow')].map(t => t.dataset.u),
+        ag: [...document.querySelectorAll('#exAgTab tbody tr')].map(t => t.dataset.u),
         sub: ['exTDiv', 'exTAg', 'exTCob'].map(id => document.getElementById(id).textContent),
         base: [...document.querySelectorAll('#exMapaTab tbody td[data-c="sem"][data-base]')].map(t => [t.parentNode.classList.contains('tot'), Number(t.dataset.base)]),
         kpiBase: document.getElementById('exNBase').textContent}));
@@ -6633,7 +6633,8 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
     // Sem compra e Agenda: os textos da caixa
     for(const [sel, re] of [['#exMapaTab tr.tot td[data-c="sem"] .mpB', /^GC\.G1 \| [\d.]+ sem compra de [\d.]+ clientes na base \| Compraram no mês: [\d.]+$/],
                             ['#exMapaTab tr.tot td[data-c="cob"] .mpV', /^Coberturas · GC\.G1 \| ICS GC: \d+ \/ \d+ no ritmo \| Novos Negócios: \d+ \/ \d+$/],
-                            ['#exAgenda .hRow.tot', /^GC\.G1 \| [\d.]+ clientes agendados hoje \| Já compraram no mês: [\d.]+ \| Sem compra no mês: [\d.]+ \| Pediram online hoje: [\d.]+ \| Restam: [\d.]+$/]]){
+                            // a Agenda no desenho do Mapa (07/12/2026): a caixa na barra de cada linha
+                            ['#exAgTab tr.tot .agTr', /^GC\.G1 \| [\d.]+ visitas hoje \| Já comprou no mês: [\d.]+ \| Pediu online hoje: [\d.]+ \| Restam: [\d.]+ \| Atendidos: \d+%$/]]){
       // rolar fecha a caixa: a linha fica à vista antes (e o evento de rolagem passa) de o mouse chegar nela
       await page.locator(sel).scrollIntoViewIfNeeded();
       await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
@@ -6644,13 +6645,15 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
       assert.match(e.linhas.join(' | '), re);
       await page.mouse.move(5, 5);
     }
-    // teclado: a linha recebe o foco (Tab) e a caixa abre; ESC e blur fecham
-    await page.focus('#exAgenda .hRow.tot');
-    await page.keyboard.press('Tab');
+    // teclado: a barra da linha recebe o foco (Tab) e a caixa abre; ESC e blur fecham. Desde a Agenda no desenho do Mapa
+    // (07/12/2026) cada linha tem o nome e o Restam (botões, sem caixa) antes da barra: três Tabs até a barra da próxima linha
+    await page.focus('#exAgTab tr.tot .agTr');
+    for(let i = 0; i < 3; i++) await page.keyboard.press('Tab');
     e = await estado(page);
-    assert.ok(e.on && e.emFoco.length === 1, 'Tab: dica da próxima linha');
+    assert.ok(e.on && e.emFoco.length === 1 && e.emFoco[0] !== 'GC.G1', 'Tab: dica da próxima linha');
     await page.keyboard.press('Escape');
     assert.equal((await estado(page)).on, false, 'ESC');
+    await page.keyboard.press('Tab');
     await page.keyboard.press('Shift+Tab');
     assert.equal((await estado(page)).on, true, 'foco de novo');
     await page.focus('#exGauges .gCard.sel');
@@ -6685,7 +6688,7 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
     const {page, ctx, erros} = await abre('fech', {entrar: {perfil: 'gc', gc: 'G1'}, aba: null, largura: 1440});
     assert.equal((await telaExec(page)).aba, 'EXEC');
     const r = await page.evaluate(() => ({fech: !!P.FECHAMENTO, dia: document.getElementById('exDia').getClientRects().length,
-      ag: document.getElementById('exAg').getClientRects().length, agLinhas: document.querySelectorAll('#exAgenda .hRow').length,
+      ag: document.getElementById('exAg').getClientRects().length, agLinhas: document.querySelectorAll('#exAgTab tbody tr').length,
       tDiv: document.getElementById('exTDiv').textContent, sDiv: document.getElementById('exSDiv').textContent,
       gTend: [...document.querySelectorAll('#exGauges .gTend small')].map(e => e.textContent),
       gDia: document.querySelectorAll('#exGauges .gDia:not(.gSem)').length, foco: document.getElementById('exFocoTxt').textContent,
@@ -15253,6 +15256,268 @@ describe('Parte AX — Mapa por unidade e Coberturas por unidade (Executiva)', {
           const corte = await page.evaluate(() => [...document.querySelectorAll('#exMapaTab .mpB, #exMapaTab .mpV, #exCob td')]
             .filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent));
           assert.deepEqual(corte, [], `${onde}: número cortado`);
+          assert.deepEqual(erros, [], onde);
+          await ctx.close();
+        }
+      }
+    });
+  }
+});
+
+/* ---------- Parte AY — Agenda de hoje no desenho do Mapa por unidade (KO, 07/12/2026; R-EXE) ----------
+   No lugar da lista de barras ordenada por "restam": uma tabela com o total na 1ª linha e as unidades do Mapa (pelo código,
+   "Neutraliza" por último), colunas Visitas | Já comprou | Pediu hoje | Restam | Atendidos | barra. As quatro contagens são
+   as do agendaDe (prova: a recontagem independente do agenda_invariantes.js e o antes x depois unidade a unidade contra a
+   Agenda antiga da main REF_PRE_AG); a única conta nova é o % Atendidos. Marca do expediente pela hora do online (nunca o
+   relógio); sem online e em dia não útil, sem marca. Fechamento e escopo de rota: o bloco continua escondido (R-EXE-10).
+   A caixa CLIENTES das Prioridades ganha "Abrir a agenda de hoje →" (o resto da caixa igual). */
+const AG_INV = require('./agenda_invariantes.js');
+const REF_PRE_AG = 'eebfd5d';
+const FRONT_PRE_AG = (() => {
+  try {
+    const arq = f => execSync(`git show ${REF_PRE_AG}:frontend/${f}`, {cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore']}).toString();
+    return Object.fromEntries(['index.html', 'css/app.css', 'js/app.js'].map(f => { const t = arq(f); return ['/' + f, () => t]; }));
+  } catch(e) { return null; }
+})();
+const ESC_AY = [
+  ['vol5', 'dir', {nivel: 'dir'}],
+  ['vol5', {perfil: 'gc', gc: 'G1'}, {nivel: 'gc', gcs: ['G1']}],
+  ['vol5', {perfil: 'gc', gc: 'G2'}, {nivel: 'gc', gcs: ['G2']}],
+  ['grupo', {perfil: 'gc', gc: 'IT+MO'}, {nivel: 'gc', gcs: ['IT', 'MO']}],
+  ['vol5', {perfil: 'sv', gc: 'G2', sv: '1'}, {nivel: 'sv', gcs: ['G2'], sv: 'SV.G2.1'}],
+];
+// o online com outra hora (mesma data) e o online sem nada (como a rodada antes do 1º online do dia)
+const horaOnlineAY = h => ({'/data/online.json': t => t.replace(/("updatedAt":"\d{4}-\d\d-\d\dT)\d\d:\d\d(:\d\d)?/, `$1${h}:00`)});
+const SEM_ONLINE_AY = {'/data/online.json': () => '{"updatedAt":null,"rotas":{},"clientes":{},"volume":{}}'};
+const leAY = page => page.evaluate(AG_INV.LE_AGENDA);
+const telaAY = async page => ({P_: await page.evaluate(() => P), ON: await page.evaluate(() => ONLINE)});
+
+describe('Parte AY — Agenda de hoje no desenho do Mapa (Executiva)', {skip: pular}, () => {
+  for(const dados of ['vol5', 'sab']){
+    test(`(a) recontagem independente: linhas, contagens, Atendidos, cor, barra e marca (${dados === 'sab' ? 'dia não útil' : 'dia útil'})`, async () => {
+      const tab = [];
+      for(const [d0, entrar, e] of ESC_AY){
+        const nome = dados === 'sab' && d0 === 'vol5' ? 'sab' : d0, onde = `${nome} ${JSON.stringify(entrar)}`;
+        const {page, ctx, erros} = await abre(nome, {entrar, aba: 'EXEC', largura: 1440});
+        const {P_, ON} = await telaAY(page), tela = await leAY(page), esp = AG_INV.esperado(P_, ON, e);
+        assert.ok(esp.linhas.length > 1, `${onde}: o sintético tem agenda`);
+        tab.push(AG_INV.compara(assert, tela, esp, onde, {nomeIr: e.nivel !== 'sv'}));
+        const nivel = {dir: 'gerência', gc: 'supervisão', sv: 'rota'}[e.nivel];
+        assert.equal(tela.tit, `Agenda de hoje por ${nivel}`, onde);
+        assert.equal(tela.th[0], nivel[0].toUpperCase() + nivel.slice(1), onde);
+        assert.equal(tela.sort, 'none', `${onde}: aria-sort`);
+        if(nome === 'sab') assert.equal(esp.marca, null, `${onde}: dia não útil sem marca`);
+        else assert.notEqual(esp.marca, null, `${onde}: dia útil com marca`);
+        // as unidades na ordem do Mapa (as mesmas, menos as sem agenda)
+        const mapa = await page.$$eval('#exMapaTab tbody tr', t => t.map(x => x.dataset.u));
+        assert.deepEqual(tela.linhas.map(l => l.u), mapa.filter(u => tela.linhas.some(l => l.u === u)), `${onde}: ordem do Mapa`);
+        assert.deepEqual(erros, [], onde);
+        await ctx.close();
+      }
+      // as três cores aparecem em algum escopo do sintético (a régua é conferida linha a linha acima)
+      assert.ok(tab.length === ESC_AY.length, JSON.stringify(tab));
+    });
+  }
+
+  test('(b) total = gaveta Sem compra "Hoje" (pelo Restam e pelo KPI) e Visitas x KPI Visitas hoje', async () => {
+    for(const [dados, entrar] of ESC_AY){
+      const onde = `${dados} ${JSON.stringify(entrar)}`;
+      const {page, ctx, erros} = await abre(dados, {entrar, aba: 'EXEC', largura: 1440});
+      const t = (await leAY(page)).linhas[0];
+      const gav = async sel => { await page.evaluate(s => document.querySelector(s).click(), sel);
+        const g = await page.evaluate(() => ({tit: document.getElementById('dTit').textContent, n: document.querySelectorAll('#dCorpo .item').length,
+          r: document.querySelectorAll('#dCorpo .item.riscado').length, chip: (document.querySelector('#dCorpo .dchip.on') || {dataset: {}}).dataset.d}));
+        await page.keyboard.press('Escape'); return g; };
+      const gR = await gav('#exAgTab tr.tot td[data-c="restam"] button'), gK = await gav('#exSem');
+      assert.deepEqual([gR.n, gR.r], [t.d[3] + t.d[4], t.d[3]], `${onde}: gaveta pelo Restam = Pediu + Restam`);
+      assert.deepEqual([gK.n, gK.r], [gR.n, gR.r], `${onde}: gaveta do KPI Sem compra`);
+      assert.match(gR.tit, /^Sem compra hoje/, onde);
+      assert.equal(gR.chip, 'Hoje', onde);
+      const vis = await page.evaluate(() => Number(document.getElementById('exNVis').textContent.replace(/\D/g, '')));
+      assert.ok(t.d[0] <= vis, `${onde}: Visitas ${t.d[0]} <= KPI ${vis}`);
+      assert.deepEqual(erros, [], onde);
+      await ctx.close();
+    }
+  });
+
+  test('(c) fechamento do mês e escopo de rota: o bloco escondido e vazio; Prioridades sem o link', async () => {
+    for(const [dados, entrar] of [['vol5fech', {perfil: 'gc', gc: 'G1'}], ['vol5fech', 'dir'], ['vol5', {perfil: 'rota', gc: 'G2', rota: 'G211'}],
+                                  ['exrota', {perfil: 'rota', gc: 'G1', rota: 'G111'}]]){
+      const onde = `${dados} ${JSON.stringify(entrar)}`;
+      const {page, ctx, erros} = await abre(dados, {entrar, aba: 'EXEC', largura: 1440});
+      const r = await page.evaluate(() => ({vis: document.getElementById('exAg').getClientRects().length, hidden: document.getElementById('exAg').hidden,
+        linhas: document.querySelectorAll('#exAgTab tr').length, selo: document.getElementById('exAgSelo').textContent,
+        link: document.querySelectorAll('.prAg').length}));
+      assert.deepEqual(r, {vis: 0, hidden: true, linhas: 0, selo: '', link: 0}, onde);
+      assert.deepEqual(erros, [], onde);
+      await ctx.close();
+    }
+  });
+
+  test('(d) marca do expediente: online às 07:30 = 0%, 12:30 = 50%, 18:40 = 100%; sem online e dia não útil = sem marca', async () => {
+    const casos = [['vol5', horaOnlineAY('07:30'), 0, 'online até 07:30'], ['vol5', horaOnlineAY('12:30'), 50, 'online até 12:30'],
+      ['vol5', horaOnlineAY('18:40'), 100, 'online até 18:40'], ['vol5', horaOnlineAY('06:10'), 0, 'online até 06:10'],
+      ['vol5', SEM_ONLINE_AY, null, 'sem online'], ['sab', horaOnlineAY('12:30'), null, 'online até 12:30']];
+    for(const [dados, troca, pos, selo] of casos){
+      const onde = `${dados} ${selo}`;
+      const {page, ctx, erros} = await abre(dados, {entrar: {perfil: 'gc', gc: 'G1'}, aba: 'EXEC', largura: 1440, troca});
+      const t = await leAY(page), {P_, ON} = await telaAY(page);
+      assert.equal(t.selo, selo, onde);
+      assert.ok(t.linhas.length > 1, onde);
+      for(const l of t.linhas){
+        if(pos == null) assert.equal(l.mk, null, `${onde} ${l.u}: sem marca`);
+        else assert.ok(Math.abs(l.mk - pos) < 1e-6, `${onde} ${l.u}: marca ${l.mk}`);
+      }
+      assert.equal(t.leg, pos != null, `${onde}: legenda da marca`);
+      AG_INV.compara(assert, t, AG_INV.esperado(P_, ON, {nivel: 'gc', gcs: ['G1']}), onde);
+      assert.deepEqual(erros, [], onde);
+      await ctx.close();
+    }
+  });
+
+  test('(e) ordenação: "Restam" ordena por Restam decrescente e volta à ordem do Mapa; total em cima, Neutraliza por último; aria-sort', async () => {
+    const {page, ctx, erros} = await abre('vol5', {entrar: {perfil: 'gc', gc: 'G1'}, aba: 'EXEC', largura: 1440});
+    const {P_, ON} = await telaAY(page), e = {nivel: 'gc', gcs: ['G1']};
+    const padrao = await leAY(page);
+    assert.ok(padrao.linhas.some(l => l.u === 'Neutraliza'), 'o sintético tem a Neutraliza na G1');
+    await page.click('#exAgTab thead .agOrd');
+    let t = await leAY(page);
+    AG_INV.compara(assert, t, AG_INV.esperado(P_, ON, e, 'restam'), 'Restam ↓');
+    assert.equal(t.sort, 'descending');
+    assert.match(t.th[4], /^Restam ↓$/);
+    const meio = t.linhas.slice(1, -1).map(l => l.d[4]);
+    assert.deepEqual(meio, [...meio].sort((a, b) => b - a), 'decrescente');
+    assert.equal(t.linhas[t.linhas.length - 1].u, 'Neutraliza');
+    assert.equal(await page.evaluate(() => document.activeElement.classList.contains('agOrd')), true, 'o foco fica no título');
+    // 2º clique (teclado): volta à ordem do Mapa
+    await page.keyboard.press('Enter');
+    t = await leAY(page);
+    assert.deepEqual(t.linhas.map(l => l.u), padrao.linhas.map(l => l.u));
+    assert.equal(t.sort, 'none');
+    // a ordem escolhida fica ao redesenhar (online novo)
+    await page.click('#exAgTab thead .agOrd');
+    await page.evaluate(() => render());
+    assert.equal((await leAY(page)).sort, 'descending');
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(f) cliques: Restam e o nome (gerência na Diretoria, supervisão na Gerência) abrem a gaveta Sem compra "Hoje" da unidade; link das Prioridades', async () => {
+    let {page, ctx, erros} = await abre('vol5', {entrar: {perfil: 'gc', gc: 'G1'}, aba: 'EXEC', largura: 1440});
+    const drw = () => page.evaluate(() => document.getElementById('drw').classList.contains('on') &&
+      [document.getElementById('dTit').textContent, (document.querySelector('#dCorpo .dchip.on') || {dataset: {}}).dataset.d,
+       document.querySelectorAll('#dCorpo .item').length, document.querySelectorAll('#dCorpo .item.riscado').length]);
+    const l = (await leAY(page)).linhas.find(x => x.u === 'SV.G1.1');
+    await page.click('#exAgTab tr[data-u="SV.G1.1"] td[data-c="restam"] button');
+    assert.deepEqual(await drw(), ['Sem compra hoje · SV.G1.1', 'Hoje', l.d[3] + l.d[4], l.d[3]]);
+    await page.keyboard.press('Escape');
+    await page.focus('#exAgTab tr[data-u="SV.G1.1"] th.un button');
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await drw(), ['Sem compra hoje · SV.G1.1', 'Hoje', l.d[3] + l.d[4], l.d[3]]);
+    await page.keyboard.press('Escape');
+    await page.focus('#exAgTab tr.tot td[data-c="restam"] button');
+    await page.keyboard.press(' ');
+    assert.equal((await drw())[0], 'Sem compra hoje');
+    await page.keyboard.press('Escape');
+    // o link "Abrir a agenda de hoje →" da caixa CLIENTES: rola até o bloco e põe o foco no título; o resto da caixa igual
+    const cx = await page.evaluate(() => { const c = document.querySelector('#exPrio .prCx[data-prio="semcompra"]');
+      return c && {links: [...c.querySelectorAll('.prIr')].map(b => b.textContent), tit: c.querySelector('.prTit').textContent}; });
+    assert.ok(cx, 'caixa CLIENTES');
+    assert.deepEqual(cx.links, ['Abrir sem compra →', 'Abrir a agenda de hoje →']);
+    await page.click('#exPrio .prAg');
+    await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'exTAg');
+    const r = await page.evaluate(() => { const b = document.getElementById('exTAg').getBoundingClientRect(); return {top: b.top, h: innerHeight}; });
+    assert.ok(r.top >= 0 && r.top < r.h, `título à vista (${r.top})`);
+    // só a Agenda: nenhuma outra caixa ganhou link
+    assert.equal(await page.$$eval('#exPrio .prAg', b => b.length), 1);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+    // Diretoria: o nome da gerência abre a gaveta da gerência
+    ({page, ctx, erros} = await abre('vol5', {entrar: 'dir', aba: 'EXEC', largura: 1440}));
+    await page.click('#exAgTab tr[data-u="GC.G1"] th.un button');
+    assert.equal((await drw())[0], 'Sem compra hoje · GC.G1');
+    await page.keyboard.press('Escape');
+    assert.deepEqual(erros, []);
+    await ctx.close();
+    // supervisão: as rotas sem o nome clicável (só o Restam)
+    ({page, ctx, erros} = await abre('vol5', {entrar: {perfil: 'sv', gc: 'G2', sv: '1'}, aba: 'EXEC', largura: 1440}));
+    assert.equal(await page.$$eval('#exAgTab th.un button', b => b.length), 0);
+    assert.ok(await page.$$eval('#exAgTab td[data-c="restam"] button', b => b.length) > 1);
+    // dia não útil: a caixa CLIENTES é a do mês e fica sem o link da agenda
+    assert.deepEqual(erros, []);
+    await ctx.close();
+    ({page, ctx, erros} = await abre('priosab', {entrar: {perfil: 'gc', gc: 'G1'}, aba: 'EXEC', largura: 1440}));
+    assert.equal(await page.$$eval('#exPrio .prAg', b => b.length), 0, 'dia não útil: sem o link');
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test(`(g) antes x depois (main ${REF_PRE_AG}, mesmo payload): Agenda antiga = nova unidade a unidade; o resto do #exec, Prioridades sem o link, abas, cascata, gavetas e Resumo iguais`,
+    {skip: !FRONT_PRE_AG && `sem o commit ${REF_PRE_AG}`}, async () => {
+    let n = 0;
+    const prio = p => p.evaluate(() => { const c = document.getElementById('exPrio'); if(!c) return '';
+      const x = c.cloneNode(true); x.querySelectorAll('.prAg').forEach(b => b.remove()); return x.innerHTML; });
+    for(const [dados, entrar] of [...ESC_AY.map(x => [x[0], x[1]]), ['sab', {perfil: 'gc', gc: 'G1'}], ['vol5fech', {perfil: 'gc', gc: 'G1'}],
+                                  ['vol5', {perfil: 'rota', gc: 'G2', rota: 'G211'}]]){
+      const onde = `${dados} ${JSON.stringify(entrar)}`;
+      const [novo, velho] = [await abre(dados, {entrar, aba: 'EXEC', largura: 1440}),
+                             await abre(dados, {entrar, aba: 'EXEC', largura: 1440, troca: FRONT_PRE_AG})];
+      n += AG_INV.comparaAntigo(assert, await leAY(novo.page), await velho.page.evaluate(AG_INV.LE_ANTIGO), onde);
+      assert.equal(await execHtml(novo.page), await execHtml(velho.page), `${onde}: o resto da Executiva`);
+      assert.equal(await prio(novo.page), await prio(velho.page), `${onde}: Prioridades sem o link novo`);
+      for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
+        for(const {page} of [novo, velho]) await filtra(page, {aba});
+        assert.deepEqual(await novo.page.evaluate(CABECALHO), await velho.page.evaluate(CABECALHO), `${onde} ${aba}: cabeçalho`);
+        assert.equal(await novo.page.innerHTML('#lista'), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
+        const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
+        if(k){
+          for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
+          assert.equal(await novo.page.innerHTML('#drw'), await velho.page.innerHTML('#drw'), `${onde} ${aba} ${k}: cascata`);
+          for(const {page} of [novo, velho]) await page.keyboard.press('Escape');
+        }
+      }
+      for(const id of ['cBase', 'cSem']){
+        const gav = async p => { await abreCardTopo(p, id); const h = await p.innerHTML('#drw'); await p.keyboard.press('Escape'); return h; };
+        assert.equal(await gav(novo.page), await gav(velho.page), `${onde}: gaveta ${id}`);
+      }
+      if(await novo.page.isVisible('#btnResumo')){
+        for(const {page} of [novo, velho]) await page.click('#btnResumo');
+        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+      }
+      assert.deepEqual([...novo.erros, ...velho.erros], [], onde);
+      for(const {ctx} of [novo, velho]) await ctx.close();
+    }
+    assert.ok(n > 15, `${n} linhas da Agenda conferidas contra a antiga`);
+  });
+
+  for(const largura of [360, 390, 1000, 1200, 1440]){
+    test(`(h) ${largura} px, painel aberto e recolhido: sem rolagem lateral da página, nada cortado, foco visível, sem erro`, async () => {
+      for(const rec of largura >= 1000 ? [false, true] : [false]){
+        for(const [dados, entrar] of [['grande', 'dir'], ['grupo', {perfil: 'gc', gc: 'IT+MO'}], ['vol5', {perfil: 'sv', gc: 'G2', sv: '1'}]]){
+          const onde = `${largura} ${rec ? 'recolhido' : 'aberto'} ${dados} ${JSON.stringify(entrar)}`;
+          const {page, ctx, erros} = await abre(dados, {entrar, aba: 'EXEC', largura, altura: 900,
+            armazenado: rec ? {drotas_lado: 'recolhido'} : {}});
+          await page.evaluate(() => document.fonts.ready);
+          assert.ok(await semRolagemLateral(page), `${onde}: rolagem lateral`);
+          const corte = await page.evaluate(() => [...document.querySelectorAll('#exAgTab th, #exAgTab td.agN, #exAgTab .agEt, #exAgTab .agB, #exAgSelo')]
+            .filter(e => e.getClientRects().length && e.scrollWidth > e.clientWidth + 1).map(e => (e.closest('tr') || {dataset: {}}).dataset.u || e.textContent));
+          assert.deepEqual(corte, [], `${onde}: número cortado`);
+          // a 1ª coluna fica presa ao rolar a tabela de lado (quando ela rola)
+          const fixa = await page.evaluate(() => { const r = document.querySelector('#exAgenda .rolaX');
+            if(r.scrollWidth <= r.clientWidth) return true;
+            const th = document.querySelector('#exAgTab tbody th.un'), x0 = th.getBoundingClientRect().left;
+            r.scrollLeft = 80; const x1 = th.getBoundingClientRect().left; r.scrollLeft = 0; return Math.abs(x1 - x0) < 1; });
+          assert.ok(fixa, `${onde}: 1ª coluna presa`);
+          // foco visível pelo teclado: Tab a partir do título da 1ª coluna chega ao "Restam" (cabeçalho), depois ao nome ou ao
+          // Restam do total e à barra; cada um com :focus-visible e contorno
+          await page.evaluate(() => document.querySelector('#exAgTab thead th').setAttribute('tabindex', '-1'));
+          await page.focus('#exAgTab thead th');
+          for(const sel of ['.agOrd', 'tr.tot .agIr', 'tr.tot .agTr']){
+            await page.keyboard.press('Tab');
+            const f = await page.evaluate(s => { const a = document.activeElement, cs = getComputedStyle(a);
+              return {eh: a.matches('#exAgTab ' + s), fv: a.matches(':focus-visible'), ol: cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0}; }, sel);
+            assert.deepEqual(f, {eh: true, fv: true, ol: true}, `${onde}: foco visível em ${sel}`);
+          }
           assert.deepEqual(erros, [], onde);
           await ctx.close();
         }

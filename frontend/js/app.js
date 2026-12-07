@@ -679,7 +679,7 @@ function pintaExecutiva(rotas, a, visitas){
   if(soRota){
     // nada por unidade: o HTML antigo sai para não ficar escondido e desatualizado
     $('exDivs').innerHTML = ''; $('exChips').innerHTML = ''; $('exMapaTab').innerHTML = ''; $('exMapaLeg').innerHTML = '';
-    $('exAgenda').innerHTML = ''; $('exCob').innerHTML = ''; $('exCobAbas').innerHTML = '';
+    $('exAgenda').innerHTML = ''; $('exAgSelo').textContent = ''; $('exCob').innerHTML = ''; $('exCobAbas').innerHTML = '';
     pintaRotaExec(ctx, rotas, a);
   } else {
     tiraRotaExec();
@@ -695,7 +695,7 @@ function pintaExecutiva(rotas, a, visitas){
       $('exMapaTab').innerHTML = ''; $('exMapaLeg').innerHTML = '';
       pintaDesviosDim(ab, tot, k);
     }
-    $('exAgenda').innerHTML = fech ? '' : agendaHtml(us, tot, niv);
+    if(fech){ $('exAgenda').innerHTML = ''; $('exAgSelo').textContent = ''; } else pintaAgenda(us, tot, niv, ctx);
     pintaCoberturasExec(us, tot, niv);
   }
   pintaEvolucao(us, tot, niv);
@@ -731,11 +731,14 @@ function pintaPrioExec(ctx){
   _prios = PRIO.monta(P, esc0);
   const ag = agendaDe(rotasAtuais());
   const link = p => p.id==='estrutura' ? ''
-    : `<button type="button" class="prIr" data-prio-ir="${esc(p.id)}">${esc(LINK_PRIO[p.id] || p.botao)} →</button>`;
+    : `<button type="button" class="prIr" data-prio-ir="${esc(p.id)}">${esc(LINK_PRIO[p.id] || p.botao)} →</button>`+
+      // a caixa CLIENTES da agenda de hoje (chip "Hoje"; fora do fechamento): também o link para o bloco Agenda de hoje
+      (p.id==='semcompra' && p.sc==='Hoje' && !P.FECHAMENTO ? '<button type="button" class="prIr prAg" data-prio-ag="1">Abrir a agenda de hoje →</button>' : '');
   _prioBox.innerHTML = `<div class="bCab"><h3 id="exTPrio">Prioridades de hoje</h3>`+
     `<span class="s">${esc(`${P.DIA_SEMANA || ''}${ag.ag ? ` · ${ag.ag.toLocaleString('pt-BR')} clientes na agenda` : ''}`)}</span></div>`+
     PRIO.caixas(_prios, link, 'Nada a priorizar neste escopo.', 'exVazio');
   _prioBox.querySelectorAll('[data-prio-ir]').forEach(b => { b.onclick = () => abrePrio(b.dataset.prioIr); });
+  _prioBox.querySelectorAll('[data-prio-ag]').forEach(b => { b.onclick = irAgenda; });
 }
 // rótulo do link na Executiva (o destino é a gaveta, não a tela do Back Office)
 const LINK_PRIO = {vz:'Abrir Venda Zero', semcompra:'Abrir sem compra', ics:'Abrir ICS GC', atencao:'Abrir na cascata'};
@@ -1145,21 +1148,92 @@ function agendaDe(rotas){
   o.ja = o.ag - o.sem;
   return o;
 }
-// barra 100% empilhada sobre os agendados (restam | pediram online | já compraram), da maior sobra para a menor
-function agendaHtml(us, tot, niv){
+/* Agenda de hoje por unidade, no desenho do Mapa (KO, 07/12/2026; R-EXE): uma tabela com o total na 1ª linha e as unidades
+   do Mapa (unidadesExec, pelo código; "Neutraliza" por último); unidade sem nenhuma rota com agenda (ag 0) fica fora.
+   Colunas: Visitas (ag) | Já comprou (ag − sem) | Pediu hoje (ped) | Restam (sem − ped) | Atendidos | barra. As quatro
+   contagens são as do agendaDe (nenhuma conta nova); a única conta nova é o % Atendidos = (Já comprou + Pediu hoje) ÷
+   Visitas, inteiro (Math.round), "—" com Visitas 0; cor pelo inteiro mostrado: verde ≥ 70, âmbar 50–69, vermelho < 50
+   (decisão da KO), sempre com o número. Barra 100% empilhada: já comprou | pediu hoje | restam, com role="img" e os três
+   números no aria-label. Marca do expediente: traço em (hora do ONLINE.updatedAt − 07:30) ÷ 10 h, limitado a 0–100%; sem
+   online e em dia não útil, sem a marca (nunca o relógio do navegador). Ordem: a do Mapa; o título "Restam" alterna
+   Restam decrescente / ordem do Mapa (o total sempre em cima, a "Neutraliza" sempre por último). Cliques: o número de
+   Restam abre a gaveta Sem compra (chip "Hoje") com as rotas da unidade; o nome da gerência (Diretoria) ou da supervisão
+   (Gerência) também — o Mapa não abre o nível de baixo, então a gaveta é a Sem compra. */
+const AG_INI = 7*60 + 30, AG_DUR = 10*60;             // expediente de vendas: 07h30–17h30
+let agOrdExec = '';                                     // '' = a ordem do Mapa | 'restam' = Restam decrescente
+const horaAgenda = () => ONLINE && ONLINE.updatedAt ? String(ONLINE.updatedAt).slice(11, 16) : '';
+// posição da marca (0..1) pela hora do online; null sem online, sem hora ou em dia não útil
+function marcaAgenda(){
+  const h = horaAgenda();
+  if(!/^\d\d:\d\d$/.test(h) || semDiaUtil()) return null;
+  const m = Number(h.slice(0, 2))*60 + Number(h.slice(3, 5));
+  return Math.min(1, Math.max(0, (m - AG_INI) / AG_DUR));
+}
+const corAtend = p => p==null ? 'nd' : p >= 70 ? 'ok' : p >= 50 ? 'amb' : 'no';
+function pintaAgenda(us, tot, niv, ctx){
   $('exTAg').textContent = `Agenda de hoje por ${niv[0]}`;
-  const ls = [...us, tot].map(u=>({u, ...agendaDe(u.rotas)})).filter(x=>x.ag > 0);
-  ls.sort((p, q)=>q.restam - p.restam);
+  const h = horaAgenda();
+  $('exAgSelo').textContent = h ? `online até ${h}` : 'sem online';
+  $('exAgSelo').classList.toggle('nd', !h);
   const n = v => v.toLocaleString('pt-BR');
-  return ls.map(x=>{
-    const w = v => `${(v/x.ag*100).toFixed(2)}%`;
-    const dica = `<div class="t">${esc(x.u.cod)}</div><b>${n(x.ag)}</b> clientes agendados hoje<br>Já compraram no mês: <b>${n(x.ja)}</b>`+
-      `<br>Sem compra no mês: <b>${n(x.sem)}</b><br>Pediram online hoje: <b class="g">${n(x.ped)}</b><br>Restam: <b class="v">${n(x.restam)}</b>`;
-    return `<div class="hRow${x.u.tot ? ' tot' : ''}" tabindex="0" data-u="${esc(x.u.cod)}" data-ag="${x.ag}" data-sem="${x.sem}"`+
-      ` data-ped="${x.ped}" data-restam="${x.restam}" data-dica="${esc(dica)}"><span class="hNome">${esc(x.u.cod)}</span>`+
-      `<div class="hTr"><i class="sc" style="width:${w(x.restam)}"></i><i class="ph" style="width:${w(x.ped)}"></i>`+
-      `<i class="jc" style="width:${w(x.ja)}"></i></div><span class="hVal">restam <b>${n(x.restam)}</b></span></div>`;
-  }).join('') || '<div class="exVazio">Nenhuma visita agendada hoje neste escopo.</div>';
+  const ls = [tot, ...us].map(u=>({u, ...agendaDe(u.rotas)})).filter(x=>x.ag > 0);
+  const box = $('exAgenda');
+  if(!ls.length || !ls[0].u.tot){ box.innerHTML = '<div class="exVazio">Nenhuma visita agendada hoje neste escopo.</div>'; return; }
+  const [t0, ...un] = ls;
+  const neu = un.filter(x=>x.u.cod===SV_NEUTRA), out = un.filter(x=>x.u.cod!==SV_NEUTRA);
+  if(agOrdExec==='restam') out.sort((p, q)=>q.restam - p.restam);      // sort estável: empate fica na ordem do Mapa
+  const linhas = [t0, ...out, ...neu], mk = marcaAgenda();
+  // nome clicável: as gerências na Diretoria e as supervisões (e a Neutraliza) na Gerência
+  const nomeIr = ctx.nivel==='gc' || ctx.nivel==='sv';
+  const linha = x => {
+    const at = x.ag ? Math.round((x.ja + x.ped) / x.ag * 100) : null, c = corAtend(at);
+    const w = v => `${(v / x.ag * 100).toFixed(2)}%`;
+    const rot = `${x.u.cod}: ${n(x.ja)} já comprou no mês, ${n(x.ped)} pediu online hoje, ${n(x.restam)} restam, de ${n(x.ag)} visitas`;
+    const dica = `<div class="t">${esc(x.u.cod)}</div><b>${n(x.ag)}</b> visitas hoje<br>Já comprou no mês: <b>${n(x.ja)}</b>`+
+      `<br>Pediu online hoje: <b class="g">${n(x.ped)}</b><br>Restam: <b class="v">${n(x.restam)}</b>`+
+      `<br>Atendidos: <b>${at==null ? '—' : at + '%'}</b>`;
+    const nome = nomeIr && !x.u.tot
+      ? `<button type="button" class="agB agNome" title="${esc(`Sem compra hoje · ${x.u.nome}`)}">${esc(x.u.cod)}</button>` : esc(x.u.cod);
+    return `<tr${x.u.tot ? ' class="tot"' : ''} data-u="${esc(x.u.cod)}" data-ag="${x.ag}" data-ja="${x.ja}" data-sem="${x.sem}"`+
+      ` data-ped="${x.ped}" data-restam="${x.restam}" data-at="${at==null ? '' : at}">`+
+      `<th class="un" scope="row" title="${esc(x.u.nome)}">${nome}</th>`+
+      `<td class="agN" data-c="ag">${n(x.ag)}</td><td class="agN" data-c="ja">${n(x.ja)}</td>`+
+      `<td class="agN" data-c="ped">${n(x.ped)}</td>`+
+      `<td class="agN agR" data-c="restam"><button type="button" class="agB agIr" title="${esc(`Sem compra hoje · ${x.u.cod}`)}">${n(x.restam)}</button></td>`+
+      `<td class="agAt" data-c="at"><span class="agEt ${c}">${at==null ? '—' : at + '%'}</span></td>`+
+      `<td class="agBar" data-c="barra"><span class="agTr" role="img" tabindex="0" aria-label="${esc(rot)}" data-dica="${esc(dica)}">`+
+      `<i class="ja" style="width:${w(x.ja)}"></i><i class="ped" style="width:${w(x.ped)}"></i><i class="rs" style="width:${w(x.restam)}"></i>`+
+      (mk==null ? '' : `<b class="agMk" style="left:${(mk * 100).toFixed(2)}%" aria-hidden="true"></b>`)+`</span></td></tr>`;
+  };
+  const so = agOrdExec==='restam';
+  const th = (txt, tit) => `<th scope="col"${tit ? ` title="${esc(tit)}"` : ''}>${esc(txt)}</th>`;
+  box.innerHTML = `<div class="legenda agLeg"><span><i class="lg agJa"></i>já comprou no mês</span>`+
+    `<span><i class="lg agPed"></i>pediu online hoje</span><span><i class="lg agRs"></i>restam (sem compra e sem pedido)</span>`+
+    `<span><i class="lg agAtOk"></i>atendidos ≥ 70%</span><span><i class="lg agAtAmb"></i>50–69%</span><span><i class="lg agAtNo"></i>&lt; 50%</span>`+
+    (mk==null ? '' : `<span><i class="lg agMkLg"></i>quanto do dia de vendas já passou (07h30–17h30)</span>`)+`</div>`+
+    `<div class="rolaX"><table class="tAg" id="exAgTab"><thead><tr><th class="un" scope="col">${esc(niv[0][0].toUpperCase() + niv[0].slice(1))}</th>`+
+    th('Visitas', 'Clientes com visita hoje') + th('Já comprou', 'Já comprou no mês') + th('Pediu hoje', 'Sem compra no mês e pediu online hoje')+
+    `<th scope="col" aria-sort="${so ? 'descending' : 'none'}"><button type="button" class="agOrd${so ? ' on' : ''}"`+
+    ` title="${so ? 'Voltar à ordem do Mapa' : 'Ordenar por Restam (maior primeiro)'}">Restam${so ? ' ↓' : ''}</button></th>`+
+    th('Atendidos', '(Já comprou + Pediu hoje) ÷ Visitas') + `<th scope="col" class="agBar"><span class="agSr">Distribuição</span></th>`+
+    `</tr></thead><tbody>${linhas.map(linha).join('')}</tbody></table></div>`;
+  box.querySelector('.agOrd').onclick = () => {
+    if(_dicaEl && box.contains(_dicaEl)) escondeDica();
+    agOrdExec = agOrdExec==='restam' ? '' : 'restam';
+    pintaAgenda(us, tot, niv, ctx);
+    $('exAgenda').querySelector('.agOrd').focus();
+    $('exAgenda').querySelectorAll('[data-dica]').forEach(ativaDica);
+  };
+  box.querySelectorAll('tbody tr').forEach((tr, i)=>{
+    const u = linhas[i].u, vai = () => abreSemCompra(u.tot ? null : u.rotas, u.cod);
+    tr.querySelectorAll('.agB').forEach(b=>{ b.onclick = vai; });
+  });
+}
+// "Abrir a agenda de hoje →" (caixa CLIENTES das Prioridades): rola até o bloco e põe o foco no título
+function irAgenda(){
+  const h = $('exTAg');
+  $('exAg').scrollIntoView({block:'start'});
+  h.focus({preventScroll:true});
 }
 
 /* Coberturas por unidade (07/12/2026; decisão da Karen: no lugar da tabela de antes): abas ICS GC · Novos Neg. · Todos a

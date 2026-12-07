@@ -1546,9 +1546,33 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   Coberturas por unidade com dado real" do `conferencia_real.test.js` (Diretoria, as 16 gerências, IT+MO e a 1ª supervisão
   de cada: 5.050 células iguais às do bloco antigo em 07/12/2026). **Todo antes x depois do `#exec` usa `execHtml`**, que
   agora também tira dos DOIS lados os blocos trocados (`MAPA_INV.TIRA_UN`: a section do `#exTDiv`, a do `#exSemc`, a do
-  `#exCob` e a `.dupla`, mantendo o `#exAg`) e junta os espaços entre as marcas; o `semEvo`/`SEM_EVO` e o
+  `#exCob` a `.dupla` e, desde a Agenda no desenho do Mapa, a section do `#exAgenda`) e junta os espaços entre as marcas; o `semEvo`/`SEM_EVO` e o
   `TEXTOS_TELA_PAGINA` fazem o mesmo. Front antigo servido SÓ pelo `app.js` (com ou sem `app.css`) ganha no `abre()` o
   `index.html` (e o `app.css`, se não vier) da `8555620` (`comMoldePreMapa`): o app.js de antes escreve no `#exSemc`.
+  **Agenda de hoje no desenho do Mapa (KO, 07/12/2026; README, "Aba Executiva"; R-EXE; só front)**: `pintaAgenda(us, tot,
+  niv, ctx)` no lugar do `agendaHtml` (a lista `.hRow` ordenada por restam e o CSS `.hRow`/`.hTr`/`.hVal`/`.lg.sc|ph|jc`
+  SAÍRAM). `agendaDe` NÃO mudou (também o leem o `pintaPrioExec` e o `backoffice_staff.js`). `table.tAg#exAgTab` em
+  `.rolaX` (1ª coluna presa; `min-width` 560 px): `tr[data-u][data-ag][data-ja][data-sem][data-ped][data-restam][data-at]`,
+  `.tot` = total na 1ª linha, depois `unidadesExec` (ordem do Mapa) com `ag > 0`, "Neutraliza" sempre por último;
+  `td[data-c=ag|ja|ped|restam|at|barra]`. Atendidos = `Math.round((ja + ped) / ag * 100)`, "—" com ag 0, `.agEt.ok|amb|no|nd`
+  pelo inteiro (≥ 70 / 50–69 / < 50; decisão da KO). Barra `span.agTr[role=img][tabindex=0][aria-label][data-dica]` com
+  `i.ja`/`i.ped`/`i.rs` (larguras em %, ordem já comprou → pediu → restam) e `b.agMk` = marca do expediente
+  (`marcaAgenda()`: (hh:mm do `ONLINE.updatedAt` − 07:30) ÷ 600 min, limitado a 0–1; null sem online e com `semDiaUtil()`;
+  NUNCA o relógio). Selo `#exAgSelo` "online até hh:mm" / "sem online" (`horaAgenda()`), vazio no fechamento e na rota.
+  Ordenação `agOrdExec` ('' | 'restam', fica ao redesenhar): `button.agOrd` no `th[aria-sort]` do Restam (sort estável:
+  empate na ordem do Mapa). Cliques: `button.agB.agIr` no Restam e `button.agB.agNome` no nome (só com `ctx.nivel` 'gc'
+  ou 'sv', isto é, gerências na Diretoria e supervisões/Neutraliza na Gerência) = `abreSemCompra(u.rotas, u.cod)` (chip
+  "Hoje"; total sem filtro). O Mapa não abre o nível de baixo, então a linha usa a gaveta Sem compra (premissa do pedido).
+  `index.html`: só o cabeçalho do `#exAg` (`.agCab` com `#exTAg[tabindex=-1]`, o subtítulo e `#exAgSelo`; a legenda
+  estática saiu, agora `.agLeg` no `#exAgenda`). Prioridades: na caixa `semcompra` com `sc === 'Hoje'` e fora do
+  fechamento, `button.prIr.prAg[data-prio-ag]` "Abrir a agenda de hoje →" (`irAgenda`: `scrollIntoView` do `#exAg` +
+  foco no `#exTAg`); `prioridades.js` não mudou. CSS: bloco no fim do `app.css` entre `/* Agenda de hoje por unidade` e
+  `/* fim da Agenda de hoje por unidade */` (`.tAg`, `.ag*`, `.lg.ag*` e `.prIr+.prIr`). Fechamento e escopo de rota:
+  `#exAg` hidden e vazio, como antes. Testes: Parte AY do front.test.js (`agenda_invariantes.js`: recontagem INDEPENDENTE
+  `esperado`/`compara`/`LE_AGENDA`; `LE_ANTIGO`/`comparaAntigo` = unidade a unidade contra a Agenda antiga da main
+  `eebfd5d`, `REF_PRE_AG`; marca às 07:30/12:30/18:40 por `horaOnlineAY`; sem online `SEM_ONLINE_AY`) e o bloco "Agenda de
+  hoje no desenho do Mapa com dado real" do `conferencia_real.test.js`. Os testes antigos que liam `#exAgenda .hRow`
+  leem o `#exAgTab tbody tr` (mesmos `data-*`) e a caixa de comentário fica na barra (`.agTr`).
   **Aba Executiva no escopo de uma rota (PN-60, 16/11/2026; README, "Aba Executiva"; só front)**: `temExecutiva()` = `true`
   (não há mais nenhum caso em que a aba some; a linha do `render` que iria ao Volume fica como rede de segurança). A aba
   INICIAL do perfil Rota continua o **Volume** (`aplicaAcesso`); o nome da aba passa a ter `CONFIG.ABA_EXEC_NOME.rota`
