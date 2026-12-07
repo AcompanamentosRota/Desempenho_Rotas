@@ -68,6 +68,11 @@ class ConsultaFalsa:
         if self.falha and self.falha(select, filtro):
             raise RuntimeError("HTTP 500 (simulado)")
         if objeto == M.OBJ_META:
+            if caderno.eh_busca_do_dia(select):
+                # busca do último dia com faturamento (caderno.DiaPreVenda): o servidor devolve dia x status, e nada
+                # mais. `dados["dias_faturados"]` é a resposta (linhas com DATA_MOVIMENTO, NF_STATUS e VOL_MES; dict
+                # por ANOMES como as outras); sem a chave, a janela vem vazia e a PRE_VENDA fica fora, com aviso.
+                return self._filtra_data(self._do_mes("dias_faturados", filtro), filtro)
             for medida, chave in ((CM.META_RECUPERAVEL, "meta_dia"), (CM.META_NEG, "meta_neg")):
                 if medida in select and CM.META_COBERTURA not in select and CM.COB_MES not in select:
                     linhas = self._filtra_data(self._do_mes(chave, filtro), filtro)

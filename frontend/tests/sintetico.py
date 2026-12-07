@@ -33,6 +33,12 @@ from gerador.saida import serializar  # noqa: E402
 from tests.test_fontes import CB, CC, CM, CO, ConsultaFalsa  # noqa: E402
 
 SEM_DADOS = {"DI"}
+# Resposta da busca do último dia com faturamento (caderno.DiaPreVenda, 07/12/2026): a PRE_VENDA.DATA do payload.
+# Dia útil normal: hoje é 13/10 e o último dia com nota é a sexta 09/10 (12/10 é feriado, sem faturamento), o mesmo
+# DATA_ONTEM de antes. Fechamento: hoje é 03/11 e não houve nota em novembro, então a busca volta um mês e acha o
+# último dia útil de outubro — exercita a virada do mês no sintético.
+DIAS_FATURADOS = [{CM.DATA: "2026-10-09", CM.NF_STATUS: "Acertado", CM.VOL_MES: 1.0}]
+DIAS_FATURADOS_FECH = [{CM.DATA: "2026-10-30", CM.NF_STATUS: "Acertado", CM.VOL_MES: 1.0}]
 # ordem em que o cenário é montado (PVs e valores dependem dela); fixa, independente da ordem de exibição (M.GC_NOMES)
 GERENCIAS = ["G1", "G2", "G3", "AP", "IT", "MO", "AT", "AN", "SL", "RV", "RI", "UR", "GU", "PO", "PA", "DI"]
 assert sorted(GERENCIAS) == sorted(M.GC_ATIVAS)
@@ -137,12 +143,14 @@ def dados(fechamento: bool, sem_meta_dv: bool = False) -> dict:
     d = {M.OBJ_BASE_CLIENTE: base, "comodato": comodato, "meta_vz": meta_vz}
     if not fechamento:
         d[M.OBJ_CALENDARIO] = [{CC.DATA: "2026-10-13", CC.DIAS_UTEIS_MES: 21, CC.DIA_UTIL: 8, CC.DIAS_RESTANTES: 13}]
-        d.update(vendas=vendas, vol_real=vol_real, metas=metas, meta_neg=meta_neg, meta_dia=meta_dia)
+        d.update(vendas=vendas, vol_real=vol_real, metas=metas, meta_neg=meta_neg, meta_dia=meta_dia,
+                 dias_faturados=DIAS_FATURADOS)
     else:
         hoje_on = [dict(l) for l in vendas if l.get(CM.VOL_ONLINE) or l.get(CM.COB_ONLINE)]
         d[M.OBJ_CALENDARIO] = []
         d.update(vendas={"202610": vendas, "202611": hoje_on}, vol_real={"202610": vol_real},
-                 metas={"202610": metas}, meta_neg={"202610": meta_neg}, meta_dia={})
+                 metas={"202610": metas}, meta_neg={"202610": meta_neg}, meta_dia={},
+                 dias_faturados={"202611": [], "202610": DIAS_FATURADOS_FECH})
     return d
 
 

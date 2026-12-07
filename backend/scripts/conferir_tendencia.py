@@ -2577,7 +2577,7 @@ def caderno_conferencia(rel: Relatorio, cons: Consulta, estado: dict, anomes: st
     mesmo_mes = bool(dia) and dia.strftime("%Y%m") == anomes
     rel.tabela(["item", "valor"], [
         ["hoje (do calendário do payload)", _d(cal.hoje)],
-        ["data escolhida", (f"{_d(dia)} ({calmod.nome_dia(dia)})" if dia else "nenhuma")],
+        ["data escolhida", (_d(dia) if dia else "nenhuma")],   # o _d já traz o dia da semana
         ["dias corridos atrás", dia_pre.dias_atras],
         ["`ANOMES_REF` dela", dia_pre.anomes],
         ["mês de referência do payload", f"{anomes} ({lab_ref})"],
