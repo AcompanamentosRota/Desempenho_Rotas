@@ -1370,8 +1370,8 @@ GC.IT+MO, SV.AP.1, Neutraliza). Nenhum número é recalculado por fora: tudo sai
   mas não abre sozinha.
   - **Fica tudo o que serve à rota**: os 4 KPIs, o quadro "Foco do fechamento", o quadro "Meta do dia (SAP)", os cinco
     medidores, a "Evolução contra o mês anterior", o "Abrir por" e a busca.
-  - **Saem os quatro blocos por unidade** — "Tendência x Meta por rota", "Sem compra por rota", "Coberturas por rota" e
-    "Agenda de hoje por rota" —, porque com uma unidade só eles mostrariam a própria rota duas vezes (o total e a linha).
+  - **Saem os blocos por unidade** — "Mapa por rota", "Agenda de hoje por rota" e "Coberturas por rota" (até 07/12/2026,
+    "Tendência x Meta", "Sem compra", "Agenda" e "Coberturas") —, porque com uma unidade só eles mostrariam a própria rota duas vezes (o total e a linha).
     Eles continuam na página, apenas escondidos; nos outros escopos a tela é exatamente a de antes.
   - **Entram quatro blocos da rota**, entre os medidores e a Evolução. Nenhum número novo: tudo sai da mesma agregação dos
     cards (`agrega()`), do online de hoje (o mesmo da caixa Online do card) e do payload.
@@ -1416,7 +1416,7 @@ GC.IT+MO, SV.AP.1, Neutraliza). Nenhum número é recalculado por fora: tudo sai
 - **Escopo do nível acima** (Etapa 6 do pacote v3, 30/10/2026; só Gerência e Supervisão): dois botões colados antes do "Abrir
   por", separados dele por um traço vertical no PC; no celular, numa linha própria entre o título e o "Abrir por". Gerência:
   **GC.G1 | BAND** (o marcado com `aria-pressed="true"`; o `title` traz o nome inteiro); Supervisão: **SV.G2.1 | GC.G2**. Com o
-  nível de cima marcado, a Executiva inteira (KPIs, quadros, medidores, Tendência x Meta, Sem compra, Agenda, Coberturas,
+  nível de cima marcado, a Executiva inteira (KPIs, quadros, medidores, Mapa por unidade, Agenda, Coberturas,
   Evolução, gaveta da categoria, "Abrir por" e busca) é a da Diretoria "Todas" (BAND; sem o botão Marca, que é só da
   Diretoria) ou a do perfil Gerência da mesma gerência (GC): o mesmo HTML. Nas outras abas o painel continua só na gerência
   ou supervisão do acesso; o filtro lateral de supervisão/rota não altera a Executiva enquanto o nível de cima estiver
@@ -1427,8 +1427,10 @@ GC.IT+MO, SV.AP.1, Neutraliza). Nenhum número é recalculado por fora: tudo sai
 - **"Abrir por"** (botões no cabeçalho; o marcado tem `aria-pressed="true"`): **[nível do filtro]** (Gerência na Diretoria,
   Supervisão numa gerência ou grupo, Rota numa supervisão) · **Canal** · **Marca** (só na Diretoria) · **Clientes** · **Key
   Accounts**. Padrão = o nível do filtro, exatamente a tela de antes. Cada entrada pela tela inicial volta ao padrão. Vale em
-  três lugares: o bloco **Tendência x Meta**, a **gaveta da categoria** (tocar num medidor) e o **detalhe da Evolução**
-  (clicar numa categoria). Sem compra, Agenda e Coberturas (e os KPIs, quadros e medidores) continuam sempre por unidade.
+  três lugares: o bloco do **Mapa por unidade** (com canal, cliente ou KA, no lugar do Mapa entra o bloco por dimensão de
+  sempre, "Realizado x Meta NEG por …", com os chips de categoria no celular), a **gaveta da categoria** (tocar num medidor)
+  e o **detalhe da Evolução** (clicar numa categoria). Agenda e Coberturas (e os KPIs, quadros e medidores) continuam
+  sempre por unidade.
   - **Canal** = segmento do cliente (o da base de clientes). **Clientes** = os 15 maiores em volume (Real até ontem) de cada
     categoria, entre os que têm Meta NEG; nome do cadastro, com "PV · segmento · rota". **Key Accounts** = as redes da base
     (`REDES_CLIENTE`), somando as lojas dela no filtro atual; as 15 maiores em volume por categoria, com "N lojas". A regra dos
@@ -1552,28 +1554,38 @@ GC.IT+MO, SV.AP.1, Neutraliza). Nenhum número é recalculado por fora: tudo sai
     uma meta de 0,1 cx) quebra dentro da célula; sem rolagem lateral em 360 px. A gaveta mantém a aparência de sempre
     (moldura, cabeçalho, ×); a tabela é conteúdo novo (classes `.ct*` dentro do `.cuGav`), em Inter, com a escala própria
     (12 px; cabeçalho 10 px; variáveis `--ct-*`) e algarismos alinhados. O cartão `cartaoCat` continua só na ficha da busca.
-- **Tendência x Meta por gerência / supervisão / rota**: barras divergentes do desvio Tendência ÷ Meta − 1 (1 casa), da
-  maior para a menor, com a linha de total no meio da ordenação; verde à direita, vermelho à esquerda; escala de cada
-  categoria pela maior barra (mínimo 10%). Unidade sem meta na categoria fica fora dela. No PC as 5 categorias lado a lado
-  (a partir de 1200 px; entre 1000 e 1199 px, em duas linhas); no celular, uma por vez, escolhida pelos chips. Passar o
-  mouse, focar pelo teclado ou tocar numa linha abre a caixa de comentário ("Refrigerantes · GC.UR / Meta / Real (%) /
-  Tendência / Desvio +14,94%").
-- **Sem compra por unidade**: barra = sem compra ÷ base, só o % (1 casa), do maior para o menor; caixa: "483 sem compra de
-  1.818 clientes na base / Compraram no mês: 1.335".
+- **Mapa por gerência / supervisão / rota** (07/12/2026; no lugar dos blocos "Tendência x Meta por unidade" e "Sem compra
+  por unidade"): uma tabela com **uma linha por unidade** — as da cascata (`unidadesExec(ctxInicial())`), o **total na 1ª
+  linha** e a "Neutraliza" por último — e as colunas **Sem compra** (% da base sem compra no mês, 1 casa: o número do bloco
+  "Sem compra" de antes), **Refri · Cervejas · Still · Água · Novos Neg.** (o desvio Tendência ÷ Meta − 1 de cada
+  categoria, com o sinal e 1 casa — o mesmo número das barras de antes; no fechamento Real ÷ Meta − 1; "—" sem meta) e
+  **Coberturas** ("x / n" itens do ICS GC + Novos Negócios no ritmo do dia útil — no fechamento, Real ≥ Meta —, a conta dos
+  cards "Ritmo de coberturas" somada). Cor **com o sinal no texto** (nunca só a cor): verde ≥ 0, vermelho abaixo;
+  Coberturas verde com x × 2 ≥ n (a regra do card do ritmo; **premissa**), vermelha abaixo; Sem compra sem cor (é um
+  número de base, não uma meta; **premissa**). Legenda acima da tabela. Clicar (ou Enter/Espaço) numa célula de
+  categoria escolhe a categoria em análise e abre a gaveta **"Categoria por unidade"** dela (a mesma do medidor); clicar no
+  Sem compra abre a **gaveta Sem compra da unidade** (as rotas dela, título "Sem compra · SV.G1.1"; no total, a do escopo)
+  já no chip **"Todos"** (o mês, o mesmo número da célula). Passar o mouse, focar ou tocar numa célula abre a caixa de
+  comentário (Meta / Real / Tendência / Desvio; "N sem compra de M clientes na base / Compraram no mês"; ICS GC x / n e
+  Novos Negócios x / n). A 1ª coluna fica presa; com menos de 600 px de largura útil a tabela rola de lado **dentro do
+  bloco** (a página nunca). Com o "Abrir por" diferente do nível, o Mapa sai e entra o bloco por dimensão de sempre (byte a
+  byte o de antes). Implementação: `pintaMapa`, `#exMapa`/`#exMapaTab` (classes `.tMapa`, `.mpB`, `.mpV`, `.mpLeg`).
 - **Agenda de hoje por unidade**: barra 100% sobre os agendados de hoje: vermelho = **restam** (sem compra no mês e sem
   pedido online hoje), verde = sem compra no mês mas pediu online hoje, cinza = já comprou no mês; à direita "restam N",
   da maior sobra para a menor. Como nas listas de clientes, ficam fora as virtuais, as EV*, a SV.G3.3 (oculta) e as rotas
   sem venda no mês (sem dado de compra): o "sem compra hoje" do total é exatamente a gaveta "Sem compra hoje" (e os que
   pediram online são os riscados dela). Por isso os agendados da Agenda podem ser um pouco menos que o KPI Visitas hoje.
-- **Coberturas por unidade**: tabela com o % real do mês de cada item (o mesmo % dos cards): **ICS GC** (os 9 itens),
-  **Novos Negócios** (5) e **Todos a Bordo 3.0** (Status "x/n" itens em 100% e os 5 itens, só nas rotas com meta do item,
-  como na aba). Vermelho e negrito abaixo do ritmo (o % do dia útil de ontem), verde a partir de 100%, "—" sem meta.
-  Linhas zebradas (branco e `--zebra` #f6f6f8, também na 1ª coluna presa); a linha de total (BAND ou a unidade do filtro)
-  com fundo `--zebra-tot` #e4e4e8 e negrito; passar o mouse escurece a linha um tom acima (o painel só tem fundo claro: os
-  dois fundos, preto e branco, são só da entrada).
-  Colunas iguais, a 1ª (70 px) presa; com menos de ~1520 px de tela (painel lateral aberto) a tabela rola de lado dentro
-  do bloco. O nome inteiro de cada item fica no `title` do cabeçalho.
-- **Fechamento do mês**: medidores e barras pelo **realizado** (Real ÷ Meta − 1, "Realizado x Meta"); sem os quadros/blocos
+- **Coberturas por unidade** (07/12/2026; no lugar da tabela de antes, que tinha as unidades nas linhas): **abas** "ICS GC ·
+  x/n", "Novos Neg. · x/n" e "Todos a Bordo · x/n" (a última só com a aba Todos a Bordo ligada; x/n = os itens no ritmo, a
+  conta do card "Ritmo de coberturas"; no Todos a Bordo, os itens em 100%, a do card "x / n itens em 100%" da aba — a coluna
+  "Status" de antes virou esse x/n). Linhas = os **itens** do grupo, do **pior para o melhor** pelo % do total ("—" no fim);
+  colunas = o **total** e as unidades (as mesmas do Mapa; na Diretoria, as 16 gerências, com rolagem lateral dentro do
+  bloco e a 1ª coluna presa). Célula = o % real do mês (o mesmo número da tabela de antes: `agrega().ind[k].pct`; Todos a
+  Bordo só nas rotas com o item, `rotasInc`). Cor pelo ritmo do dia (`PACE_ONTEM_PCT`): **verde** no ritmo; **âmbar** até
+  10 p.p. abaixo dele (`AMBAR_COB`); **vermelho com "▼"** abaixo disso; no fechamento só verde (≥ 100%) e vermelho. A aba
+  escolhida fica ao redesenhar (online novo, troca de categoria) e volta para o ICS GC ao reabrir a página. Linhas zebradas
+  (`--zebra`, também na 1ª coluna presa). Implementação: `pintaCoberturasExec`, `#exCobAbas` (`.cbAbas`), `#exCob` (`.tCobU`).
+- **Fechamento do mês**: medidores e o Mapa pelo **realizado** (Real ÷ Meta − 1, "Realizado x Meta"); sem os quadros/blocos
   "Meta do dia" e "Agenda de hoje" (não há online nem agenda do mês fechado). O Foco do fechamento usa o realizado
   ("Refrigerantes fechou o mês em 95% da meta; faltaram …").
 - **Evolução contra o mês anterior** (Etapa 8c, 22/10/2026; **barras pareadas** desde o ajuste do mesmo dia; **só Volume**):
@@ -1728,7 +1740,7 @@ quem chama nos demais (usada pelo `rotuloInd` do app.js, pelo resumo.js e pelo r
   2ª linha menor e mais clara (`.ind .tsub`: `--fs-card-sub` 11 px, `--fw-card-sub` 400, `--txt-apoio`, ~5,7:1 no rosa e
   no verde claro). Só esse card tem a linha; para a grade não deformar, a lista que tem esse card dá a todos os cards de
   volume a altura mínima `--h-card-vol` + a linha (os cards de volume continuam iguais entre si).
-- **Só o nome** ("Novos Negócios", sem a 2ª linha): visão executiva (medidores, Tendência x Meta, chips, Foco do fechamento,
+- **Só o nome** ("Novos Negócios", sem a 2ª linha): visão executiva (medidores, Mapa por unidade, Foco do fechamento,
   Meta do dia, Evolução, dicas), título da gaveta (só o texto; nenhum estilo novo), ficha da busca, Resumo de vendas e PDF,
   Painel de Ritmo.
 - Não confundir com a **aba/grupo de coberturas Novos Negócios** (`NOVOS_NEG`: Campari, Dreher, Perfetti TT, Artd KO,

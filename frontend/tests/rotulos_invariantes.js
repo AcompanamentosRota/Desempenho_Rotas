@@ -98,6 +98,9 @@ const TEXTOS_TELA_PAGINA = () => {
   const fer = topo.querySelector('#exFer'); if(fer) fer.remove();
   // sem o bloco "Prioridades de hoje" (#exPrio, 07/12/2026), que os fronts de antes não têm
   const ex = document.getElementById('exec').cloneNode(true); const pr = ex.querySelector('#exPrio'); if(pr) pr.remove();
+  // nem os blocos por unidade que o Mapa por unidade (07/12/2026) trocou (a mesma regra do TIRA_UN de mapa_invariantes.js)
+  for(const s of ['#exTDiv', '#exSemc', '#exCob']){ const e = ex.querySelector(s), b = e && e.closest('.bloco'); if(b) b.remove(); }
+  const du = ex.querySelector('.dupla'); if(du){ const ag = du.querySelector('#exAg'); if(ag) du.replaceWith(ag); else du.remove(); }
   return {lista: [...document.querySelectorAll('#lista .ind')].map(limpa), topo: limpa(topo), exec: ex.hidden ? '' : limpa(ex)};
 };
 // NaN vira 'NaN' (o JSON perderia a diferença entre NaN e null); o lado de antes ganha o nome novo

@@ -4,8 +4,8 @@
    gaveta Sem compra e com uma recontagem direta do payload e do online (agenda).
    - KPIs Base, Sem compra e Visitas hoje = cards Base, Sem compra e "visitas hoje" com o mesmo filtro; "Categorias na
      tendência" = card do Volume; "Coberturas no ritmo" = cards do ICS GC + Novos Negócios;
-   - Tendência x Meta: desvio da linha de total = Tendência / Meta - 1 (no fechamento, Real / Meta - 1) do agrega() das rotas
-     do filtro (o do card de Volume); o % e a Meta do card batem; ordem decrescente; o medidor mostra a meta do dia e o
+   - Mapa por unidade (07/12/2026; era o "Tendência x Meta"): desvio da linha de total = Tendência / Meta - 1 (no fechamento,
+     Real / Meta - 1) do agrega() das rotas do filtro (o do card de Volume); o % e a Meta do card batem; o medidor mostra a meta do dia e o
      online da caixa Online do card; a linha "faltam X para a meta" do medidor = Meta - (Real + online de hoje) (com Real +
      online >= Meta, "meta batida · +X", X = Real + online - Meta) do agrega() das rotas do filtro, recontado do payload e do
      online.json; sem online (fechamento, sem online.json) Meta - Real; sem a linha no medidor sem meta. O online do medidor
@@ -13,9 +13,9 @@
      total da gaveta "Categoria por unidade" da mesma categoria; arco e % do medidor (10/11/2026) = (Real + online) / Meta em
      qualquer dia (data-pct exato; % com 1 casa; "Real + Online", sem online "real" e Real / Meta) e o quadro Meta | Real | Online,
      com as TRÊS CAIXAS LADO A LADO em qualquer largura (12/11/2026), sem número nem rótulo cortado;
-   - coberturas: % da linha de total = % dos cards do ICS GC, Novos Negócios e Todos a Bordo ("—" = card sem meta); Status =
-     "x / n itens em 100%" da aba Todos a Bordo;
-   - Sem compra: soma das unidades = total = KPI; % = sem compra / base;
+   - coberturas (tabela nova, 07/12/2026): % da coluna de total = % dos cards do ICS GC, Novos Negócios e Todos a Bordo ("—" =
+     card sem meta); o x/n da aba Todos a Bordo = "x / n itens em 100%" do card da aba;
+   - Sem compra (coluna do Mapa): soma das unidades = total = KPI; % = sem compra / base;
    - Agenda: soma das unidades = total; restam = sem compra hoje - pediram online hoje (por linha e recontado do payload e do
      online); "sem compra hoje" do total = itens da gaveta Sem compra; "pediram" = os riscados (Venda Online) dela.
    Devolve uma linha de resumo (só totais e códigos de unidade). */
@@ -66,16 +66,21 @@ const LE_EXEC = () => {
       return [c, b && !b.unavailable && b.meta > 0 ? {meta: b.meta, real: b.real, onl, neg: b.negRestante, tend: b.tendencia,
         pctReal: b.pctReal} : null]; })),
     semDiaM: !P.FECHAMENTO && P.DIA_HOJE === P.DIA_ONTEM,
-    totDesvio: [...document.querySelectorAll('#exDivs .dv')].map(dv => {
-      const r = dv.querySelector('.dRow.tot');
-      return {k: dv.dataset.k, d: r ? Number(r.dataset.desvio) : null, txt: r ? r.querySelector('.dVal').textContent : null,
-              ordem: [...dv.querySelectorAll('.dRow')].map(x => Number(x.dataset.desvio))};
+    /* desde 07/12/2026 os números do antigo "Tendência x Meta", do "Sem compra" e das "Coberturas" por unidade vivem no Mapa
+       por unidade (#exMapaTab; só no modo nível do "Abrir por") e na tabela nova de Coberturas por unidade (#exCob): a linha
+       de total do mapa e a coluna de total da tabela (td.tot) são os mesmos números de antes */
+    totDesvio: GROUPS.VOLUME.map(k => {
+      const td = document.querySelector(`#exMapaTab tbody tr.tot td[data-c="${k}"]`);
+      return {k, d: td && td.dataset.desvio != null ? Number(td.dataset.desvio) : null, txt: td && td.dataset.desvio != null ? td.textContent.trim() : null,
+              mapa: !!document.querySelector('#exMapaTab tbody tr')};
     }),
-    // por grupo e item (o mesmo item pode estar em dois grupos: Artd KO; Cervejas e Cervejas 600ml Ret. no Todos a Bordo)
-    cob: Object.fromEntries([...document.querySelectorAll('#exCob tbody tr.tot td')].map(td => [`${td.dataset.g}|${td.dataset.k}`,
-      td.textContent.trim()])),
-    sem: [...document.querySelectorAll('#exSemc .hRow')].map(x => ({u: x.dataset.u, tot: x.classList.contains('tot'),
-      base: Number(x.dataset.base), sem: Number(x.dataset.sem), txt: x.querySelector('.hVal').textContent.trim()})),
+    // por grupo e item (o mesmo item pode estar em dois grupos: Artd KO; Cervejas e Cervejas 600ml Ret. no Todos a Bordo);
+    // o "Status" do Todos a Bordo de antes é o x/n da aba Todos a Bordo da tabela
+    cob: Object.fromEntries([...[...document.querySelectorAll('#exCob tbody td.tot')].map(td => [`${td.dataset.g}|${td.dataset.k}`,
+      td.textContent.trim().replace(/^▼ /, '')]), ...[...document.querySelectorAll('#exCobAbas .fchip[data-g="INCENTIVO"]')]
+      .map(b => ['INCENTIVO|STATUS', Number(b.dataset.n) ? `${b.dataset.x}/${b.dataset.n}` : '—'])]),
+    sem: [...document.querySelectorAll('#exMapaTab tbody td[data-c="sem"][data-base]')].map(x => ({u: x.parentNode.dataset.u,
+      tot: x.parentNode.classList.contains('tot'), base: Number(x.dataset.base), sem: Number(x.dataset.sem), txt: x.textContent.trim()})),
     ag: [...document.querySelectorAll('#exAgenda .hRow')].map(x => ({u: x.dataset.u, tot: x.classList.contains('tot'),
       ag: Number(x.dataset.ag), sem: Number(x.dataset.sem), ped: Number(x.dataset.ped), restam: Number(x.dataset.restam)})),
     // recontagem direta (payload + online): rotas das listas de clientes com dado de compra no mês
@@ -134,14 +139,15 @@ async function confereExecutiva(page, onde){
   const [ix, in_] = xn(abas.ICS_GC.ritmo), [nx, nn] = xn(abas.NOVOS_NEG.ritmo);
   assert.equal(ex.kpi.cob.replace(/\s/g, ''), `Coberturasnoritmo:${ix + nx}/${in_ + nn}`, `${onde}: Coberturas no ritmo`);
   // Tendência x Meta: total = Tendência / Meta - 1 do agrega() do card; % e Meta do card; medidor = caixa Online
-  for(const {k, d, txt, ordem} of ex.totDesvio){
+  for(const {k, d, txt, mapa} of ex.totDesvio){
     const p = ex.desvioP[k], card = V.cards[k];
-    if(!p){ assert.equal(d, null, `${onde} ${k}: sem meta, sem linha de total`); continue; }
+    if(!p){ assert.equal(d, null, `${onde} ${k}: sem meta, "—" no total do mapa`); continue; }
+    // o mapa só existe no modo nível do "Abrir por" (no outro, o bloco por dimensão de sempre)
+    if(!mapa){ assert.notEqual(await page.evaluate(() => modoAbrir()), 'nivel', `${onde}: o mapa no modo nível`); continue; }
     assert.ok(Math.abs(d - p.d) < 1e-12, `${onde} ${k}: desvio ${d} x ${p.d}`);
     assert.equal(card.pct, `${p.pct}%`, `${onde} ${k}: % do card`);
     assert.equal(card.meta, `Meta ${p.meta}`, `${onde} ${k}: Meta do card`);
     assert.equal(txt, `${d >= 0 ? '+' : '−'}${br1(Math.abs(d * 100))}%`, `${onde} ${k}: desvio na tela`);
-    for(let i = 1; i < ordem.length; i++) assert.ok(ordem[i - 1] >= ordem[i], `${onde} ${k}: ordem decrescente`);
     const g = ex.gauges.find(x => x.k === k);
     if(/online/.test(g.dia)) assert.equal(g.dia, `${card.onRot} · online ${card.on}`, `${onde} ${k}: medidor x caixa Online`);
     // dia útil: meta do dia batida = "Meta batida!" nos dois; dia não útil (DIA_HOJE = DIA_ONTEM fora do fechamento):

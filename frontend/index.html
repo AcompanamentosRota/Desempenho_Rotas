@@ -199,23 +199,20 @@
     </section>
     <section class="bloco" aria-labelledby="exTDiv">
       <div class="bCab"><h3 id="exTDiv"></h3><span class="s" id="exSDiv"></span></div>
+      <div class="exMapa" id="exMapa"><div class="legenda mpLeg" id="exMapaLeg"></div>
+        <div class="rolaX"><table class="tMapa" id="exMapaTab"></table></div></div>
       <div class="exChips" id="exChips" role="group" aria-label="Categoria em análise"></div>
       <div class="divs" id="exDivs"></div>
     </section>
-    <div class="dupla">
-      <section class="bloco" aria-labelledby="exTSem">
-        <div class="bCab"><h3 id="exTSem"></h3><span class="s">% da base de clientes sem compra no mês, do maior para o menor</span></div>
-        <div id="exSemc"></div>
-      </section>
-      <section class="bloco" id="exAg" aria-labelledby="exTAg">
-        <div class="bCab"><h3 id="exTAg"></h3><span class="s">Clientes com visita agendada hoje, pela situação de compra. “Restam” = sem compra no mês e sem pedido online hoje.</span></div>
-        <div id="exAgenda"></div>
-        <div class="legenda"><span><i class="lg sc"></i>sem compra no mês e sem pedido hoje (restam)</span><span><i class="lg ph"></i>sem compra no mês, mas pediu online hoje</span><span><i class="lg jc"></i>já comprou no mês</span></div>
-      </section>
-    </div>
+    <section class="bloco" id="exAg" aria-labelledby="exTAg">
+      <div class="bCab"><h3 id="exTAg"></h3><span class="s">Clientes com visita agendada hoje, pela situação de compra. “Restam” = sem compra no mês e sem pedido online hoje.</span></div>
+      <div id="exAgenda"></div>
+      <div class="legenda"><span><i class="lg sc"></i>sem compra no mês e sem pedido hoje (restam)</span><span><i class="lg ph"></i>sem compra no mês, mas pediu online hoje</span><span><i class="lg jc"></i>já comprou no mês</span></div>
+    </section>
     <section class="bloco" aria-labelledby="exTCob">
       <div class="bCab"><h3 id="exTCob"></h3><span class="s" id="exSCob"></span></div>
-      <div class="rolaX"><table class="tCob" id="exCob"></table></div>
+      <div class="cbAbas" id="exCobAbas" role="group" aria-label="Grupo de coberturas"></div>
+      <div class="rolaX"><table class="tCobU" id="exCob"></table></div>
     </section>
     <!-- Evolução contra o mês anterior (Etapa 8c; só Volume, chave MES_ANTERIOR; oculto sem ela ou com CONFIG.EVOLUCAO_ATIVA = false): barras pareadas por categoria; clicar numa categoria abre as unidades logo abaixo -->
     <section class="bloco" id="exEvo" aria-labelledby="exTEvo" hidden>

@@ -48,10 +48,20 @@ const BO_INV = require('./backoffice_invariantes.js');
 const CAD_INV = require('./caderno_invariantes.js');
 /* HTML da Executiva SEM o bloco "Prioridades de hoje" (#exPrio, 07/12/2026): os antes x depois comparam o resto da
    aba byte a byte (o bloco é novo de propósito e tem a conferência própria, no fim deste arquivo) */
-const execHtml = page => page.evaluate(() => { const c = document.getElementById('exec').cloneNode(true);
-  const pr = c.querySelector('#exPrio'); if(pr) pr.remove(); return c.innerHTML; });
+const MAPA_INV = require('./mapa_invariantes.js');
+/* (e, desde o Mapa por unidade, 07/12/2026, sem os blocos por unidade que ele trocou, nos dois lados: MAPA_INV.TIRA_UN) */
+const execHtml = page => page.evaluate(src => { const c = document.getElementById('exec').cloneNode(true);
+  const pr = c.querySelector('#exPrio'); if(pr) pr.remove(); return (0, eval)(src)(c).innerHTML.replace(/>\s+</g, '><'); }, MAPA_INV.TIRA_UN);
 
 const FRONT = path.resolve(__dirname, '..');
+/* Fronts antigos servidos só pelo app.js: o index.html (e, sem app.css próprio, o app.css) da main de antes do Mapa por
+   unidade (07/12/2026), a página que a main servia (o app.js de antes escreve nos blocos que o Mapa trocou) */
+const MOLDE_PRE_MAPA = (() => { try {
+  const arq = f => execSync(`git show 8555620:frontend/${f}`, {cwd: path.resolve(FRONT, '..'), stdio: ['ignore', 'pipe', 'ignore']}).toString();
+  const [html, css] = ['index.html', 'css/app.css'].map(arq); return {'/index.html': () => html, '/css/app.css': () => css};
+} catch(e) { return null; } })();
+const comMoldePreMapa = t => t['/js/app.js'] && !t['/index.html'] && MOLDE_PRE_MAPA
+  ? {'/index.html': MOLDE_PRE_MAPA['/index.html'], ...(t['/css/app.css'] ? {} : {'/css/app.css': MOLDE_PRE_MAPA['/css/app.css']}), ...t} : t;
 // pasta dos js do front: a conferência do Caderno lê daí o `caderno_planilha.js` (R-BO-08), o mesmo arquivo que o navegador lê
 const DIR_JS = path.join(FRONT, 'js');
 const PAYLOAD = process.env.PAYLOAD_REAL, ONLINE = process.env.ONLINE_REAL;
@@ -80,6 +90,7 @@ const ESCALA_PC_CSS = (() => { const css = fs.readFileSync(path.join(FRONT, 'css
   return i >= 0 && j > i ? css.slice(i, j) : ''; })();
 // tema = fundo da entrada guardado ('preta' | 'branca'; sem ele, o padrão); troca = {'/js/app.js': () => texto} (front antigo)
 async function abre(largura = 1440, tema, troca = {}){
+  troca = comMoldePreMapa(troca);
   if(troca['/css/app.css']){ const css = troca['/css/app.css']; troca = {...troca, '/css/app.css': () => String(css()) + '\n' + ESCALA_PC_CSS}; }
   const ctx = await browser.newContext({viewport: {width: largura, height: 1000}});
   const page = await ctx.newPage();
@@ -494,11 +505,11 @@ const FRONT_PRE_EVO = (() => {
   } catch(e) { return null; }
 })();
 // a Executiva sem o bloco "Evolução contra o mês anterior" e o comentário dele (com os espaços em volta)
-const SEM_EVO = () => { const c = document.getElementById('exec').cloneNode(true);
+const SEM_EVO = src => { const c = (0, eval)(src)(document.getElementById('exec').cloneNode(true));
   [...c.childNodes].filter(n => n.nodeType === 8 && /Evolução/.test(n.data))
     .forEach(n => { n.previousSibling.remove(); n.nextSibling.remove(); n.remove(); });
   c.querySelector('#exEvo').remove(); const pr = c.querySelector('#exPrio'); if(pr) pr.remove();
-  return c.innerHTML; };
+  return c.innerHTML.replace(/>\s+</g, '><'); };
 // (sem o botão "Clientes" da Etapa 4 do pacote v3, que os fronts de antes não têm: o espaço antes dele sai junto)
 const TELA_ABA = () => ({topo: document.getElementById('abaTopo').innerHTML.replace(/\s*<button class="abCli"[^>]*>[\s\S]*?<\/button>/, ''), lista: document.getElementById('lista').innerHTML,
   n: document.querySelectorAll('#lista .ind').length});
@@ -514,7 +525,7 @@ describe('Antes x depois do redesenho da Evolução com dado real', {skip: pular
       if(e.perfil !== 'rota'){
         for(const {page} of [novo, velho]) await vaiAba(page, 'EXEC');
         // (o lado de antes passa pelo desfazMed: só o font-size do encaixa() nos números do quadro do medidor, 10/11/2026)
-        assert.equal(ROT.desfazAE(await novo.page.evaluate(SEM_EVO)), desfazMed(await velho.page.evaluate(SEM_EVO)), `${onde}: Executiva sem o bloco`);
+        assert.equal(ROT.desfazAE(await novo.page.evaluate(SEM_EVO, MAPA_INV.TIRA_UN)), desfazMed(await velho.page.evaluate(SEM_EVO, MAPA_INV.TIRA_UN)), `${onde}: Executiva sem o bloco`);
         comp.push('Executiva sem o bloco');
       }
       for(const ab of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
@@ -766,8 +777,9 @@ describe('Ajustes visuais da Executiva com dado real: antes x depois', {skip: pu
         }
         await vaiAba(page, 'EXEC');
         const r = await page.evaluate(() => ({
-          tot: getComputedStyle(document.querySelector('#exCob tbody tr.tot td')).backgroundColor,
-          par: getComputedStyle(document.querySelector('#exCob tbody tr:nth-child(2) td')).backgroundColor,
+          // (a zebra das tabelas por unidade: desde 07/12/2026 a do Mapa por unidade)
+          tot: getComputedStyle(document.querySelector('#exMapaTab tbody tr.tot td[data-c="sem"]')).backgroundColor,
+          par: getComputedStyle(document.querySelector('#exMapaTab tbody tr:nth-child(2) td[data-c="sem"]')).backgroundColor,
           atu: (document.querySelector('#exEvo:not([hidden]) .evTr .atu') ? getComputedStyle(document.querySelector('#exEvo .evTr .atu')).backgroundImage : 'sem Evolução')}));
         assert.equal(r.tot, 'rgb(228, 228, 232)');
         assert.equal(r.par, 'rgb(246, 246, 248)');
@@ -3520,11 +3532,11 @@ describe('Prioridades de hoje com dado real', {skip: pular}, () => {
     for(const pg of [novo, velho]) await entra(pg.page, {perfil: 'dir'});
     for(const f of [{dgc: ''}, ...GCS.map(g => ({dgc: g}))]){
       for(const {page} of [novo, velho]) await exec(page, f);
-      assert.equal(await execHtml(novo.page), await velho.page.innerHTML('#exec'), `Executiva ${f.dgc || 'BAND'}`);
+      assert.equal(await execHtml(novo.page), await execHtml(velho.page), `Executiva ${f.dgc || 'BAND'}`);
       n++;
     }
     for(const pg of [novo, velho]){ await entra(pg.page, {perfil: 'gc', gc: 'G2'}); await exec(pg.page, {sv: primeiraSv('G2'), rota: ''}); }
-    assert.equal(await execHtml(novo.page), await velho.page.innerHTML('#exec'), 'Executiva SV G2'); n++;
+    assert.equal(await execHtml(novo.page), await execHtml(velho.page), 'Executiva SV G2'); n++;
     const semPrio = page => page.evaluate(() => { const c = document.getElementById('bosCorpo').cloneNode(true);
       c.querySelector('#bosPrioridades').innerHTML = ''; return c.innerHTML; });
     const conteudo = page => page.evaluate(() => [...document.querySelectorAll('#bosPrioridades .prCx, #bosPrioridades .bosPrio')]
@@ -3577,5 +3589,114 @@ describe('Prioridades de hoje com dado real', {skip: pular}, () => {
         await ctx.close();
       }
     console.log('# Prioridades (dado real), larguras:\n' + tab.map(l => '#   ' + l).join('\n'));
+  });
+});
+
+/* ---------- Mapa por unidade e Coberturas por unidade com dado real (07/12/2026; R-EXE; Parte AX do front.test.js) ----------
+   (a) recontagem INDEPENDENTE (mapa_invariantes.js, sem nenhuma função do front) na Diretoria, em cada gerência, em IT+MO e na
+       1ª supervisão de cada gerência; e cada célula = a do bloco antigo da main (REF_PRE_MAPA, mesmo payload), célula a célula;
+   (b) antes x depois contra a main: o #exec fora dos blocos trocados, cabeçalho e cards das 4 abas, 1º nível da cascata,
+       gavetas Base e Sem compra e Resumo iguais;
+   (c) 360/390/1000/1200/1440 px, painel aberto e recolhido: sem rolagem lateral da página, nada cortado, sem erro.
+   Imprime só códigos de gerência/supervisão e totais. */
+describe('Mapa e Coberturas por unidade com dado real', {skip: pular}, () => {
+  const P = JSON.parse(fs.readFileSync(PAYLOAD, 'utf-8'));
+  const GCS = (P.GC_ATIVAS || []).filter(g => P.DATA[g]);
+  const REF = '8555620';
+  const FRONT_PRE = (() => { try {
+    const arq = f => execSync(`git show ${REF}:frontend/${f}`, {cwd: path.resolve(FRONT, '..'), stdio: ['ignore', 'pipe', 'ignore']}).toString();
+    return Object.fromEntries(['index.html', 'css/app.css', 'js/app.js'].map(f => { const t = arq(f); return ['/' + f, () => t]; }));
+  } catch(e) { return null; } })();
+  const exec = (page, f) => page.evaluate(f => { Object.assign(sel, f); document.querySelector('.tab[data-g="EXEC"]').click(); render(); }, f);
+  const primeiraSv = g => Object.keys(P.DATA[g]).filter(sv => Object.keys(P.DATA[g][sv]).some(r =>
+    !(P.NEUTRALIZA_ROTAS || []).includes(r) && !(P.VIRTUAIS_ROTAS || []).includes(r) && !(P.EVENTUAIS_ROTAS || []).includes(r)))
+    .sort((a, b) => a.localeCompare(b, 'pt-BR', {numeric: true}))[0];
+  // os escopos: [perfil de entrada, filtro do sel, escopo da recontagem]
+  const ESCOPOS = [[{perfil: 'dir'}, {}, {nivel: 'dir'}],
+    ...GCS.map(g => [{perfil: 'dir'}, {dgc: g}, {nivel: 'gc', gcs: [g]}]),
+    [{perfil: 'gc', gc: 'IT+MO'}, {}, {nivel: 'gc', gcs: ['IT', 'MO']}],
+    ...GCS.map(g => [{perfil: 'gc', gc: 'IT+MO'}, {gc: g, sv: primeiraSv(g), rota: ''}, {nivel: 'sv', gcs: [g], sv: primeiraSv(g)}])];
+  const nome = e => e.nivel === 'dir' ? 'BAND' : e.nivel === 'sv' ? e.sv : 'GC.' + e.gcs.join('+');
+
+  test('(a) recontagem e cada célula = a do bloco antigo da main', {skip: !FRONT_PRE && `sem o commit ${REF}`}, async () => {
+    const tab = []; let antigas = 0, perfil = null, novo, velho;
+    for(const [ent, f, e] of ESCOPOS){
+      const chave = JSON.stringify(ent);
+      if(chave !== perfil){
+        if(novo){ await novo.ctx.close(); await velho.ctx.close(); }
+        [novo, velho] = [await abre(1440), await abre(1440, null, FRONT_PRE)];
+        for(const x of [novo, velho]) await entra(x.page, ent);
+        perfil = chave;
+      }
+      for(const x of [novo, velho]) await exec(x.page, f);
+      const onde = nome(e), tela = await novo.page.evaluate(MAPA_INV.LE_MAPA);
+      tab.push(MAPA_INV.compara(assert, tela, MAPA_INV.esperado(P, e), onde));
+      antigas += MAPA_INV.comparaAntigo(assert, tela, await velho.page.evaluate(MAPA_INV.LE_ANTIGO), onde);
+      assert.deepEqual([...novo.erros, ...velho.erros], [], onde);
+    }
+    await novo.ctx.close(); await velho.ctx.close();
+    console.log('# Mapa e Coberturas por unidade (dado real): escopo | total | unidades | sem compra | 1ª categoria | coberturas | abas | células\n' +
+      tab.map(r => '#   ' + Object.values(r).join(' | ')).join('\n') + `\n#   células iguais às do bloco antigo: ${antigas}`);
+  });
+
+  test('(b) antes x depois: #exec fora dos blocos trocados, cards, cascata, gavetas e Resumo iguais', {skip: !FRONT_PRE && `sem o commit ${REF}`}, async () => {
+    let n = 0;
+    for(const [ent, f] of [[{perfil: 'dir'}, {}], [{perfil: 'dir'}, {dgc: 'G2'}], [{perfil: 'gc', gc: 'IT+MO'}, {}],
+                           [{perfil: 'gc', gc: 'IT+MO'}, {gc: 'IT', sv: primeiraSv('IT'), rota: ''}]]){
+      const onde = `${JSON.stringify(ent)} ${JSON.stringify(f)}`;
+      const [novo, velho] = [await abre(1440), await abre(1440, null, FRONT_PRE)];
+      for(const x of [novo, velho]){ await entra(x.page, ent); await exec(x.page, f); }
+      assert.equal(await execHtml(novo.page), await execHtml(velho.page), `${onde}: Executiva fora dos blocos`); n++;
+      for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
+        if(!(await vaiAba(novo.page, aba))) continue;
+        await vaiAba(velho.page, aba);
+        assert.equal(await novo.page.innerHTML('#lista'), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`); n++;
+        assert.equal(await novo.page.innerHTML('#abaTopo'), await velho.page.innerHTML('#abaTopo'), `${onde} ${aba}: cabeçalho`); n++;
+        const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
+        if(k){
+          for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
+          assert.equal(await novo.page.innerHTML('#drw'), await velho.page.innerHTML('#drw'), `${onde} ${aba} ${k}: cascata`); n++;
+          for(const {page} of [novo, velho]) await page.keyboard.press('Escape');
+        }
+      }
+      for(const id of ['cBase', 'cSem']){
+        const gav = async p => { await p.evaluate(id => document.getElementById(id).click(), id); const h = await p.innerHTML('#drw');
+          await p.keyboard.press('Escape'); return h; };
+        assert.equal(await gav(novo.page), await gav(velho.page), `${onde}: gaveta ${id}`); n++;
+      }
+      for(const {page} of [novo, velho]) await page.click('#btnResumo');
+      assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`); n++;
+      assert.deepEqual([...novo.erros, ...velho.erros], [], onde);
+      await novo.ctx.close(); await velho.ctx.close();
+    }
+    console.log(`# Mapa e Coberturas (dado real): ${n} comparações antes x depois iguais`);
+  });
+
+  test('(c) 360/390/1000/1200/1440 px, painel aberto e recolhido: sem rolagem lateral, nada cortado, sem erro', async () => {
+    const tab = [];
+    for(const largura of [360, 390, 1000, 1200, 1440]) for(const rec of largura >= 1000 ? [false, true] : [false])
+      for(const [ent, f] of [[{perfil: 'dir'}, {}], [{perfil: 'gc', gc: 'G2'}, {}], [{perfil: 'gc', gc: 'IT+MO'}, {}]]){
+        const {page, ctx, erros} = await abre(largura);
+        await entra(page, ent);
+        await exec(page, f);
+        if(rec) await page.click('#ladoMenu');
+        await page.evaluate(() => document.fonts.ready);
+        await page.waitForTimeout(50);
+        const onde = `${largura}${rec ? ' recolhido' : ''} ${ent.gc || 'BAND'}`;
+        for(const g of ['ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
+          const b = await page.$(`#exCobAbas .fchip[data-g="${g}"]`); if(!b) continue;
+          await b.click();
+          const r = await page.evaluate(() => ({sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth,
+            corta: [...document.querySelectorAll('#exMapaTab .mpB, #exMapaTab .mpV, #exMapaTab th, #exCob td, #exCob thead th, #exCobAbas .fchip')]
+              .filter(el => el.getClientRects().length && el.scrollWidth > el.clientWidth + 1).map(el => el.textContent),
+            mapa: document.getElementById('exMapaTab').getBoundingClientRect().width}));
+          assert.ok(r.sw <= r.cw, `${onde} ${g}: rolagem lateral (${r.sw} > ${r.cw})`);
+          assert.deepEqual(r.corta, [], `${onde} ${g}: cortado`);
+          if(g === 'ICS_GC') tab.push(`${onde}: mapa ${Math.round(r.mapa)} px`);
+        }
+        assert.deepEqual(erros, [], `${onde}: erro no console`);
+        await ctx.close();
+      }
+    console.log('# Mapa e Coberturas (dado real), larguras:\n' + tab.map(l => '#   ' + l).join('\n'));
   });
 });
