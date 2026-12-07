@@ -7,7 +7,7 @@ import re
 import unittest
 from datetime import datetime
 
-from gerador import fontes
+from gerador import caderno, fontes
 from gerador import mapeamento as M
 from gerador.online import montar_online
 from gerador.payload import montar_payload
@@ -68,6 +68,11 @@ class ConsultaFalsa:
         if self.falha and self.falha(select, filtro):
             raise RuntimeError("HTTP 500 (simulado)")
         if objeto == M.OBJ_META:
+            if caderno.eh_busca_do_dia(select):
+                # busca do último dia com faturamento (caderno.DiaPreVenda): o servidor devolve dia x status, e nada
+                # mais. `dados["dias_faturados"]` é a resposta (linhas com DATA_MOVIMENTO, NF_STATUS e VOL_MES; dict
+                # por ANOMES como as outras); sem a chave, a janela vem vazia e a PRE_VENDA fica fora, com aviso.
+                return self._filtra_data(self._do_mes("dias_faturados", filtro), filtro)
             for medida, chave in ((CM.META_RECUPERAVEL, "meta_dia"), (CM.META_NEG, "meta_neg")):
                 if medida in select and CM.META_COBERTURA not in select and CM.COB_MES not in select:
                     linhas = self._filtra_data(self._do_mes(chave, filtro), filtro)
@@ -280,8 +285,11 @@ class TestFontes(unittest.TestCase):
         self.assertNotIn("Destilados", vendas[0][2])
         comodato = [c for c in self.cons.chamadas if c[0] == M.OBJ_COMODATO][0][2]
         self.assertIn("Concluído(Contrato)", comodato)
-        # volume agregado no servidor: Vol Real sem DATA_MOVIMENTO; dia só por rota (sem cliente); sem META_DIA
-        meta = [c for c in self.cons.chamadas if c[0] == M.OBJ_META]
+        # volume agregado no servidor: Vol Real sem DATA_MOVIMENTO; dia só por rota (sem cliente); sem META_DIA.
+        # A busca do último dia com faturamento (caderno.DiaPreVenda, 07/12/2026) é a única consulta com a data no
+        # groupby, e lá é só dia x status, sem rota nem agrupador: fica fora desta checagem (tests/test_caderno.py
+        # confere o $select e o $filter dela).
+        meta = [c for c in self.cons.chamadas if c[0] == M.OBJ_META and not caderno.eh_busca_do_dia(c[1])]
         vr = [c for c in meta if CM.NF_STATUS in c[1]]
         self.assertTrue(vr and all(CM.DATA not in c[1] and "Cctm" not in c[2] for c in vr))
         self.assertFalse([c for c in meta if CM.DATA in c[1]])          # data só no $filter, nunca no groupby

@@ -199,9 +199,17 @@ FATOS = [
 ]
 
 
+def _dia_pre(cal_):
+    """A data da pré-venda já resolvida: a BUSCA dela, desde 07/12/2026, é do caderno.py (TestDiaPreVenda)."""
+    return caderno.DiaPreVenda.fixo(cal_, date.fromisoformat(DIA))
+
+
 def _carga(linhas=FATOS, c=None, **kw):
     cons = ConsultaItens(linhas, **kw)
-    carga = CI.Carga(cons, c or cal(), date.fromisoformat(DIA), date(2026, 9, 1), ["Gc. G1"], None, limite_s=30)
+    # a data da pré-venda vem pronta (DiaPreVenda.fixo): a BUSCA dela, desde 07/12/2026, é do caderno.py e está
+    # coberta em tests/test_caderno.py (TestDiaPreVenda). Aqui o cenário é o dos itens.
+    cal_ = c or cal()
+    carga = CI.Carga(cons, cal_, _dia_pre(cal_), date(2026, 9, 1), ["Gc. G1"], None, limite_s=30)
     return cons, carga.resultado()
 
 
@@ -532,7 +540,8 @@ class TestFalhas(unittest.TestCase):
     def test_passou_do_limite_nao_espera(self):
         cons = ConsultaItens(FATOS, atraso=3.0)
         inicio = time.monotonic()
-        carga = CI.Carga(cons, cal(), date.fromisoformat(DIA), date(2026, 9, 1), ["Gc. G1"], None, limite_s=0.3)
+        c_ = cal()
+        carga = CI.Carga(cons, c_, _dia_pre(c_), date(2026, 9, 1), ["Gc. G1"], None, limite_s=0.3)
         d, avisos = carga.resultado()
         self.assertLess(time.monotonic() - inicio, 2.5)
         self.assertIsNone(d)
@@ -540,7 +549,8 @@ class TestFalhas(unittest.TestCase):
 
     def test_threads_daemon(self):
         """Uma consulta presa não segura o fim do processo (ThreadPoolExecutor seguraria)."""
-        carga = CI.Carga(ConsultaItens(FATOS, atraso=5.0), cal(), date.fromisoformat(DIA), date(2026, 9, 1),
+        c_ = cal()
+        carga = CI.Carga(ConsultaItens(FATOS, atraso=5.0), c_, _dia_pre(c_), date(2026, 9, 1),
                          ["Gc. G1"], None, limite_s=0.2)
         carga.resultado()
         self.assertTrue(all(t.daemon for t in __import__("threading").enumerate() if t.name.startswith("caderno")))

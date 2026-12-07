@@ -842,13 +842,16 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
     # próprio; se falhar ou demorar, a chave fica fora e a rodada segue (import aqui: o módulo usa este)
     from . import mes_anterior
     carga_ant = mes_anterior.iniciar(cons, cal, linhas_cal, gcs, rota)
-    # Caderno de Vendas (chaves PRE_VENDA e MES_ANT_CHEIO): mesmas regras, limite próprio (M.CADERNO_LIMITE_S)
+    # Caderno de Vendas (chaves PRE_VENDA e MES_ANT_CHEIO): mesmas regras, limite próprio (M.CADERNO_LIMITE_S).
+    # A data da pré-venda (último dia com faturamento antes de hoje) é a MESMA para as duas cargas: um objeto
+    # só, resolvido sob lock na 1ª consulta de pré-venda que pedir (uma busca por rodada).
     from . import caderno
-    carga_cad = caderno.iniciar(cons, cal, linhas_cal, gcs, rota)
+    dia_pre = caderno.dia_pre_venda(cons, cal, gcs, rota)
+    carga_cad = caderno.iniciar(cons, cal, linhas_cal, gcs, rota, dia_pre=dia_pre)
     # itens da planilha de segmentação (chave CADERNO_ITENS): consultas próprias, limite próprio
     # (M.CADERNO_ITENS_LIMITE_S); falhou ou demorou = a chave fica fora e NENHUMA outra muda
     from . import caderno_itens
-    carga_itens = caderno_itens.iniciar(cons, cal, linhas_cal, gcs, rota)
+    carga_itens = caderno_itens.iniciar(cons, cal, linhas_cal, gcs, rota, dia_pre=dia_pre)
     # caderno do vendedor (chave CADERNO_CLIENTES, por cliente da agenda de hoje, e GERENTE_NOMES): consultas
     # próprias, limite próprio (M.CADERNO_CLIENTES_LIMITE_S). Em fechamento ou dia não útil só o nome do gerente
     # roda (sem meta do dia não há CADERNO_CLIENTES); falhou ou demorou = a chave fica fora e NENHUMA outra muda

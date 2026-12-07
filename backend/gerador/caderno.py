@@ -1,5 +1,5 @@
 """
-caderno.py — Pré-venda do último dia útil fechado e mês anterior INTEIRO: as chaves opcionais PRE_VENDA e
+caderno.py — Pré-venda do último dia com faturamento e mês anterior INTEIRO: as chaves opcionais PRE_VENDA e
 MES_ANT_CHEIO do payload (Caderno de Vendas, Frente 2; decisões da Karen de 19/11/2026).
 
 Nenhuma tela lê estas chaves nesta etapa: o front as ignora, como já ignora `negHoje`. Elas existem para o
@@ -7,10 +7,14 @@ Caderno por gerência e supervisão (colunas "Pré-venda" e "Real do mês anteri
 
 As duas ARMADILHAS desta etapa, que o código trata de propósito:
 
-  1. **A data é a do payload, nunca a do relógio.** A pré-venda é do último dia útil FECHADO, que é o
-     `DATA_ONTEM` do próprio payload (`Calendario.data_ontem`), a mesma data do Painel de Ritmo. Um
-     deslocamento de um dia pelo calendário devolveria domingo numa segunda-feira e o feriado no dia
-     seguinte a um feriado, e o Caderno sairia zerado em ~5 dias por mês.
+  1. **A data sai da FONTE, nunca do relógio e nunca do calendário.** A pré-venda é do **último dia com
+     faturamento antes de hoje** (decisão da Karen de 07/12/2026, opção A: igual ao caderno antigo do SAC),
+     achado por `DiaPreVenda` numa consulta agregada só por dia — **inclui sábado, domingo e feriado** se
+     houve nota. "Hoje - 1" pelo calendário devolveria domingo numa segunda-feira; e o `DATA_ONTEM` (último
+     dia útil fechado), que esta chave usava até 07/12/2026, deixa de fora justamente o que a Matriz
+     (G1/G2/G3) fatura no **sábado** para entregar na segunda: em 07/12/2026, na G2, entraram 22.900 cx de
+     Refrigerantes depois do dia útil 04/12 e a pré-venda do painel mostrava 5.673, enquanto o caderno antigo
+     trazia "Pré-Venda: 05/12/26" (um sábado) e batia rota por rota.
   2. **A pré-venda de cobertura é "quem COMPROU o item naquele dia"**, não "quem ENTROU na cobertura naquele
      dia": um cliente que já tinha comprado o item antes no mês conta de novo aqui. A conta é a mesma da
      cobertura do mês (FX_COBERTURA_REALIZADO > 0, sem NF cancelada, KS TT só nos 4 segmentos foco), só que
@@ -31,11 +35,16 @@ Regra de rota, DIFERENTE de propósito entre volume e cobertura:
 `MES_ANTERIOR` não muda em nada: aquela chave vai só até o mesmo dia útil (`mes_anterior.filtro_ate`) e a
 Evolução da Executiva depende dela. O mês anterior INTEIRO é um valor novo, a mais.
 
-As quatro consultas rodam em threads DAEMON (nunca ThreadPoolExecutor, que segura o fim do processo) junto
-com as do mês, com limite próprio (`M.CADERNO_LIMITE_S`). Falha, estouro de tempo, Real negativo ou valor não
-finito: a chave fica FORA do payload, com aviso no log, e a rodada segue — nunca um número pela metade e
-nunca outra conta no lugar. Os dois blocos são independentes: a pré-venda pode entrar sem o mês anterior
-inteiro e vice-versa; dentro de um bloco, volume e cobertura andam juntos.
+As consultas rodam em threads DAEMON (nunca ThreadPoolExecutor, que segura o fim do processo) junto com as do
+mês, com limite próprio (`M.CADERNO_LIMITE_S`). Falha, estouro de tempo, Real negativo ou valor não finito: a
+chave fica FORA do payload, com aviso no log, e a rodada segue — nunca um número pela metade e nunca outra
+conta no lugar. Os dois blocos são independentes: a pré-venda pode entrar sem o mês anterior inteiro e
+vice-versa; dentro de um bloco, volume e cobertura andam juntos.
+
+A busca da data é a 5ª consulta, e ela roda DENTRO da thread da primeira tarefa de pré-venda que a pedir
+(`DiaPreVenda.exigir`, memoizada sob lock): assim o `caderno.py` e o `caderno_itens.py` compartilham UMA
+resposta, nada é serializado antes das consultas do mês anterior inteiro e a rodada não ganha um passo no
+caminho crítico.
 """
 from __future__ import annotations
 
@@ -45,7 +54,7 @@ import threading
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from typing import Callable
 
 from . import calendario as calmod
@@ -53,6 +62,7 @@ from . import fontes, modelo
 from . import mapeamento as M
 from .consulta import Consulta, e, eq, ou
 from .mes_anterior import _linhas, _paralelo, corte_mes_anterior
+from .texto import data as _data_de
 from .texto import inteiro, limpar, numero
 from .tipos import Calendario
 
@@ -65,6 +75,165 @@ CM = M.ColMeta
 # continuam inteiras, com as posições de sempre).
 VOL = M.INDICADORES_CADERNO_VOL_PAINEL   # 5 macros + Del Valle Frut
 COB = M.INDICADORES_CADERNO_COB_PAINEL   # 13 do ICS GC / Novos Negócios + 3 chaves INC
+
+
+# ------------------------------------------------------------------ a data da pré-venda (último dia faturado)
+class SemNotaRecente(Exception):
+    """Nenhum dia com faturamento na janela da busca: a `PRE_VENDA` fica fora do payload, com aviso."""
+
+
+# O $select da busca: a ÚNICA consulta do gerador com DATA_MOVIMENTO no groupby. `eh_busca_do_dia` existe para os
+# testes de "a data nunca entra no groupby" (test_fontes, test_online_dia, test_tendencia_fechamento) a
+# reconhecerem num lugar só, em vez de repetir a lista de colunas em cada um.
+COLUNAS_BUSCA_DIA = (CM.DATA, CM.NF_STATUS, CM.VOL_MES)
+
+
+def eh_busca_do_dia(select) -> bool:
+    """A consulta é a busca do último dia com faturamento (dia x status, sem rota, sem agrupador e sem cliente)?"""
+    return set(select) == set(COLUNAS_BUSCA_DIA)
+
+
+def consulta_dias_faturados(cons: Consulta, anomes: str, gcs: list[str], de: date, ate: date) -> list[dict]:
+    """Vol Real agregado SÓ por `DATA_MOVIMENTO` x `NF_STATUS` (sem rota, sem agrupador e sem cliente) na janela
+    [`de`, `ate`], para achar o último dia com faturamento.
+
+    Aqui a data vai no **groupby**, e isso não contraria a regra "DATA_MOVIMENTO só no $filter": a regra é sobre
+    rota x agrupador x dia, que são ~25 mil linhas e ~150 s por medida. Esta consulta agrega no servidor por dia
+    (e pelo status, para o filtro do Vol Real ser o mesmo do resto), então devolve no máximo
+    `M.PRE_VENDA_DIAS_ATRAS` x nº de status = poucas dezenas de linhas, e a janela fechada no $filter mantém a
+    varredura pequena.
+
+    A soma serve SÓ para responder "houve faturamento neste dia?": os 6 agrupadores de volume se sobrepõem (Del
+    Valle Frut está dentro de Still), então o valor conta em dobro de propósito e não é publicado em lugar nenhum.
+    """
+    sel = fontes._colunas(cons, M.OBJ_META, list(COLUNAS_BUSCA_DIA))
+    filtro = e(eq(CM.ANOMES, anomes), ou(CM.AGRUPADOR, M.AGRUPADORES_CADERNO_VOL), M.FILTRO_PEDIDOS_ONLINE,
+               f"{CM.DATA} ge {fontes.literal_data(cons, de)}",
+               f"{CM.DATA} le {fontes.literal_data(cons, ate)}")
+    return _linhas(cons, sel, filtro, gcs, None)
+
+
+def ultimo_dia_faturado(linhas: list[dict]) -> date | None:
+    """A maior `DATA_MOVIMENTO` com Vol Real > 0 nas linhas de `consulta_dias_faturados` (os `NF_STATUS` do Vol
+    Real, `M.status_nf_real`: a NF cancelada não é venda); None se nenhum dia tem valor. Função pura."""
+    por_dia: dict[date, float] = defaultdict(float)
+    for l in linhas:
+        if not M.status_nf_real(l.get(CM.NF_STATUS)):
+            continue
+        d = _data_de(l.get(CM.DATA))
+        if d is not None:
+            por_dia[d] += numero(l.get(CM.VOL_MES))
+    com_nota = [d for d, v in por_dia.items() if v > 0]
+    return max(com_nota) if com_nota else None
+
+
+def _meses_da_janela(de: date, ate: date) -> list[date]:
+    """1º dia de cada mês tocado pela janela, do mais RECENTE para trás (a busca para no 1º mês que tiver nota).
+    A janela tem `M.PRE_VENDA_DIAS_ATRAS` dias, então são um ou dois meses."""
+    meses, m = [], ate.replace(day=1)
+    while m >= de.replace(day=1):
+        meses.append(m)
+        m = calmod.mes_anterior(m)
+    return meses
+
+
+class DiaPreVenda:
+    """A data da pré-venda: o **último dia com faturamento antes de hoje** (decisão da Karen, 07/12/2026).
+
+    A mesma data para toda a BAND, com sábado, domingo e feriado valendo se houve nota (gerência sem nota naquele
+    dia fica com 0, como no caderno antigo do SAC). Resolvida **uma vez**, sob lock, na 1ª chamada de `exigir()`:
+    o `caderno.py` e o `caderno_itens.py` recebem o MESMO objeto e a consulta roda uma vez só, dentro da thread
+    daemon de quem chegar primeiro.
+
+    Quando a data cai no **mês anterior** (1º dia útil do mês), `anomes` é o `ANOMES_REF` daquele mês: as
+    consultas de volume e de cobertura da pré-venda vão nele, nunca no mês de referência do payload.
+
+    Sem nenhuma nota na janela (`M.PRE_VENDA_DIAS_ATRAS` dias): `exigir()` levanta `SemNotaRecente` e a
+    `PRE_VENDA` fica fora do payload, com aviso — nunca outra conta no lugar.
+    """
+
+    def __init__(self, cons: Consulta, cal: Calendario, gcs: list[str], rota: str | None = None,
+                 dias: int | None = None):
+        self.cons, self.cal, self.gcs, self.rota = cons, cal, gcs, rota
+        self.dias = M.PRE_VENDA_DIAS_ATRAS if dias is None else dias
+        self.dia: date | None = None          # a data escolhida
+        self.anomes: str | None = None        # ANOMES_REF do mês dela (pode ser o anterior ao de referência)
+        self.motivo: str = ""                 # como foi achada (ou por que não foi), para o log e a seção E14
+        self.consultas = 0                    # quantas consultas a busca levou (1 no dia comum, 2 na virada)
+        self.segundos = 0.0
+        self._lock = threading.Lock()
+        self._pronto = False
+        self._erro: BaseException | None = None
+
+    @classmethod
+    def fixo(cls, cal: Calendario, dia: date, anomes: str | None = None) -> "DiaPreVenda":
+        """Um `DiaPreVenda` já resolvido, que NÃO consulta nada: para quem já sabe a data — os testes com cenário
+        próprio e um reprocessamento de um dia conhecido. O `anomes` padrão é o do mês da própria data."""
+        dp = cls(None, cal, [])
+        dp.dia, dp.anomes = dia, anomes or dia.strftime("%Y%m")
+        dp.motivo = f"data informada: {dia.isoformat()}"
+        dp._pronto = True
+        return dp
+
+    @property
+    def dias_atras(self) -> int | None:
+        """Quantos dias corridos a busca voltou de hoje até a data escolhida."""
+        return None if self.dia is None else (self.cal.hoje - self.dia).days
+
+    def resolver(self) -> date | None:
+        """A data, ou None (nenhuma nota na janela / consulta falhou). Não levanta: para o log e a conferência."""
+        try:
+            return self.exigir()[0]
+        except BaseException:  # noqa: BLE001
+            return None
+
+    def exigir(self) -> tuple[date, str]:
+        """(data da pré-venda, `ANOMES_REF` dela). Resolve na 1ª chamada e repete a resposta nas seguintes;
+        levanta `SemNotaRecente` sem nota na janela e o erro original se a consulta falhou."""
+        with self._lock:
+            if not self._pronto:
+                inicio = time.monotonic()
+                try:
+                    self._achar()
+                except BaseException as erro:  # noqa: BLE001
+                    self._erro = erro
+                finally:
+                    self.segundos = time.monotonic() - inicio
+                    self._pronto = True
+        if self._erro is not None:
+            raise self._erro
+        if self.dia is None or self.anomes is None:
+            raise SemNotaRecente(self.motivo)
+        return self.dia, self.anomes
+
+    def _achar(self) -> None:
+        ate = self.cal.hoje - timedelta(days=1)          # "antes de hoje": a véspera, inclusive
+        de = self.cal.hoje - timedelta(days=self.dias)
+        for mes in _meses_da_janela(de, ate):
+            # a janela cortada no mês: o ANOMES_REF do $filter manda, então um mês por consulta
+            inicio, fim = max(de, mes), min(ate, fontes.ultimo_dia(mes))
+            if inicio > fim:
+                continue
+            anomes = mes.strftime("%Y%m")
+            linhas = consulta_dias_faturados(self.cons, anomes, self.gcs, inicio, fim)
+            self.consultas += 1
+            dia = ultimo_dia_faturado(linhas)
+            if dia is not None:
+                self.dia, self.anomes = dia, anomes
+                self.motivo = (f"último dia com faturamento antes de {self.cal.hoje.isoformat()}: "
+                               f"{dia.isoformat()} ({calmod.nome_dia(dia)}), {self.dias_atras} dia(s) "
+                               f"atrás, em {anomes}; {self.consultas} consulta(s) na janela de {self.dias} dias")
+                log.info("%s: %s.", M.CHAVE_PRE_VENDA, self.motivo)
+                return
+        self.motivo = (f"nenhum dia com faturamento entre {de.isoformat()} e {ate.isoformat()} "
+                       f"({self.dias} dias antes de {self.cal.hoje.isoformat()})")
+        log.warning("%s fora do payload: %s.", M.CHAVE_PRE_VENDA, self.motivo)
+
+
+def dia_pre_venda(cons: Consulta, cal: Calendario, gcs: list[str], rota: str | None = None) -> DiaPreVenda:
+    """O objeto da data da pré-venda, para `caderno.iniciar` e `caderno_itens.iniciar` compartilharem a MESMA
+    resposta (uma consulta só). Nada é consultado aqui: a busca acontece na 1ª `exigir()`."""
+    return DiaPreVenda(cons, cal, gcs, rota)
 
 
 # ------------------------------------------------------------------ consultas
@@ -184,11 +353,14 @@ class Bloco:
 @dataclass
 class Dados:
     """O que as consultas do Caderno trouxeram (fontes.carregar -> payload.montar_payload)."""
-    dia: date | None          # DATA_ONTEM: último dia útil fechado (None = sem pré-venda nesta rodada)
+    dia: date | None          # último dia com faturamento antes de hoje (None = sem pré-venda nesta rodada)
     mes_ant: date             # 1º dia do mês anterior ao de referência
     total_ant: int            # dias úteis do mês anterior
     pre: Bloco = field(default_factory=Bloco)
     cheio: Bloco = field(default_factory=Bloco)
+    # ANOMES_REF do mês de `dia` (pode ser o anterior ao de referência). No FIM: as posições antigas não mudam,
+    # e há chamadas posicionais de Dados (conferir_tendencia.py, testes).
+    anomes_dia: str | None = None
 
 
 def _tolerante(tarefas: dict[str, Callable[[], object]]) -> dict[str, tuple[object, BaseException | None]]:
@@ -211,35 +383,45 @@ def _tolerante(tarefas: dict[str, Callable[[], object]]) -> dict[str, tuple[obje
     return res
 
 
+def _exige_dia_pre(dia_pre) -> None:
+    """A data da pré-venda sai da FONTE (um `DiaPreVenda`), nunca do calendário. Até 07/12/2026 as duas Cargas
+    recebiam um `date` (o `cal.data_ontem`), então um `date` esquecido numa chamada quebrava DENTRO da thread, e a
+    chave sumia com um aviso obscuro em vez de um erro claro (foi o que aconteceu na E15 do conferir)."""
+    if not isinstance(dia_pre, DiaPreVenda):
+        raise TypeError(f"dia_pre precisa ser um caderno.DiaPreVenda, não {type(dia_pre).__name__} "
+                        f"(use caderno.dia_pre_venda(...) ou DiaPreVenda.fixo(cal, dia))")
+
+
 class Carga:
     """As quatro consultas do Caderno numa thread daemon; `resultado()` espera até o limite contado do início."""
 
-    def __init__(self, cons: Consulta, dia: date | None, anomes: str, mes_ant: date, total_ant: int,
+    def __init__(self, cons: Consulta, dia_pre: DiaPreVenda, mes_ant: date, total_ant: int,
                  gcs: list[str], rota: str | None, limite_s: float | None = None):
-        self.dia, self.mes_ant, self.total_ant = dia, mes_ant, total_ant
+        _exige_dia_pre(dia_pre)
+        self.dia_pre, self.mes_ant, self.total_ant = dia_pre, mes_ant, total_ant
         self.limite_s = M.CADERNO_LIMITE_S if limite_s is None else limite_s
         self.inicio = time.monotonic()
         self.fim: float | None = None
         self._res: Dados | None = None
         self._erro: BaseException | None = None
-        self._thread = threading.Thread(target=self._roda, args=(cons, anomes, gcs, rota), daemon=True,
-                                        name="caderno")
+        self._thread = threading.Thread(target=self._roda, args=(cons, gcs, rota), daemon=True, name="caderno")
         self._thread.start()
 
-    def _roda(self, cons, anomes, gcs, rota):
+    def _roda(self, cons, gcs, rota):
         try:
             ant = self.mes_ant.strftime("%Y%m")
+            # as duas tarefas da pré-venda começam pedindo a data (`exigir`, memoizada sob lock): a busca roda
+            # dentro da thread da 1ª que chegar e as do mês anterior inteiro não esperam por ela
             tarefas: dict[str, Callable[[], object]] = {
                 "cheio_vol": lambda: consulta_volume(cons, ant, gcs, CM.ROTA, None, rota),
                 "cheio_cob": lambda: consulta_cobertura(cons, ant, gcs, None, rota),
+                "pre_vol": lambda: self._pre(lambda dia, am: consulta_volume(cons, am, gcs, CM.META_ROTA,
+                                                                             dia, rota)),
+                "pre_cob": lambda: self._pre(lambda dia, am: consulta_cobertura(cons, am, gcs, dia, rota)),
             }
-            if self.dia:
-                tarefas["pre_vol"] = lambda: consulta_volume(cons, anomes, gcs, CM.META_ROTA, self.dia, rota)
-                tarefas["pre_cob"] = lambda: consulta_cobertura(cons, anomes, gcs, self.dia, rota)
             r = _tolerante(tarefas)
-            d = Dados(self.dia, self.mes_ant, self.total_ant)
-            d.pre = self._bloco(r, "pre", CM.META_ROTA) if self.dia else Bloco(
-                erro=f"{M.CHAVE_PRE_VENDA}: sem dia útil fechado (DATA_ONTEM nulo)")
+            d = Dados(self.dia_pre.dia, self.mes_ant, self.total_ant, anomes_dia=self.dia_pre.anomes)
+            d.pre = self._bloco(r, "pre", CM.META_ROTA)
             d.cheio = self._bloco(r, "cheio", CM.ROTA)
             self._res = d
         except BaseException as erro:  # noqa: BLE001
@@ -247,11 +429,19 @@ class Carga:
         finally:
             self.fim = time.monotonic()
 
+    def _pre(self, consultar: Callable[[date, str], list[dict]]) -> list[dict]:
+        """Uma consulta da pré-venda: pede a data primeiro (`exigir`, memoizada sob lock, então a busca roda uma
+        vez só) e consulta no ANOMES_REF dela, que pode ser o mês anterior ao de referência."""
+        dia, anomes = self.dia_pre.exigir()
+        return consultar(dia, anomes)
+
     @staticmethod
     def _bloco(r: dict, prefixo: str, col_rota: str) -> Bloco:
         lv, erro_v = r[f"{prefixo}_vol"]
         lc, erro_c = r[f"{prefixo}_cob"]
         erro = erro_v or erro_c
+        if isinstance(erro, SemNotaRecente):
+            return Bloco(erro=str(erro))
         if erro is not None:
             qual = "volume" if erro_v is not None else "cobertura"
             return Bloco(erro=f"consulta de {qual} falhou ({type(erro).__name__}: {erro})")
@@ -279,19 +469,15 @@ class Carga:
 
 
 def iniciar(cons: Consulta, cal: Calendario, linhas_cal: list[dict], gcs: list[str], rota: str | None = None,
-            limite_s: float | None = None) -> Carga:
-    """Dispara as consultas do Caderno. A data da pré-venda é `cal.data_ontem` (DATA_ONTEM do payload), nunca o
-    relógio; sem ela, só o mês anterior inteiro roda."""
+            limite_s: float | None = None, dia_pre: DiaPreVenda | None = None) -> Carga:
+    """Dispara as consultas do Caderno. A data da pré-venda é o último dia com faturamento antes de hoje, achado
+    na fonte por `DiaPreVenda` (nunca o relógio, nunca o calendário); `dia_pre` = o objeto compartilhado com o
+    `caderno_itens.py`, para a busca ser UMA consulta só."""
     c = corte_mes_anterior(cal, linhas_cal)
-    dia = cal.data_ontem
-    if dia is None:
-        log.info("%s: sem DATA_ONTEM em %s (último dia útil fechado desconhecido): só %s.", M.CHAVE_PRE_VENDA,
-                 cal.mes_label, M.CHAVE_MES_ANT_CHEIO)
-    else:
-        log.info("%s: pré-venda de %s (último dia útil fechado de %s).", M.CHAVE_PRE_VENDA, dia.isoformat(),
-                 cal.mes_label)
+    log.info("%s: a data é o último dia com faturamento antes de %s (procura até %d dias atrás, sábado, domingo "
+             "e feriado valem).", M.CHAVE_PRE_VENDA, cal.hoje.isoformat(), M.PRE_VENDA_DIAS_ATRAS)
     log.info("%s: %s inteiro (%d dias úteis).", M.CHAVE_MES_ANT_CHEIO, calmod.rotulo_mes(c.anterior), c.total_ant)
-    return Carga(cons, dia, cal.anomes, c.anterior, c.total_ant, gcs, rota, limite_s)
+    return Carga(cons, dia_pre or DiaPreVenda(cons, cal, gcs, rota), c.anterior, c.total_ant, gcs, rota, limite_s)
 
 
 # ------------------------------------------------------------------ as chaves do payload

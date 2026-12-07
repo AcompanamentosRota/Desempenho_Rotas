@@ -298,9 +298,10 @@ class Dados:
 class Carga:
     """As consultas dos itens numa thread daemon; `resultado()` espera até o limite contado do início."""
 
-    def __init__(self, cons: Consulta, cal: Calendario, dia: date | None, mes_ant: date, gcs: list[str],
-                 rota: str | None, limite_s: float | None = None):
-        self.cal, self.dia, self.mes_ant = cal, dia, mes_ant
+    def __init__(self, cons: Consulta, cal: Calendario, dia_pre: caderno.DiaPreVenda, mes_ant: date,
+                 gcs: list[str], rota: str | None, limite_s: float | None = None):
+        caderno._exige_dia_pre(dia_pre)
+        self.cal, self.dia_pre, self.mes_ant = cal, dia_pre, mes_ant
         self.limite_s = M.CADERNO_ITENS_LIMITE_S if limite_s is None else limite_s
         self.inicio = time.monotonic()
         self.fim: float | None = None
@@ -353,11 +354,17 @@ class Carga:
         if com_b2b:
             tarefas["b2b"] = lambda: consulta_b2b(cons, anomes, gcs, rota)
             tarefas["metas_b2b"] = lambda: consulta_metas_b2b(cons, anomes, rota)
-        if self.dia:
-            tarefas["pre_vol"] = lambda: caderno.consulta_volume(cons, anomes, gcs, CM.META_ROTA, self.dia, rota,
-                                                                 M.AGRUPADORES_CADERNO_ITENS_VOL)
-            tarefas["pre_cob"] = lambda: caderno.consulta_cobertura(cons, anomes, gcs, self.dia, rota,
-                                                                    M.AGRUPADORES_CADERNO_ITENS_COB)
+        # a pré-venda dos itens é do MESMO dia da do caderno.py (o último dia com faturamento antes de hoje):
+        # as duas cargas compartilham o `DiaPreVenda`, então a busca da data é uma consulta só na rodada. O
+        # ANOMES_REF vem dele, porque a data pode cair no mês anterior ao de referência.
+        def pre(consultar):
+            dia, am = self.dia_pre.exigir()
+            return consultar(dia, am)
+
+        tarefas["pre_vol"] = lambda: pre(lambda dia, am: caderno.consulta_volume(
+            cons, am, gcs, CM.META_ROTA, dia, rota, M.AGRUPADORES_CADERNO_ITENS_VOL))
+        tarefas["pre_cob"] = lambda: pre(lambda dia, am: caderno.consulta_cobertura(
+            cons, am, gcs, dia, rota, M.AGRUPADORES_CADERNO_ITENS_COB))
         # como o caderno.py: cada tarefa guarda o próprio erro. Uma falha nas consultas do MÊS tira a chave
         # inteira; uma falha só na pré-venda ou no mês anterior inteiro tira apenas o FIM das tabelas de índice
         # daquela chave (os três blocos são independentes).
@@ -392,8 +399,7 @@ class Carga:
             d.b2b_cob, d.b2b_cob_ev, d.b2b_fat, d.b2b_fat_ev = b2b_por_rota(r["b2b"])
             d.meta_b2b, d.meta_b2b_fat = metas_b2b_por_rota(r["metas_b2b"])
         d.cheio = _bloco(bruto, "cheio")
-        d.pre = (_bloco(bruto, "pre") if self.dia else
-                 caderno.Bloco(erro=f"{M.CHAVE_PRE_VENDA}: sem dia útil fechado (DATA_ONTEM nulo)"))
+        d.pre = _bloco(bruto, "pre")
         return d
 
     @property
@@ -420,6 +426,8 @@ def _bloco(bruto: dict, prefixo: str) -> caderno.Bloco:
     lv, erro_v = bruto[f"{prefixo}_vol"]
     lc, erro_c = bruto[f"{prefixo}_cob"]
     erro = erro_v or erro_c
+    if isinstance(erro, caderno.SemNotaRecente):
+        return caderno.Bloco(erro=str(erro))
     if erro is not None:
         qual = "volume" if erro_v is not None else "cobertura"
         return caderno.Bloco(erro=f"consulta de {qual} dos itens falhou ({type(erro).__name__}: {erro})")
@@ -430,13 +438,14 @@ def _bloco(bruto: dict, prefixo: str) -> caderno.Bloco:
 
 
 def iniciar(cons: Consulta, cal: Calendario, linhas_cal: list[dict], gcs: list[str], rota: str | None = None,
-            limite_s: float | None = None) -> Carga:
-    """Dispara as consultas dos itens da planilha. A data da pré-venda é `cal.data_ontem` (DATA_ONTEM do
-    payload), nunca o relógio, como no caderno.py."""
+            limite_s: float | None = None, dia_pre: caderno.DiaPreVenda | None = None) -> Carga:
+    """Dispara as consultas dos itens da planilha. A data da pré-venda é a do caderno.py — o último dia com
+    faturamento antes de hoje, achado na fonte (nunca o relógio) —, e `dia_pre` é o MESMO objeto das duas cargas,
+    para a busca ser uma consulta só."""
     c = corte_mes_anterior(cal, linhas_cal)
     log.info("%s: %d itens de volume, %d de cobertura e %d de faturamento em %s.", CHAVE, len(VOL), len(COB),
              len(FAT), cal.mes_label)
-    return Carga(cons, cal, cal.data_ontem, c.anterior, gcs, rota, limite_s)
+    return Carga(cons, cal, dia_pre or caderno.DiaPreVenda(cons, cal, gcs, rota), c.anterior, gcs, rota, limite_s)
 
 
 # ------------------------------------------------------------------ a chave do payload

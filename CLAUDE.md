@@ -85,7 +85,11 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   ICS GC. Aceite: por gerência, Real da branch − Real da main (mesmo payload) = o Real que entra pelas rotas de meta 0;
   metas iguais. Testes: `test_incentivo_meta_zero.py`.
 - E14 do conferir (Caderno de Vendas, Frente 2; com rede, depois da E10): as duas chaves novas do payload
-  (`PRE_VENDA` e `MES_ANT_CHEIO`, `backend/gerador/caderno.py`) com dado real. E14a pré-venda de volume por gerência e
+  (`PRE_VENDA` e `MES_ANT_CHEIO`, `backend/gerador/caderno.py`) com dado real. **E14z** (07/12/2026) a data da
+  pré-venda e como foi achada: hoje, a data com o dia da semana, quantos dias corridos voltou, o `ANOMES_REF` dela, se
+  é o mês de referência, o `DATA_ONTEM` (a regra antiga) e se a data mudou em relação a ele, quantas consultas a busca
+  levou, o tempo e a janela; data fora do mês de referência = bloco de atenção e as comparações "o dia não pode passar
+  o mês" da E14a/E14b marcadas como não aplicáveis. E14a pré-venda de volume por gerência e
   BAND ao lado do Vol Real do mês, com a razão (sanidade: um dia sozinho perto de 1/DIA_ONTEM do acumulado, nunca 0 e
   nunca mais que o mês; por rota não dá para comparar, o volume da pré-venda vai pela rota da META e o Vol Real do mês
   pela rota do CLIENTE); E14b pré-venda de cobertura por item (BAND) e por gerência ao lado da cobertura do mês, com as
@@ -318,10 +322,33 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   Valle Frut) e `IND_COB` (`M.INDICADORES_CADERNO_COB`: os 13 do ICS GC / Novos Negócios + as 3 chaves INC) são tabelas
   de índice como `SEGS` e `DIAS`: **só acrescentar no fim**. Todas as rotas do payload, na ordem dele (Neutraliza,
   virtuais e as ocultas das EV* inclusive), como a `MES_ANTERIOR`.
-  **Armadilha 1 — a data é a do payload, nunca o relógio**: `PRE_VENDA.DATA` = `DATA_ONTEM` (último dia útil FECHADO),
-  a mesma regra de data do Painel de Ritmo (R-RIT-02). "Hoje − 1" devolveria domingo numa segunda e o feriado no dia
-  seguinte a um feriado, e o Caderno sairia zerado em ~5 dias por mês. `DATA_ONTEM` nulo = sem a chave (a
-  `MES_ANT_CHEIO` continua).
+  **Armadilha 1 — a data sai da FONTE: o ÚLTIMO DIA COM FATURAMENTO antes de hoje** (decisão da Karen de 07/12/2026,
+  opção A: igual ao caderno antigo do SAC; era o `DATA_ONTEM` até então). `caderno.DiaPreVenda` acha a maior
+  `DATA_MOVIMENTO` < hoje com Vol Real > 0 na BAND (`FX_VOL_PADRAO_FAT`, `NF_STATUS` em `M.STATUS_NF_REAL`): a MESMA
+  data para toda a BAND, com **sábado, domingo e feriado valendo** se houve nota; gerência sem nota nesse dia fica com
+  **0**, como no antigo. Nunca o relógio e nunca o calendário: "hoje − 1" devolveria domingo numa segunda e o feriado
+  no dia seguinte a um feriado. **Por que mudou**: o `DATA_ONTEM` (último dia útil) deixava de fora o que a Matriz
+  (G1/G2/G3) fatura no **sábado** para entregar na segunda — em 07/12/2026, na G2, entraram 22.900 cx de Refrigerantes
+  depois de 04/12 e a pré-venda do painel mostrava 5.673, enquanto o caderno antigo trazia "Pré-Venda: 05/12/26" (um
+  sábado) e batia rota por rota (211: Refri 320,4 x 320,45; Água 1.315,6 x 1.315,62; Still 19,3 x 19,33; 212: Refri
+  252,2 x 252,17).
+  A busca é **uma consulta agregada só por `DATA_MOVIMENTO` x `NF_STATUS`** (sem rota, sem agrupador e sem cliente:
+  poucas dezenas de linhas), com a janela de `M.PRE_VENDA_DIAS_ATRAS` (10) dias fechada no `$filter` — a regra
+  "`DATA_MOVIMENTO` nunca no groupby" fala de rota x agrupador x dia (~25 mil linhas, ~150 s por medida) e não vale
+  aqui; `caderno.eh_busca_do_dia` é o reconhecedor que os testes dessa regra usam. Na **virada do mês** a busca desce
+  para o mês anterior (duas consultas, do mais recente para trás) e as consultas da pré-venda usam o `ANOMES_REF`
+  **daquela** data, nunca o do mês de referência. Sem nenhuma nota na janela a chave fica FORA, com aviso, **nunca
+  outra conta**. A `PRE_VENDA` não depende mais do `DATA_ONTEM`: ela existe inclusive no **1º dia útil do mês**, com a
+  data do mês anterior.
+  **No FECHAMENTO a regra é a mesma, de propósito** (decisão da Karen): a busca parte do mês de HOJE, então num
+  payload de M−1 a data da pré-venda costuma cair em **M** — é o último faturamento, como no caderno antigo. Nesse
+  caso, e no 1º dia útil, a comparação "o dia não pode passar o mês" não se aplica (meses diferentes):
+  `validacao._pre_venda_no_mes_ref` a desliga e a E14z do conferir diz isso num bloco de atenção.
+  O objeto da data é **compartilhado** por `caderno.py` e `caderno_itens.py` (`caderno.dia_pre_venda`, memoizado sob
+  lock) e resolvido DENTRO da thread daemon da 1ª consulta de pré-venda que o pedir: **uma busca por rodada** e nada
+  serializado antes das consultas do mês. `DiaPreVenda.fixo(cal, dia)` nasce resolvido, sem consultar (testes com
+  cenário próprio). **O front não precisou mudar**: o cabeçalho do Caderno é `cadDataBR(P.PRE_VENDA.DATA)`, que só
+  formata o que vier.
   **Armadilha 2 — a pré-venda de cobertura é "quem COMPROU o item naquele dia"**, não "quem entrou na cobertura naquele
   dia": quem já tinha comprado antes no mês conta de novo. É a conta da cobertura do mês (`FX_COBERTURA_REALIZADO` > 0,
   `M.FILTRO_SEM_NF_CANCELADA`, KS TT só nos 4 segmentos de `M.SEGMENTOS_KS_TT` pelo mesmo `payload._filtra_ks_tt`), só
