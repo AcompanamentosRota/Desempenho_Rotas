@@ -2029,6 +2029,5 @@ body.boAtivo{padding-left:0}
 .agTr i:nth-last-child(1),.agTr i:nth-last-child(2):has(+ .agMk){border-radius:0 3px 3px 0}
 .agMk{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:var(--preto);border-radius:1px}
 .tAg th.agBar{position:relative}
-.agSr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .prIr+.prIr{margin-top:0}
 /* fim da Agenda de hoje por unidade */

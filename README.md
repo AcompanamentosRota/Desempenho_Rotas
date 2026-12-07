@@ -1582,7 +1582,7 @@ GC.IT+MO, SV.AP.1, Neutraliza). Nenhum número é recalculado por fora: tudo sai
     Já comprou = Visitas − |`SEM_COMPRA_HOJE`|, Pediu hoje = os do `SEM_COMPRA_HOJE` no `QUALQUER` do online, Restam =
     |`SEM_COMPRA_HOJE`| − Pediu hoje. Como nas listas de clientes, ficam fora as virtuais, as EV*, a SV.G3.3 (oculta) e
     as rotas sem dado de compra no mês: Pediu hoje + Restam do total = a gaveta "Sem compra hoje" (os que pediram são os
-    riscados), e as Visitas podem ficar um pouco abaixo do KPI Visitas hoje (com dado real de 07/12: G1, G3, SL e PO).
+    riscados), e as Visitas podem ficar um pouco abaixo do KPI Visitas hoje (com dado real de 07/12: G3, SL e PO).
   - **Atendidos** (a única conta nova) = (Já comprou + Pediu hoje) ÷ Visitas, inteiro (arredondado), "—" sem visita;
     numa etiqueta com o número sempre visível: **verde ≥ 70%**, **âmbar 50–69%** (#8a5f00, como no Mapa), **vermelho
     < 50%** (decisão da KO; a cor sai do inteiro mostrado).

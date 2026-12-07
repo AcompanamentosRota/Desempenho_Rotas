@@ -10474,9 +10474,14 @@ const PRIO_CSS = (() => { const css = fs.readFileSync(path.join(FRONT, 'css', 'a
 const MAPA_CSS = (() => { const css = fs.readFileSync(path.join(FRONT, 'css', 'app.css'), 'utf-8');
   const i = css.indexOf('/* Mapa por unidade (07/12/2026'), j = css.indexOf('/* fim do Mapa por unidade */');
   return i >= 0 && j > i ? css.slice(i, j) : ''; })();
+/* e para a Agenda de hoje no desenho do Mapa (07/12/2026): do comentário "Agenda de hoje por unidade" ao "fim da Agenda de
+   hoje por unidade" (classes .tAg/.ag*, que o CSS de antes não tem) */
+const AG_CSS = (() => { const css = fs.readFileSync(path.join(FRONT, 'css', 'app.css'), 'utf-8');
+  const i = css.indexOf('/* Agenda de hoje por unidade'), j = css.indexOf('/* fim da Agenda de hoje por unidade */');
+  return i >= 0 && j > i ? css.slice(i, j) : ''; })();
 const CSS_PRE_PC = (() => {
   try { return execSync(`git show ${REF_PRE_PC}:frontend/css/app.css`, {cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore']}).toString() + '\n' + QUADRO_MED_CSS
-    + '\n' + PRIO_CSS + '\n' + MAPA_CSS; }
+    + '\n' + PRIO_CSS + '\n' + MAPA_CSS + '\n' + AG_CSS; }
   catch(e){ return null; }
 })();
 // variáveis de :root e do escopo .wrap / .wrap .ind em cada faixa (antes -> 90% -> 85%)

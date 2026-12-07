@@ -1215,7 +1215,7 @@ function pintaAgenda(us, tot, niv, ctx){
     th('Visitas', 'Clientes com visita hoje') + th('Já comprou', 'Já comprou no mês') + th('Pediu hoje', 'Sem compra no mês e pediu online hoje')+
     `<th scope="col" aria-sort="${so ? 'descending' : 'none'}"><button type="button" class="agOrd${so ? ' on' : ''}"`+
     ` title="${so ? 'Voltar à ordem do Mapa' : 'Ordenar por Restam (maior primeiro)'}">Restam${so ? ' ↓' : ''}</button></th>`+
-    th('Atendidos', '(Já comprou + Pediu hoje) ÷ Visitas') + `<th scope="col" class="agBar"><span class="agSr">Distribuição</span></th>`+
+    th('Atendidos', '(Já comprou + Pediu hoje) ÷ Visitas') + `<th scope="col" class="agBar"><span class="sr-only">Distribuição</span></th>`+
     `</tr></thead><tbody>${linhas.map(linha).join('')}</tbody></table></div>`;
   box.querySelector('.agOrd').onclick = () => {
     if(_dicaEl && box.contains(_dicaEl)) escondeDica();
