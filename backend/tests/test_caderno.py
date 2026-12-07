@@ -629,8 +629,8 @@ class TestE14NoRelatorio(unittest.TestCase):
         cls.e14 = cls.txt[cls.txt.index("## E14."):]
 
     def test_a_secao_sai_sem_erro(self):
-        self.assertIn("## E14. Pré-venda do último dia útil fechado", self.txt)
-        for t in ("E14a.", "E14b.", "E14c.", "E14d.", "E14e."):
+        self.assertIn("## E14. Pré-venda do último dia com faturamento", self.txt)
+        for t in ("E14z.", "E14a.", "E14b.", "E14c.", "E14d.", "E14e."):
             self.assertIn(t, self.e14)
         self.assertNotIn("**ERRO em E14", self.txt)
 
@@ -638,6 +638,23 @@ class TestE14NoRelatorio(unittest.TestCase):
         self.assertIn("nunca o relógio da máquina", self.e14)
         self.assertIn("naquele dia", self.e14)
         self.assertIn("rota da meta", self.e14)
+
+    def test_a_e14z_diz_a_data_e_como_foi_achada(self):
+        """A seção nova (07/12/2026): a data escolhida, o dia da semana, quantos dias voltou, o ANOMES dela, se
+        mudou em relação ao DATA_ONTEM, quantas consultas a busca levou e o tempo."""
+        z = self.e14[self.e14.index("E14z."):self.e14.index("E14a.")]
+        self.assertIn("09/10/2026", z)                                  # a última nota antes de 13/10
+        self.assertIn("sexta-feira", z)
+        self.assertIn("dias corridos atrás", z)
+        self.assertIn("`ANOMES_REF` dela", z)
+        self.assertIn("202610", z)
+        self.assertIn("consultas da busca", z)
+        self.assertIn("segundos da busca", z)
+        self.assertIn("mudou em relação ao `DATA_ONTEM`?", z)
+        self.assertIn("é o mês de referência?", z)
+        # neste cenário a data coincide com o DATA_ONTEM e está no mês de referência
+        self.assertNotIn("A data NÃO está no mês de referência", z)
+        self.assertIn("último dia com faturamento antes de hoje", z)
 
     def test_o_del_valle_frut_nao_sai_zerado(self):
         """A E14a soma os 6 indicadores de volume: `soma_por_gc` só conhece os 5 macros e zerava o Del Valle Frut."""

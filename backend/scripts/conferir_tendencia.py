@@ -43,11 +43,12 @@ nomes ou códigos de clientes) com:
      (modelo.neg_hoje) por gerência e macro, com o caso de cada rota x macro, as violações e o tempo (grava
      e12_neg_hoje.json); do payload gravado (`--e12 PAYLOAD`, ou junto da `--e11`; sem rede): Σ negHoje x Σ negRestante,
      nulls, violações, diferença contra a parte com rede e o tamanho antes x depois. Só totais e códigos de rota.
-  E14. pré-venda do último dia útil fechado e mês anterior INTEIRO (Caderno de Vendas, chaves PRE_VENDA e
-     MES_ANT_CHEIO do gerador/caderno.py): com rede, depois da E10. Pré-venda de volume por gerência ao lado do Vol
-     Real do mês, com a razão (E14a); pré-venda de cobertura por item e por gerência ao lado da cobertura do mês, com
-     as violações (E14b); mês anterior inteiro x o truncado da MES_ANTERIOR, com as violações por rota x item (E14c);
-     tempo de cada consulta nova e peso de cada chave no payload (E14d); rotas com null e por quê (E14e). Só relata.
+  E14. pré-venda do último dia com faturamento e mês anterior INTEIRO (Caderno de Vendas, chaves PRE_VENDA e
+     MES_ANT_CHEIO do gerador/caderno.py): com rede, depois da E10. A data escolhida e como foi achada (E14z);
+     pré-venda de volume por gerência ao lado do Vol Real do mês, com a razão (E14a); pré-venda de cobertura por item
+     e por gerência ao lado da cobertura do mês, com as violações (E14b); mês anterior inteiro x o truncado da
+     MES_ANTERIOR, com as violações por rota x item (E14c); tempo de cada consulta nova e peso de cada chave no
+     payload (E14d); rotas com null e por quê (E14e). Só relata.
   E17. online por DATA_MOVIMENTO (decisão da Karen de 04/12/2026: o online só com os pedidos depois do último dia
      útil fechado): E17a o online de hoje por data, dentro x fora do corte, por gerência e macro, mais a curva por
      dia da BAND e a sanidade contra o online que o gerador publica; E17b o Vol Real do mês com nota de HOJE
@@ -2482,7 +2483,15 @@ def caderno_conferencia(rel: Relatorio, cons: Consulta, estado: dict, anomes: st
     c = corte_mes_anterior(cal, linhas_cal)
     ant = c.anterior.strftime("%Y%m")
     lab_ref, lab_ant = calmod.rotulo_mes(c.ref), calmod.rotulo_mes(c.anterior)
-    dia = cal.data_ontem
+    # a data da pré-venda, como o gerador a acha: o último dia com faturamento antes de hoje (decisão da Karen de
+    # 07/12/2026), nunca o DATA_ONTEM e nunca o relógio. A busca é uma consulta agregada só por dia x status.
+    dia_pre = caderno.DiaPreVenda(cons, cal, gcs)
+    t_busca = time.monotonic()
+    dia = dia_pre.resolver()
+    t_busca = time.monotonic() - t_busca
+    med_busca = {"nome": "busca do último dia com faturamento (dia x status)", "s": t_busca,
+                 "erro": None if dia else dia_pre.motivo, "consultas": dia_pre.consultas, "linhas": None}
+    anomes_dia = dia_pre.anomes or anomes
     gc_rota = dict(estado["gc_rota_painel"])
     eventuais = dict(estado.get("eventuais", {}))
     seg_base = {(cl.rota, cl.pv): cl.segmento for cl in estado.get("clientes", [])}
@@ -2490,8 +2499,10 @@ def caderno_conferencia(rel: Relatorio, cons: Consulta, estado: dict, anomes: st
           f"Caderno de Vendas. **Nenhuma tela lê ainda.** Volume = `{CM.VOL_MES}` nos 6 agrupadores de volume "
           f"(5 macros + Del Valle Frut) com `{CM.NF_STATUS}` em M.STATUS_NF_REAL; cobertura = `{CM.COB_MES}` > 0 nos "
           "16 itens (ICS GC, Novos Negócios e as 3 chaves INC), sem NF cancelada, KS TT só nos 4 segmentos foco. "
-          f"A pré-venda é do **último dia útil fechado** (`DATA_ONTEM` do payload: {_d(dia) or 'nenhum'}), "
-          f"**nunca o relógio da máquina**; o volume dela vai pela **rota da meta** (`{CM.META_ROTA}`) e a cobertura "
+          f"A pré-venda é do **último dia com faturamento antes de hoje** ({_d(dia) or 'nenhum'}; decisão da "
+          "Karen de 07/12/2026, como o caderno antigo do SAC: sábado, domingo e feriado valem se houve nota), "
+          f"**nunca o relógio da máquina e nunca o `DATA_ONTEM`**; o volume dela vai pela **rota da meta** "
+          f"(`{CM.META_ROTA}`) e a cobertura "
           f"pela **rota em que a venda foi faturada** (`{CM.ROTA}`), de propósito. `{M.CHAVE_MES_ANT_CHEIO}` = "
           f"{lab_ant} INTEIRO, com o volume pela rota do cliente, como a `{M.CHAVE_MES_ANTERIOR}` (que não muda em "
           "nada). Só contagens, totais e códigos de rota.")
@@ -2513,10 +2524,10 @@ def caderno_conferencia(rel: Relatorio, cons: Consulta, estado: dict, anomes: st
 
     pre_vol = pre_cob = None
     if dia:
-        pre_vol = medir("pre_vol", f"pré-venda de volume {dia:%d/%m}, por rota da meta",
-                        lambda: caderno.consulta_volume(cons, anomes, gcs, CM.META_ROTA, dia))
-        pre_cob = medir("pre_cob", f"pré-venda de cobertura {dia:%d/%m}, rota x cliente",
-                        lambda: caderno.consulta_cobertura(cons, anomes, gcs, dia))
+        pre_vol = medir("pre_vol", f"pré-venda de volume {dia:%d/%m} ({anomes_dia}), por rota da meta",
+                        lambda: caderno.consulta_volume(cons, anomes_dia, gcs, CM.META_ROTA, dia))
+        pre_cob = medir("pre_cob", f"pré-venda de cobertura {dia:%d/%m} ({anomes_dia}), rota x cliente",
+                        lambda: caderno.consulta_cobertura(cons, anomes_dia, gcs, dia))
     cheio_vol = medir("cheio_vol", f"volume de {lab_ant} INTEIRO, por rota do cliente",
                       lambda: caderno.consulta_volume(cons, ant, gcs, CM.ROTA))
     cheio_cob = medir("cheio_cob", f"cobertura de {lab_ant} INTEIRO, rota x cliente",
@@ -2541,7 +2552,7 @@ def caderno_conferencia(rel: Relatorio, cons: Consulta, estado: dict, anomes: st
         cob, cob_ev, segs = caderno.cobertos_por_rota(lc)
         return caderno.Bloco(vol, vol_ev, cob, cob_ev, segs)
 
-    pre = bloco(pre_vol, pre_cob, CM.META_ROTA) if dia else caderno.Bloco(erro="sem dia útil fechado")
+    pre = bloco(pre_vol, pre_cob, CM.META_ROTA) if dia else caderno.Bloco(erro=dia_pre.motivo)
     cheio = bloco(cheio_vol, cheio_cob, CM.ROTA)
 
     def filtra_cob(r: str, por_ind: dict, segs: dict) -> dict:
@@ -2557,12 +2568,42 @@ def caderno_conferencia(rel: Relatorio, cons: Consulta, estado: dict, anomes: st
     rotas_pay = [r for svs in (base or {}).get("DATA", {}).values() for rs in svs.values() for r in rs]
     rotas = rotas_pay or sorted(gc_rota, key=_ordem_rota)
     disp, do_payload = disponiveis_do_payload(base, rotas)
-    d = caderno.Dados(dia, c.anterior, c.total_ant, pre, cheio)
+    d = caderno.Dados(dia, c.anterior, c.total_ant, pre, cheio, anomes_dia=dia_pre.anomes)
     ev_rotas = {r: gc for r, gc in gc_rota.items() if r == M.rota_eventuais(gc)} or eventuais
     k_pre, k_cheio, avisos = caderno.chaves(d, rotas, ev_rotas, disp, filtra_cob)
 
+    # E14z. a data da pré-venda e como foi achada --------------------------------------------------------------------
+    rel.h3("E14z. A data da pré-venda (último dia com faturamento antes de hoje)")
+    mesmo_mes = bool(dia) and dia.strftime("%Y%m") == anomes
+    rel.tabela(["item", "valor"], [
+        ["hoje (do calendário do payload)", _d(cal.hoje)],
+        ["data escolhida", (f"{_d(dia)} ({calmod.nome_dia(dia)})" if dia else "nenhuma")],
+        ["dias corridos atrás", dia_pre.dias_atras],
+        ["`ANOMES_REF` dela", dia_pre.anomes],
+        ["mês de referência do payload", f"{anomes} ({lab_ref})"],
+        ["é o mês de referência?", "sim" if mesmo_mes else "**não**"],
+        ["`DATA_ONTEM` (a regra de ATÉ 07/12/2026)", _d(cal.data_ontem) or "nenhum"],
+        ["mudou em relação ao `DATA_ONTEM`?", "não" if dia == cal.data_ontem else "**sim**"],
+        ["consultas da busca", dia_pre.consultas],
+        ["segundos da busca", f"{t_busca:.1f}"],
+        ["janela da procura", f"{M.PRE_VENDA_DIAS_ATRAS} dias (`M.PRE_VENDA_DIAS_ATRAS`)"],
+        ["como foi achada", dia_pre.motivo or "—"],
+    ])
+    rel.p(f"\nA busca é **uma consulta agregada só por `{CM.DATA}` x `{CM.NF_STATUS}`** (sem rota, sem agrupador "
+          f"e sem cliente), com a janela fechada no `$filter` e o Vol Real (`{CM.VOL_MES}` com `{CM.NF_STATUS}` em "
+          "M.STATUS_NF_REAL) > 0 na BAND; ela devolve poucas dezenas de linhas, então **não** é o caso da regra "
+          '"`DATA_MOVIMENTO` nunca no groupby", que fala de rota x agrupador x dia (~25 mil linhas e ~150 s por '
+          "medida). Na virada do mês a busca desce para o mês anterior (duas consultas) e as consultas da pré-venda "
+          "usam o `ANOMES_REF` **daquela** data. Sem nenhuma nota na janela, a chave fica fora, com aviso.")
+    if dia and not mesmo_mes:
+        rel.p(f"\n> **A data NÃO está no mês de referência** ({anomes}): é de {dia_pre.anomes}. Acontece no 1º "
+              "dia útil do mês (a última nota é do mês anterior) e no **fechamento** (o payload é de M-1 e hoje "
+              "está em M). A regra é a mesma de propósito (decisão da Karen de 07/12/2026), mas então as "
+              'comparações "o dia não pode passar o mês" da E14a e da E14b, e os avisos equivalentes de '
+              "`validacao.py`, **não se aplicam** — são meses diferentes.")
+
     # E14a. pré-venda de volume x Vol Real do mês --------------------------------------------------------------------
-    rel.h3(f"E14a. Pré-venda de volume ({_d(dia) or 'sem dia útil fechado'}) x Vol Real de {lab_ref}")
+    rel.h3(f"E14a. Pré-venda de volume ({_d(dia) or 'sem nenhum dia com faturamento'}) x Vol Real de {lab_ref}")
     if pre.erro:
         rel.p(f"Sem a pré-venda nesta execução ({pre.erro}).")
     else:
@@ -2577,7 +2618,9 @@ def caderno_conferencia(rel: Relatorio, cons: Consulta, estado: dict, anomes: st
                 cel.append(f"{_n(v_dia, 0)} / {_n(v_mes, 0)}" + (f" ({_razao(v_dia, v_mes)})" if v_mes else ""))
             linhas.append([g] + cel)
         rel.tabela(["gerência"] + [_rot(k) for k in VOL_CAD], linhas)
-        rel.p(f"\nCélula: **pré-venda do dia / Vol Real do mês (razão)**, em caixas. Sanidade: com o painel no dia "
+        rel.p(f"\nCélula: **pré-venda do dia / Vol Real do mês (razão)**, em caixas. Sanidade"
+              + ("" if mesmo_mes else f" (NÃO vale aqui: a data é de {dia_pre.anomes}, outro mês — ver E14z)")
+              + f": com o painel no dia "
               f"útil {cal.dia_ontem} de {cal.total_dias_uteis}, um dia sozinho deve ficar perto de "
               f"{_razao(1.0, float(cal.dia_ontem or 1))} do acumulado — nunca 0 e nunca mais que o mês. A pré-venda "
               "vai pela rota da META e o Vol Real do mês pela rota do CLIENTE: por rota os dois não se comparam; "
@@ -2608,7 +2651,9 @@ def caderno_conferencia(rel: Relatorio, cons: Consulta, estado: dict, anomes: st
         fora = [f"{_codigo(r)}/{_rot(k)} ({len(ks.get(k, ()))} x {len(cob_mes.get(r, {}).get(k, ()))})"
                 for r, ks in sorted(cob_dia.items(), key=lambda kv: _ordem_rota(kv[0])) for k in COB_CAD
                 if r in gc_rota and len(ks.get(k, ())) > len(cob_mes.get(r, {}).get(k, ()))]
-        rel.p(f"\nCobertura do dia maior que a do mês (impossível; as duas contam na rota da venda): "
+        rel.p(f"\nCobertura do dia maior que a do mês (impossível"
+              + ("" if mesmo_mes else f", mas a data é de {dia_pre.anomes}, outro mês — ver E14z")
+              + "; as duas contam na rota da venda): "
               f"**{len(fora)}** rota x item" + (": " + ", ".join(fora[:E14_MAX_VIOL]) if fora else "."))
 
     # E14c. mês anterior INTEIRO x MES_ANTERIOR (até o corte) --------------------------------------------------------
@@ -2650,7 +2695,8 @@ def caderno_conferencia(rel: Relatorio, cons: Consulta, estado: dict, anomes: st
     # E14d. tempo e peso ---------------------------------------------------------------------------------------------
     rel.h3("E14d. Tempo das consultas novas e peso no payload")
     rel.tabela(["consulta", "consultas", "linhas", "segundos", "erro"],
-               [[m["nome"], m["consultas"], m["linhas"], f"{m['s']:.1f}", m["erro"]] for m in med.values()])
+               [[m["nome"], m["consultas"], m["linhas"], f"{m['s']:.1f}", m["erro"]]
+                for m in [med_busca] + list(med.values())])
     base_b = len(saida.serializar(base)) if base else None
     rel.p("")
     linhas_peso = []
@@ -2666,7 +2712,8 @@ def caderno_conferencia(rel: Relatorio, cons: Consulta, estado: dict, anomes: st
           + (f"{_n(base_b / 1e6, 2)} MB." if base_b else "não encontrado.")
           + f" Limite de atenção: {LIMITE_PAYLOAD_MB:.0f} MB. O tempo acima é o da conferência (consultas em série); "
           "no gerador as quatro rodam em threads daemon junto com as do mês, com o limite de "
-          f"{M.CADERNO_LIMITE_S:.0f} s.")
+          f"{M.CADERNO_LIMITE_S:.0f} s, e a busca da data roda DENTRO da thread da 1ª consulta de pré-venda que a "
+          "pede (uma só por rodada: o `caderno.py` e o `caderno_itens.py` compartilham o `DiaPreVenda`).")
     for a in avisos:
         rel.p(f"- **Aviso de `caderno.chaves`:** {a}")
 
@@ -4877,7 +4924,7 @@ def conferir(cons: Consulta, hoje: date, rotas_extra: list[str] | None = None,
     etapa("E10 mês anterior", lambda: mes_anterior(rel, cons, estado, anomes, hoje, payload_base))
 
     # E14. pré-venda do dia e mês anterior inteiro (Caderno de Vendas: PRE_VENDA e MES_ANT_CHEIO) -----------------
-    rel.h("E14. Pré-venda do último dia útil fechado e mês anterior inteiro (Caderno de Vendas)")
+    rel.h("E14. Pré-venda do último dia com faturamento e mês anterior inteiro (Caderno de Vendas)")
     etapa("E14 Caderno", lambda: caderno_conferencia(rel, cons, estado, anomes, hoje, payload_base))
 
     # E15. itens da planilha de segmentação (chave CADERNO_ITENS: descoberta, meta, recorte, B2B e custo) -------------
