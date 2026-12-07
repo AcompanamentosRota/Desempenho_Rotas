@@ -1072,7 +1072,10 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   célula = a da linha da rota no cartão da folha da SUPERVISÃO**: `montaCaderno(P, {nivel:'sv', gc, sv, cartoes})` com os
   itens do consultor, e o placar lê a linha `cod === rota` de cada cartão — nenhuma conta nova (memo por sv+segmento).
   **Carteira (direita)**: clientes de `CADERNO_CLIENTES.ROTAS[rota]` na ordem do `CLIENTES_HOJE` (quem não está na agenda
-  vai para o fim); nome do `CLIENTES_HOJE`/`CLIENT_ROSTER`. ícone de celular (SVG em traço) com `b2b === 1`. VENDER (formas
+  vai para o fim); nome do `CLIENTES_HOJE`/`CLIENT_ROSTER` e, embaixo dele na coluna do nome (`.cadCvId`, 6,5 px, #444,
+  linha de 8 px = `CAD_CV.id`; 04/12/2026), `PV <pv> · <Segmento>` (`cadCvIdCliente`: o `SEGS[c[2]]` do KS TT com a 1ª
+  maiúscula, NFC; sem segmento, só o PV; PV e nome na folha estão autorizados, R-BO-11, mas NUNCA em PR, commit, log de
+  teste ou captura). ícone de celular (SVG em traço) com `b2b === 1`. VENDER (formas
   cinza, rótulo `CAD_ROTULOS` + qtd em negrito, 1 casa) = itens de VOLUME da folha no `vender` com meta > 0, pelo NOME em
   `IND_VOL`, ordem da folha; nunca faturamento nem `VOL DEL VALLE FRUT` (`CAD_CV_FORA_VENDER`); `null` = "meta do dia não
   carregada", `[]` = nada. POSITIVAR (formas pretas) = itens de COBERTURA da folha com bit 0 em `cobertos` (índice do NOME
@@ -1083,19 +1086,33 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   e a folha só com o placar. **O payload da main de 02/12/2026 está em fechamento e sem a chave** (só o caminho
   indisponível foi conferido com dado real; a carteira, com o sintético 'cadvend' e com uma carteira SIMULADA sobre as
   agendas reais, só para a geometria).
-  **Quebra e verso**: `CAD_CV.maxClientes` (20) é a CONSTANTE ÚNICA (quebra, testes e documentação leem dela; os testes
-  leem o número do próprio arquivo); a quebra também é pela ALTURA, por constantes (`CAD_CV.corpo` 660 = `--cv-corpo` do
-  CSS, título da carteira 16, cliente = 8 + 12 por linha), com as larguras estimadas POR CIMA (`CAD_CV_EM`, a Inter no peso
-  800, medida no Chromium, +2%); a Parte AS e a conferência real medem que nenhum cliente fica mais alto que o previsto
-  (`data-alt`). Cliente nunca partido; placar repetido; rota com número ÍMPAR de folhas ganha o verso (`verso: true`, só o
-  cabeçalho). 20 clientes de duas linhas (32 px) = 640 de 644 px úteis: cabem; 25 não (só se forem de uma linha). Placar
-  maior que o corpo (não acontece hoje) = a folha cresce, nunca corta.
+  **Frente e verso (KO de 04/12/2026)**: as folhas alternam FRENTE (ímpares: cabeçalho + placar + carteira, até
+  `CAD_CV.maxClientes` = 20) e VERSO (pares: cabeçalho + carteira em DUAS colunas `.cadCvCorpoVerso` + rodapé, SEM o
+  placar, até `CAD_CV.maxClientesVerso` = 40 = 2 × maxClientes; coluna da esquerda e depois a da direita, que só existe com
+  cliente); as duas são constantes ÚNICAS (os testes leem os números do próprio arquivo). PREMISSA: duas colunas (a Karen
+  pode preferir uma larga). Cada coluna do verso tem 532,5 px no CSS (a da frente 545) e a conta usa `CAD_CV.verso.larg`
+  525 (a da frente, `carteira.larg` 540): cada cliente tem `altura` (frente) e `alturaVerso`, e o `data-alt` é o do lado
+  em que ele está. A quebra também é pela ALTURA, por constantes (`CAD_CV.corpo` 660 = `--cv-corpo` do CSS, título da
+  carteira 16, cliente = 8 + max(12 × linhas do nome + 8 × linhas do PV, 12 × linhas da 1ª faixa) + 12 × linhas da 2ª),
+  com as larguras estimadas POR CIMA (`CAD_CV_EM`, a Inter no peso 800, medida no Chromium, +2%); as Partes AS/AV e a
+  conferência real medem que nenhum cliente fica mais alto que o previsto (`data-alt`). Cliente nunca partido; placar
+  repetido em toda FRENTE; folha = `{verso, vazio, colunas, clientes, placar}` (`data-verso="1"` em todo verso,
+  `data-vazio="1"` + `.cadCvVazio` no verso em BRANCO, só o cabeçalho): rota com número ÍMPAR de folhas ganha no fim o
+  verso em branco (R-BO-10), então toda rota começa numa frente também no PDF da SV e da GC. Cliente leve (nome + PV) =
+  28 px: 20 cabem na frente (560 de 644); o típico de 40 px, 16. Medido com carteira SIMULADA sobre o payload real de
+  04/12/2026 (a chave ainda não existe): 1ª frente das rotas com > 20 clientes 15,4 → 12,8 (típica), 14,0 → 12,9 (pior
+  caso); verso cheio 24-28; folhas 606 → 492 (típica) e 670 → 484 (pior). Placar maior que o corpo (não acontece hoje)
+  = a folha cresce, nunca corta.
   **PDF**: `#cadCvPdf` + `#cadCvEsc` (rota | supervisão | gerência; `cadCvEscopoPdf`, pura), A4 PAISAGEM 1123x794,
   molde do `exporta` do Caderno; `Caderno_Vendedor_<ROTA|SV|GC>_AAAAMMDD.pdf` com a data de `CADERNO_CLIENTES.DATA` (sem
   ela, `RT.diaArq()`), `title` = `Caderno do Vendedor · <escopo> · dia útil D/T`, `.cadFolio` "Folha X de Y" do PDF.
   **Matinal e puro**: `montaCadernoVendedor(P, {gc, sv, rota} | {rotas:[...]})` sem DOM, ONLINE, campos de hoje nem Date.
   CSS: no bloco do Caderno, seletores `.cadCv*` (e `.cadCv .cadTag` a 6,5 px; nenhuma letra abaixo de 6,5 px na folha).
-  Testes: Parte AS do front.test.js (variantes `cadvend`/`semcc`; planilha do vendedor servida com as rotas do sintético
+  Testes: Parte AV do front.test.js (frente e verso e a linha do PV; variante `cvverso` = rotas de 1, 20, 21, 60 e 61
+  clientes leves, `CV_INV.montaCvVerso`; PV e segmento recontados por `CV_INV.idEsperado`); com dado real, os (9) e (10)
+  do bloco do vendedor do `conferencia_real.test.js` (antes x depois contra `ddb5710` com carteira simulada pior caso e
+  típica, `carteiraSimulada`/`carteiraTipica`: clientes e números iguais e só redistribuídos, placar da frente igual,
+  folhas de GC/SV iguais; PDF real da G2 antes x depois). Parte AS do front.test.js (variantes `cadvend`/`semcc`; planilha do vendedor servida com as rotas do sintético
   por `CV_INV.planilhaCvTeste` — a 411 do sintético coincide com uma rota real e tem página), `frontend/tests/
   caderno_vendedor_invariantes.js` (recontagem independente: itens, carteira, folhas; `LE_SV_ROTA`/`LE_CV`/`GEO_CV`;
   `carteiraSimulada`) e o bloco "Caderno do vendedor com dado real" do `conferencia_real.test.js` ((1)-(8): células = a folha

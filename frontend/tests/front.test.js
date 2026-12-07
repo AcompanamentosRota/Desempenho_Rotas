@@ -269,6 +269,13 @@ before(async () => {
     fs.copyFileSync(path.join(DADOS.normal, 'online.json'), path.join(dir, 'online.json'));
     DADOS[nome] = dir;
   }
+  // frente e verso do Caderno do vendedor (Parte AV): o 'cadvend' com rotas de 1, 20, 21, 60 e 61 clientes leves
+  const cvverso = path.join(tmp, 'cvverso');
+  fs.mkdirSync(cvverso);
+  fs.writeFileSync(path.join(cvverso, 'payload.json'),
+    JSON.stringify(CV_INV.montaCvVerso(JSON.parse(fs.readFileSync(path.join(DADOS.cadvend, 'payload.json'), 'utf-8')))));
+  fs.copyFileSync(path.join(DADOS.normal, 'online.json'), path.join(cvverso, 'online.json'));
+  DADOS.cvverso = cvverso;
   // aba Executiva (Parte W): o cenário do Todos a Bordo com clientes sem compra no mês (o sintético compra tudo)
   const exec = path.join(tmp, 'exec');
   fs.mkdirSync(exec);
@@ -13658,7 +13665,7 @@ describe('Parte AR — Caderno de Vendas: PDF real (html2canvas + jsPDF)',
    é o REAL com as rotas do sintético no escoposRota (CV_INV.planilhaCvTeste); os itens do consultor são os reais.
    A recontagem da carteira e dos itens é a do caderno_vendedor_invariantes.js, que não usa nenhuma função do front. */
 const PLCV_TESTE = () => CV_INV.planilhaCvTeste(fs.readFileSync(path.join(DIR_JS, 'caderno_planilha_cv.js'), 'utf-8'));
-const MAX_CV = CV_INV.maxClientes(DIR_JS);
+const MAX_CV = CV_INV.maxClientes(DIR_JS), MAX_CV_VERSO = CV_INV.maxClientesVerso(DIR_JS);
 const PL_GC = () => CAD_INV.lePlanilha(DIR_JS);
 const ROT_CV = () => CV_INV.rotulos(DIR_JS);
 // main no início desta etapa: o Caderno de GC e de SV tem de sair IDÊNTICO ao dela (tela, PDF e montaCaderno)
@@ -13808,54 +13815,71 @@ describe('Parte AS — Caderno do vendedor: montaCadernoVendedor (função pura,
     assert.ok(iguais >= 20 && rec >= 20, `itens iguais à folha da SV: ${iguais}; Meta/Real recontados: ${rec}`);
   });
 
-  test('(6) folhas: até CAD_CV.maxClientes e até a altura; cliente nunca partido; verso quando ímpar (R-BO-10)', () => {
+  test('(6) folhas: frente até CAD_CV.maxClientes, verso em duas colunas até maxClientesVerso; nunca partido; R-BO-10', () => {
     const p = payloadCad('cadvend'), ctx = contextoCv();
     assert.equal(ctx.CAD_CV.maxClientes, MAX_CV, 'a constante única do topo do arquivo');
+    assert.equal(ctx.CAD_CV.maxClientesVerso, MAX_CV_VERSO, 'o teto do verso, também uma constante só');
+    assert.equal(MAX_CV_VERSO, 2 * MAX_CV, 'verso = 2 × frente');
     const cabe = ctx.CAD_CV.corpo - ctx.CAD_CV.carteira.titulo;
-    const conta = (gc, r) => { const m = rotaCv(p, gc, r, ctx);
-      return [m.folhas.filter(f => !f.verso).length, m.folhas.length, m]; };
-    // os três casos do pedido, com clientes de perfil simples (uma linha de formas em cima e uma embaixo)
-    assert.deepEqual(conta('G2', 'G211').slice(0, 2), [1, 2], '20 clientes: 1 folha + o verso');
-    assert.deepEqual(conta('G2', 'G212').slice(0, 2), [2, 2], '21 clientes: 2 folhas');
-    assert.deepEqual(conta('G2', 'G221').slice(0, 2), [3, 4], '41 clientes: 3 folhas + o verso');
+    const forma = m => m.folhas.map(f => f.vazio ? 'V0' : f.verso ? 'V' + f.colunas.map(c => c.length).join('+') : 'F' + f.clientes.length);
+    // clientes de perfil simples (40 px com a linha do PV): 16 na frente, o resto no verso
+    assert.deepEqual(forma(rotaCv(p, 'G2', 'G211', ctx)), ['F16', 'V4'], '20 clientes: frente 16 + verso 4');
+    assert.deepEqual(forma(rotaCv(p, 'G2', 'G221', ctx)), ['F17', 'V17+7'], '41 clientes: frente 17 + verso em duas colunas');
+    assert.deepEqual(forma(rotaCv(p, 'AT', 'AT22', ctx)), ['F12', 'V0'], '12 clientes: frente + verso em branco');
     for(const [gc, r] of [['G2', 'G211'], ['G2', 'G212'], ['G2', 'G221'], ['G2', 'G222'], ['AT', 'AT21'], ['AT', 'AT22']]){
-      const [n, total, m] = conta(gc, r);
-      assert.equal(total % 2, 0, `${r}: número par de folhas`);
-      assert.equal(m.folhas.some(f => f.verso), n % 2 === 1, `${r}: verso só com número ímpar`);
-      const v = m.folhas.find(f => f.verso);
-      if(v){ assert.equal(v.parte, total); assert.deepEqual([v.clientes.length, v.placar.length], [0, 0], `${r}: verso só com o cabeçalho`); }
-      const normais = m.folhas.filter(f => !f.verso);
-      assert.deepEqual(normais.flatMap(f => f.clientes.map(c => c.pv)), m.clientes.map(c => c.pv), `${r}: ninguém some nem repete`);
-      for(const f of normais){
-        assert.ok(f.clientes.length <= MAX_CV, `${r}/${f.parte}: ${f.clientes.length} > ${MAX_CV}`);
-        assert.ok(f.clientes.reduce((a, c) => a + c.altura, 0) <= cabe || f.clientes.length === 1, `${r}/${f.parte}: cabe na altura`);
-        assert.deepEqual(f.placar, normais[0].placar, `${r}: o placar se repete`);
+      const m = rotaCv(p, gc, r, ctx);
+      assert.equal(m.folhas.length % 2, 0, `${r}: número par de folhas`);
+      m.folhas.forEach((f, i) => {
+        assert.equal(f.verso, i % 2 === 1, `${r}/${f.parte}: frente nas ímpares, verso nas pares`);
+        assert.equal(f.placar.length > 0, !f.verso, `${r}/${f.parte}: placar só na frente`);
+        assert.equal(f.parte, i + 1); assert.equal(f.partes, m.folhas.length);
+      });
+      const v = m.folhas.find(f => f.vazio);
+      if(v){ assert.equal(v.parte, m.folhas.length, `${r}: o verso em branco é o último`);
+        assert.deepEqual([v.clientes.length, v.placar.length, v.colunas.length], [0, 0, 0], `${r}: verso em branco só com o cabeçalho`); }
+      assert.equal(!!v, m.folhas.filter(f => !f.vazio).length % 2 === 1, `${r}: verso em branco só com número ímpar`);
+      const cheias = m.folhas.filter(f => !f.vazio);
+      assert.deepEqual(cheias.flatMap(f => f.clientes.map(c => c.pv)), m.clientes.map(c => c.pv), `${r}: ninguém some nem repete`);
+      for(const f of cheias){
+        assert.deepEqual(f.clientes.map(c => c.pv), f.colunas.flat().map(c => c.pv), `${r}/${f.parte}: esquerda e depois direita`);
+        if(!f.verso){
+          assert.ok(f.clientes.length <= MAX_CV, `${r}/${f.parte}: ${f.clientes.length} > ${MAX_CV}`);
+          assert.ok(f.clientes.reduce((a, c) => a + c.altura, 0) <= cabe || f.clientes.length === 1, `${r}/${f.parte}: cabe na altura`);
+          assert.deepEqual(f.placar, m.folhas[0].placar, `${r}: o placar se repete nas frentes`);
+        } else {
+          assert.ok(f.clientes.length <= MAX_CV_VERSO, `${r}/${f.parte}: ${f.clientes.length} > ${MAX_CV_VERSO}`);
+          assert.ok(f.colunas.length <= 2 && f.colunas.every(g => g.length > 0), `${r}/${f.parte}: uma ou duas colunas`);
+          for(const g of f.colunas) assert.ok(g.reduce((a, c) => a + c.alturaVerso, 0) <= cabe || g.length === 1,
+            `${r}/${f.parte}: cada coluna cabe na altura`);
+        }
       }
     }
-    // a rota pesada leva MENOS clientes por folha (2ª linha de formas): a quebra é pela altura
-    const [, , g] = conta('G2', 'G222');
-    assert.ok(g.folhas.filter(f => !f.verso)[0].clientes.length < Math.min(MAX_CV, g.clientes.length),
-      'cliente mais alto = menos clientes na folha');
-    // a constante é o único botão: com 5 por folha, os 20 da G211 viram 4 folhas (par: sem verso)
+    // a rota pesada leva MENOS clientes na frente (2ª linha de formas): a quebra é pela altura
+    const g = rotaCv(p, 'G2', 'G222', ctx);
+    assert.ok(g.folhas[0].clientes.length < Math.min(MAX_CV, g.clientes.length), 'cliente mais alto = menos clientes na frente');
+    // a linha do PV conta na altura: o cliente mais leve (nome + PV, nada embaixo) tem 28 px, contra 20 sem ela
+    const K = ctx.CAD_CV.carteira, ID = ctx.CAD_CV.id;
+    assert.equal(K.pad + K.linha + ID.linha, 28);
+    // as constantes são o único botão: com 5 na frente e 10 no verso, os 20 da G211 = 5 + 10 + 5 + o verso em branco
     const js = fs.readFileSync(path.join(DIR_JS, 'caderno_vendedor.js'), 'utf-8');
     assert.equal((js.match(/maxClientes:\s*\d+/g) || []).length, 1, 'um lugar só');
-    const ctx5 = contextoCv(null, js.replace(/maxClientes:\s*\d+/, 'maxClientes: 5'));
-    const m5 = rotaCv(p, 'G2', 'G211', ctx5);
-    assert.deepEqual(m5.folhas.map(f => f.clientes.length), [5, 5, 5, 5]);
-    // 25 (o valor que a Karen pode querer): com clientes de duas linhas a altura manda e a folha leva menos que 25
+    assert.equal((js.match(/maxClientesVerso:\s*\d+/g) || []).length, 1, 'um lugar só (verso)');
+    const ctx5 = contextoCv(null, js.replace(/maxClientes:\s*\d+/, 'maxClientes: 5').replace(/maxClientesVerso:\s*\d+/, 'maxClientesVerso: 10'));
+    assert.deepEqual(forma(rotaCv(p, 'G2', 'G211', ctx5)), ['F5', 'V10', 'F5', 'V0']);
+    // 25 (o valor que a Karen pode querer): com clientes de duas linhas a altura manda e a frente leva menos que 25
     const ctx25 = contextoCv(null, js.replace(/maxClientes:\s*\d+/, 'maxClientes: 25'));
     const m25 = rotaCv(p, 'G2', 'G221', ctx25);
-    const porFolha = m25.folhas.filter(f => !f.verso).map(f => f.clientes.length);
-    console.log(`# Caderno do vendedor: com maxClientes 25, 41 clientes de 2 linhas (${m25.clientes[0].altura} px) = ` +
-      `${porFolha.join(' + ')} por folha (altura útil da carteira ${cabe} px)`);
-    assert.ok(porFolha[0] < 25, 'com 25, clientes de duas linhas não cabem todos na altura');
+    console.log(`# Caderno do vendedor: com maxClientes 25, 41 clientes de 2 linhas (${m25.clientes[0].altura} px com a ` +
+      `linha do PV) = ${forma(m25).join(' · ')} (altura útil da carteira ${cabe} px)`);
+    assert.ok(m25.folhas[0].clientes.length < 25, 'com 25, clientes de duas linhas não cabem todos na altura');
   });
 
   test('(7) sem a chave (fechamento, dia não útil, payload antigo): placar e a frase da carteira; fechamento sem Tend.', () => {
     const q = payloadCad('semcc');
     const m = rotaCv(q, 'G2', 'G211');
     assert.equal(m.disponivel, false);
-    assert.deepEqual([m.clientes.length, m.folhas.length, m.folhas[1].verso], [0, 2, true], 'uma folha e o verso');
+    assert.deepEqual([m.clientes.length, m.folhas.length, m.folhas[1].verso, m.folhas[1].vazio], [0, 2, true, true],
+      'uma frente e o verso em branco');
     assert.ok(m.placar.length > 0, 'o placar sai mesmo sem a carteira');
     assert.ok(!m.cab.pessoas.some(([r]) => r === 'Gerente'), 'sem GERENTE_NOMES o rótulo sai');
     assert.equal(m.cab.dia, `Dia útil ${q.DIA_HOJE} de ${q.TOTAL_DIAS_UTEIS}`, 'sem a chave, só o dia útil');
@@ -13992,7 +14016,7 @@ describe('Parte AS — Caderno do vendedor no navegador', {skip: pular}, () => {
       for(const r of rotas){
         await vaiRota(page, gc, sv, r);
         const folhas = await page.evaluate(CV_INV.LE_CV);
-        linhas.push(CV_INV.confereRota(p, PL, PLCV, ROT, gc, sv, r, folhas, cards[r], MAX_CV));
+        linhas.push(CV_INV.confereRota(p, PL, PLCV, ROT, gc, sv, r, folhas, cards[r], MAX_CV, MAX_CV_VERSO));
         assert.deepEqual(await page.evaluate(CV_INV.GEO_CV), [], `${r}: geometria`);
         assert.ok(folhas.every(f => f.w === 1123), `${r}: A4 paisagem (1123 px)`);
       }
@@ -14052,13 +14076,14 @@ describe('Parte AS — Caderno do vendedor no navegador', {skip: pular}, () => {
     await vaiRota(page, 'G2', 'SV.G2.2', 'G221');
     const r = await page.evaluate(() => Object.fromEntries(['rota', 'sv', 'gc'].map(t =>
       [t, CV.paginas(P, t, CAD.escopoCaderno()).map(f => f.rota + (f.verso ? '*' : ''))])));
-    assert.deepEqual(r.rota, ['G221', 'G221', 'G221', 'G221*']);
+    // a rota G221 (41 clientes): frente 17 + verso com os 24 restantes em duas colunas
+    assert.deepEqual(r.rota, ['G221', 'G221*']);
     assert.deepEqual([...new Set(r.sv.map(x => x.replace('*', '')))], ['G221', 'G222']);
     assert.deepEqual([...new Set(r.gc.map(x => x.replace('*', '')))], ['G211', 'G212', 'G221', 'G222']);
     // página: a folha crua (sem a .cadRola) e o "Folha X de Y" do PDF inteiro
-    const html = await page.evaluate(() => CV.paginaHtml(CV.paginas(P, 'rota', CAD.escopoCaderno())[0], 1, 4));
+    const html = await page.evaluate(() => CV.paginaHtml(CV.paginas(P, 'rota', CAD.escopoCaderno())[0], 1, 2));
     assert.match(html, /^<div class="cadCvPag"><section class="cadCv"/);
-    assert.match(html, /<div class="cadFolio">Folha 1 de 4<\/div><\/div>$/);
+    assert.match(html, /<div class="cadFolio">Folha 1 de 2<\/div><\/div>$/);
     // nome do arquivo: a data da carteira (payload), nunca o relógio
     assert.equal(await page.evaluate(() => CV.diaArq(P)), payloadCad('cadvend').CADERNO_CLIENTES.DATA.replace(/-/g, ''));
     assert.deepEqual(erros, []);
@@ -14165,6 +14190,131 @@ describe('Parte AS — Caderno do vendedor: PDF real (html2canvas + jsPDF)',
       await page.waitForFunction(() => !document.getElementById('cadCvPdf').hasAttribute('aria-busy'));
     }
     assert.deepEqual(erros.filter(e => !/net::ERR_FAILED|cdnjs/.test(e)), []);
+    await ctx.close();
+  });
+});
+
+/* ---------- Parte AV — Caderno do vendedor: PV e segmento na carteira; frente e verso (04/12/2026) ----------
+   Variante 'cvverso' (CV_INV.montaCvVerso): rotas com 1, 20, 21, 60 e 61 clientes LEVES (28 px: o nome e a linha
+   do PV), para a quebra ser pelo teto: frente até CAD_CV.maxClientes (20) com o placar; verso SEM o placar, a carteira
+   em duas colunas, até CAD_CV.maxClientesVerso (40); número ímpar de folhas = verso em branco no fim (R-BO-10). */
+const FORMA_VERSO = {G211: ['F1', 'V0'], G212: ['F20', 'V0'], G221: ['F20', 'V1'], G222: ['F20', 'V23+17'],
+  AT22: ['F20', 'V23+17', 'F1', 'V0']};
+const formaCv = fl => fl.map(f => f.vazio ? 'V0' : f.verso ? 'V' + (f.porColuna || f.colunas.map(c => c.length)).join('+')
+  : 'F' + f.clientes.length);
+const GC_VERSO = r => r.startsWith('AT') ? 'AT' : 'G2';
+
+describe('Parte AV — Caderno do vendedor: PV e segmento; frente e verso (montaCadernoVendedor)', {skip: !temPython && 'sem Python'}, () => {
+  test('(1) 1, 20, 21, 60 e 61 clientes: frente cheia, verso cheio e verso em branco; folhas pares; ninguém some', () => {
+    const p = payloadCad('cvverso'), ctx = contextoCv();
+    assert.deepEqual([MAX_CV, MAX_CV_VERSO], [20, 40]);
+    for(const [r, esp] of Object.entries(FORMA_VERSO)){
+      const m = rotaCv(p, GC_VERSO(r), r, ctx);
+      assert.deepEqual(formaCv(m.folhas), esp, r);
+      assert.equal(m.clientes.length, CV_INV.ROTAS_VERSO[r]);
+      assert.deepEqual(m.folhas.filter(f => !f.vazio).flatMap(f => f.clientes.map(c => c.pv)), m.clientes.map(c => c.pv), r);
+      assert.ok(m.folhas.every((f, i) => f.verso === (i % 2 === 1) && (f.placar.length > 0) === !f.verso), `${r}: placar só na frente`);
+      assert.ok(m.folhas.every(f => f.rod.visitas === CV_INV.ROTAS_VERSO[r]), `${r}: Visitas realizadas / N`);
+    }
+    // o PDF da gerência: cada rota começa numa frente (página ímpar do PDF)
+    const todas = montaCv(p, {rotas: ctx.cadCvEscopoPdf(vigiaCad(p), 'gc', 'G2', '', '')}, ctx);
+    let pag = 0;
+    for(const r of todas.rotas){ assert.equal(pag % 2, 0, `${r.rota}: começa numa frente`); pag += r.folhas.length; }
+    assert.equal(todas.folhas.length, pag);
+  });
+
+  test('(2) PV e segmento de cada cliente = os do payload (CLIENTES_HOJE + SEGS), sem segmento = só o PV', () => {
+    let n = 0, semSeg = 0;
+    for(const nome of ['cadvend', 'cvverso']){
+      const p = payloadCad(nome), ctx = contextoCv();
+      for(const [gc, sv, r] of [['G2', 'SV.G2.1', 'G211'], ['G2', 'SV.G2.1', 'G212'], ['G2', 'SV.G2.2', 'G221'],
+                                ['G2', 'SV.G2.2', 'G222'], ['AT', 'SV.AT.2', 'AT22']]){
+        for(const c of rotaCv(p, gc, r, ctx).clientes){
+          assert.equal(c.id, CV_INV.idEsperado(p, r, c.pv), `${nome}/${r}`);
+          assert.match(c.id, /^PV \d+( · [A-ZÀ-Ú][^ ].*)?$/, `${nome}/${r}: formato`);
+          n++; if(c.id === `PV ${c.pv}`) semSeg++;
+        }
+      }
+    }
+    assert.ok(n > 150 && semSeg > 0, `clientes ${n}, sem segmento ${semSeg}`);
+    // a 1ª letra maiúscula, também com o SEGS todo em maiúsculas ou minúsculas, e o acento inteiro (NFC)
+    const ctx = contextoCv(), q = payloadCad('cvverso');
+    q.SEGS = q.SEGS.map((x, i) => i === 0 ? 'BOTECO' : i === 1 ? 'lj. conveniências'.normalize('NFD') : x);
+    const m = rotaCv(q, 'G2', 'G222', ctx);
+    assert.equal(m.clientes.find(c => q.CLIENTES_HOJE.G222.find(x => String(x[0]) === c.pv)[2] === 0).id.split(' · ')[1], 'Boteco');
+    const lj = m.clientes.find(c => q.CLIENTES_HOJE.G222.find(x => String(x[0]) === c.pv)[2] === 1).id.split(' · ')[1];
+    assert.equal(lj, 'Lj. conveniências'.normalize('NFC'));
+    console.log(`# Parte AV: ${n} clientes com PV e segmento recontados (${semSeg} sem segmento = só o PV)`);
+  });
+});
+
+describe('Parte AV — Caderno do vendedor: frente e verso no navegador', {skip: pular}, () => {
+  const TROCA_CV = {'/js/caderno_planilha_cv.js': CV_INV.planilhaCvTeste};
+  const escolhe = async (page, campo, valor) => {
+    if(campo === 'cadGc' && await page.$('#bosGcMenu')) await page.selectOption('#bosGcMenu', 'gc:' + valor);
+    else await page.selectOption('#' + campo, valor);
+    await page.waitForFunction(([c, v]) => document.getElementById(c).value === v, [campo, valor]);
+  };
+  async function vai(page, gc, sv, rota){
+    if(await page.inputValue('#cadGc') !== gc) await escolhe(page, 'cadGc', gc);
+    if(await page.inputValue('#cadNivel') !== 'cv') await escolhe(page, 'cadNivel', 'cv');
+    if(await page.inputValue('#cadSv') !== sv) await escolhe(page, 'cadSv', sv);
+    if(await page.inputValue('#cadRota') !== rota) await escolhe(page, 'cadRota', rota);
+    await page.waitForFunction(r => document.querySelector('#cadFolhas .cadCv') &&
+      [...document.querySelectorAll('#cadFolhas .cadCv')].every(f => f.dataset.rota === r), rota);
+  }
+
+  test('(3) cada rota: invariantes (recontagem), geometria, verso sem placar e as duas colunas com o desenho da frente', async () => {
+    const {page, ctx, erros} = await abre('cvverso', {entrar: 'bo', troca: TROCA_CV});
+    await page.click('#boAba-caderno');
+    await page.waitForFunction(() => document.getElementById('cadFolhas').innerHTML !== '');
+    const p = payloadCad('cvverso'), PL = PL_GC(), PLCV = CV_INV.lePlanilhaCv(null, PLCV_TESTE()), ROT = ROT_CV();
+    const linhas = [];
+    for(const [gc, sv, r] of [['G2', 'SV.G2.1', 'G211'], ['G2', 'SV.G2.1', 'G212'], ['G2', 'SV.G2.2', 'G221'],
+                              ['G2', 'SV.G2.2', 'G222'], ['AT', 'SV.AT.2', 'AT22']]){
+      await vai(page, gc, sv, r);
+      const fl = await page.evaluate(CV_INV.LE_CV);
+      linhas.push(CV_INV.confereRota(p, PL, PLCV, ROT, gc, sv, r, fl, {}, MAX_CV, MAX_CV_VERSO));
+      assert.deepEqual(formaCv(fl), FORMA_VERSO[r], r);
+      assert.deepEqual(await page.evaluate(CV_INV.GEO_CV), [], `${r}: geometria`);
+      // as colunas do verso: mesma largura entre si, e o cliente com a mesma grade da frente (nome | formas | pos)
+      const g = await page.evaluate(() => {
+        const tr = el => getComputedStyle(el).gridTemplateColumns.split(' ');
+        const fr = document.querySelector('.cadCv:not(.cadCvVerso) .cadCvCli'),
+              vs = [...document.querySelectorAll('.cadCvVerso:not(.cadCvVazio) .cadCvCart')];
+        return {larg: vs.map(c => Math.round(c.getBoundingClientRect().width * 10) / 10),
+          frente: fr ? [tr(fr)[0], tr(fr)[2]] : null,
+          verso: [...document.querySelectorAll('.cadCvVerso .cadCvCli')].map(c => [tr(c)[0], tr(c)[2]].join(' '))};
+      });
+      if(g.larg.length === 2) assert.equal(g.larg[0], g.larg[1], `${r}: as duas colunas do verso com a mesma largura`);
+      assert.ok(g.verso.every(x => x === g.frente.join(' ')), `${r}: cliente do verso com a grade da frente`);
+      assert.ok(fl.every(f => f.w === 1123 && f.h === 794), `${r}: A4 paisagem`);
+    }
+    console.log('# Parte AV | rota | clientes | folhas | verso em branco |');
+    for(const l of linhas) console.log(`# | ${l.rota} | ${l.clientes} | ${l.folhas} | ${l.verso} |`);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(4) PDF da gerência e da supervisão: Folha X de Y certo e toda rota numa página ímpar', async () => {
+    const {page, ctx, erros} = await abre('cvverso', {entrar: 'bo', troca: TROCA_CV});
+    await page.click('#boAba-caderno');
+    await page.waitForFunction(() => document.getElementById('cadFolhas').innerHTML !== '');
+    await vai(page, 'AT', 'SV.AT.2', 'AT22');
+    for(const t of ['sv', 'gc']){
+      const r = await page.evaluate(t => {
+        const fs = CV.paginas(P, t, CAD.escopoCaderno());
+        const ini = {};
+        fs.forEach((f, i) => { if(!(f.rota in ini)) ini[f.rota] = i + 1; });
+        const html = fs.map((f, i) => CV.paginaHtml(f, i + 1, fs.length));
+        return {n: fs.length, ini, folio: html.map(h => (/Folha (\d+) de (\d+)/.exec(h) || []).slice(1).join('/')),
+          placar: fs.map(f => !f.verso && f.placar.length > 0)};
+      }, t);
+      assert.ok(Object.values(r.ini).every(i => i % 2 === 1), `${t}: rotas começam em página ímpar (${JSON.stringify(r.ini)})`);
+      assert.deepEqual(r.folio, r.folio.map((_, i) => `${i + 1}/${r.n}`), `${t}: Folha X de Y`);
+      assert.deepEqual(r.placar, r.placar.map((_, i) => i % 2 === 0), `${t}: placar só nas páginas ímpares`);
+    }
+    assert.deepEqual(erros, []);
     await ctx.close();
   });
 });

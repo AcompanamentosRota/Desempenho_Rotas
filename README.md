@@ -628,7 +628,8 @@ Venda Zero não entra. Tags FOCO (KS TT) e FOCO 600 (Cervejas 600ml Retornável)
 VENDEDOR" ou vazio = "Sem vendedor"); e a caixa "Dia útil `DIA_ONTEM` de `T` · ritmo esperado `PACE_ONTEM_PCT`%"
 (no fechamento, "Fechamento `<mês>`").
 
-**À esquerda: "Desempenho da rota no mês"** — repetido em todas as folhas da rota. Blocos **Volume**,
+**À esquerda: "Desempenho da rota no mês"** — repetido em todas as **frentes** da rota (o verso não tem o placar;
+"Frente e verso", abaixo). Blocos **Volume**,
 **Faturamento** (B2B em R$) e **Cobertura**; uma linha por item, o nome e, embaixo e menores, os selos. Colunas
 **R. M.A · Meta · Real · Dif · % · Tend. (cobertura: Ritmo) · Pré-v. · Meta dia**. Ao lado do %: **▼ cheio = atrás**
 e **△ contorno = no ritmo** (a regra do ATRÁS/NO RITMO do cartão, com os valores crus; no fechamento e sem meta,
@@ -642,6 +643,9 @@ R$ inteiro, Tend./Ritmo inteiros, "—" sem meta, "sem dado" sem o item; no fech
 do `CLIENTES_HOJE` da rota (quem está na chave e não na agenda vai para o fim), com o nome do `CLIENTES_HOJE` ou do
 `CLIENT_ROSTER`. Um cliente por linha, separados por um traço cinza:
 
+- **PV e segmento** (04/12/2026): embaixo do nome, na coluna do nome, menor (6,5 px) e em cinza escuro,
+  `PV 1234567 · Boteco` — o código do cliente e o segmento dele (o mesmo `SEGS[c[2]]` que o KS TT usa, do
+  `CLIENTES_HOJE` ou do `CLIENT_ROSTER`), com a 1ª letra maiúscula; sem segmento, só o PV. Nada depende de cor;
 - **ícone de celular** antes do nome com `b2b = 1` (Digitalizado B2B = Sim); com 0 ou sem informação, o nome direto;
 - **VENDER** (formas **cinza**, rótulo curto + quantidade em **negrito**, 1 casa): os itens de **volume** da folha
   que estão no `vender` do cliente com meta > 0, na ordem da folha, achados pelo **nome** em `IND_VOL` (nunca pela
@@ -669,27 +673,43 @@ dado real só aparece depois do primeiro "Atualizar dados" num dia útil com o g
 definições das colunas (o mesmo texto do Caderno), **"Visitas realizadas ______ / N"** (N = clientes da carteira) e
 `ROTA · SV · GC · folha i/n`.
 
-**Folhas e verso (R-BO-09, R-BO-10).** **No máximo 20 clientes por folha** — a constante única `CAD_CV.maxClientes`
-no topo do `caderno_vendedor.js` (a quebra, os testes e esta documentação leem dela: para 25, troque só essa linha).
-O que passa vai para a folha seguinte, com o placar repetido. **Nada é cortado**: cliente cuja linha não cabe ganha
-uma 2ª (ou 3ª) linha de formas e a folha leva **menos** clientes — a quebra é pela altura, calculada com constantes
-(como o `cadLinhasGrade` dos cartões): cada linha tem 12 px, o cliente tem 8 px de borda e padding, e a carteira tem
-644 px úteis (o corpo da folha tem altura fixa de 660 px, `CAD_CV.corpo` = `--cv-corpo` do CSS). As larguras dos
-textos são estimadas **por cima** (tabela da Inter no peso 800, `CAD_CV_EM`), então o navegador nunca precisa de mais
-linhas do que a conta previu (os testes medem). O cliente nunca é partido entre folhas. **Rota com número ímpar de
-folhas ganha no fim uma folha em branco só com o cabeçalho da rota** (o verso).
+**Frente e verso (R-BO-09, R-BO-10; KO de 04/12/2026).** As folhas de cada rota alternam:
 
-- **20 cabem; 25 não**, no caso típico: um cliente "de duas linhas" (nome + VENDER em cima e POSITIVAR embaixo) tem
-  32 px, e 20 × 32 = 640 px cabem nos 644 px; 25 precisariam de 800 px. Com `maxClientes: 25`, a folha levaria 25
-  só se os clientes fossem de uma linha (20 px cada), e 20 quando forem de duas. Com uma carteira simulada no pior
-  caso sobre as agendas e os nomes reais (VENDER com todos os itens e POSITIVAR cheio alternados), a folha leva 14.
+- **Frente** (folhas 1, 3, 5…): cabeçalho + placar + carteira, **no máximo 20 clientes** — a constante única
+  `CAD_CV.maxClientes` no topo do `caderno_vendedor.js` (a quebra, os testes e esta documentação leem dela);
+- **Verso** (folhas 2, 4, 6…): cabeçalho + carteira + rodapé, **sem o placar**; a carteira ocupa a folha toda em
+  **duas colunas** de clientes, cada uma com o desenho da carteira da frente (a mesma grade nome | formas |
+  positivado / total), a da esquerda e depois a da direita, na ordem da agenda; **no máximo 40 clientes** —
+  `CAD_CV.maxClientesVerso` (= 2 × `maxClientes`). PREMISSA: duas colunas; se a Karen preferir uma coluna larga, é a
+  única coisa a trocar. As duas colunas têm 532,5 px cada (a carteira da frente tem 545: duas de 545 não cabem nos
+  1.081 px da folha) e a conta da altura usa a largura de cada uma. Verso com poucos clientes = só a coluna da esquerda;
+- a quebra é frente até 20, verso até 40, frente até 20…; **rota com número ímpar de folhas ganha no fim o verso em
+  branco, só com o cabeçalho** — toda rota começa numa frente, também no PDF da supervisão e da gerência.
+  "Visitas realizadas ______ / N" (N = a carteira inteira) e "folha i/n" saem em toda frente e todo verso com clientes.
+
+**Nada é cortado**: além do teto, a quebra é pela **altura**, calculada com constantes (como o `cadLinhasGrade` dos
+cartões): cada linha de nome ou de formas tem 12 px, a linha do PV 8 px (`CAD_CV.id`), o cliente tem 8 px de borda e
+padding, e cada carteira (a da frente e cada coluna do verso) tem 644 px úteis (o corpo da folha tem altura fixa de
+660 px, `CAD_CV.corpo` = `--cv-corpo` do CSS). Cliente cuja linha não cabe ganha uma 2ª (ou 3ª) linha de formas e a
+folha leva **menos** clientes. As larguras dos textos são estimadas **por cima** (tabela da Inter no peso 800,
+`CAD_CV_EM`), então o navegador nunca precisa de mais linhas do que a conta previu (os testes medem). O cliente nunca é
+partido entre folhas.
+
+- **O que a linha do PV custa**: o cliente mais leve (nome e PV, nada embaixo) passou de 20 para 28 px e o "típico"
+  (nome + VENDER em cima e POSITIVAR embaixo) de 32 para 40 px. Medido com carteira SIMULADA sobre as agendas e os
+  nomes reais do payload de 04/12/2026 (213 rotas com página; a chave real ainda não existe), na 1ª frente das 176
+  rotas com mais de 20 clientes: carteira típica 15,4 → **12,8** clientes (mín. 14 → 12, máx. 20 → 16); pior caso
+  14,0 → **12,9**. Um verso cheio leva 24 a 28 clientes (média 25). Com o verso, as folhas caem: típica 606 → **492**,
+  pior caso 670 → **484** (sem a linha do PV seriam 438 e 458).
+- **20 na frente só com clientes leves**: 20 × 28 = 560 px cabem; 20 clientes de 40 px (800 px) não — a frente leva
+  16. Com `maxClientes: 25`, a frente levaria 23 clientes leves.
 
 **Tudo preto e branco**: nada depende de cor (▼/△, forma cinza x forma preta e o negrito levam o sentido). Nenhuma
 letra abaixo de 6,5 px.
 
 **PDF.** No nível Vendedor, o botão **Caderno do vendedor em PDF** com um seletor ao lado: **a rota**, **todas as
-rotas da supervisão** ou **todas as rotas da gerência** (na ordem da tela, cada rota com as suas folhas e o verso
-quando ímpar). Mesmo molde do PDF do Caderno (palco fora da tela, fontes carregadas, html2canvas escala 1,5, JPEG
+rotas da supervisão** ou **todas as rotas da gerência** (na ordem da tela, cada rota com as suas frentes e versos e o
+verso em branco quando ímpar: toda rota começa numa página ímpar). Mesmo molde do PDF do Caderno (palco fora da tela, fontes carregadas, html2canvas escala 1,5, JPEG
 0,85, uma página por vez, pergunta acima de 12 páginas antes de carregar as bibliotecas, "Sem conexão para gerar o
 PDF" na falha), em **A4 paisagem** (1123 × 794 px). Nome `Caderno_Vendedor_<ROTA|SV|GC>_AAAAMMDD.pdf` com a data do
 **payload** (`CADERNO_CLIENTES.DATA`; sem ela, a do último dia útil fechado), título `Caderno do Vendedor · <escopo> ·
