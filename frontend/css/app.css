@@ -461,47 +461,67 @@ select{flex:1 1 0;min-width:0;background:var(--escuro-1);color:#fff;border:1px s
 .evD.zero,.evD.nd{color:var(--txt-apoio)}
 .evDet{padding:0 0 8px}
 .evDet[hidden]{display:none}
-/* Sem compra (barra = % da base) e Agenda de hoje (100% dos agendados: restam | pediram online | já compraram) */
-.dupla{display:flex;flex-direction:column;gap:12px}
+/* Agenda de hoje (100% dos agendados: restam | pediram online | já compraram) */
 .hTr{position:relative;height:14px;border-radius:3px;overflow:hidden;display:flex;background:#f1f1f3}
-.hTr.so{background:none}
 .hTr i{display:block;height:100%;flex:none}
 .hTr .sc,.lg.sc{background:rgba(198,40,40,.5)} .hTr .ph,.lg.ph{background:rgba(29,158,117,.5)} .hTr .jc,.lg.jc{background:#ececef}
 .hVal b{color:var(--vermelho2)}
 .legenda{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:var(--fs-nota-mini);color:var(--txt-apoio);padding:8px 2px 6px}
 .legenda span{display:inline-flex;align-items:center;gap:5px}
 .lg{display:inline-block;width:12px;height:10px;border-radius:3px;flex:none}
-/* Coberturas por unidade: tabela de colunas iguais, a 1ª fixa (70 px), rolagem lateral dentro do bloco. A largura mínima
-   (1140 px: 53,5 px por coluna) deixa a palavra mais longa do cabeçalho ("Powerade") inteira; com o painel lateral aberto,
-   abaixo de ~1520 px de tela a tabela rola dentro do bloco, com a 1ª coluna presa */
 .rolaX{overflow-x:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
-.tCob{border-collapse:collapse;table-layout:fixed;width:100%;min-width:1140px;font-size:var(--fs-ex-cel)}
-.tCob col.cu{width:70px}
-.tCob thead th{font-size:var(--fs-ex-th);font-weight:700;color:var(--txt-apoio);text-align:center;vertical-align:bottom;
-  padding:6px 2px 7px;line-height:1.25;border-bottom:1px solid var(--linha-forte);white-space:normal;hyphens:manual}
-.tCob thead tr.grupos th,.tCob thead tr.grupos td{padding:0 0 6px;border-bottom:0}
-.tCob th.grp{letter-spacing:.1em;text-transform:uppercase;color:var(--preto);font-weight:800}
-.tCob th.grp span{display:block;padding-bottom:5px;border-bottom:2px solid var(--preto);margin:0 6px}
-.tCob .un{text-align:left;position:sticky;left:0;z-index:1;background:var(--branco)}
-.tCob thead th.un{vertical-align:bottom}
-.tCob tbody th.un{font-weight:700;color:var(--txt);white-space:nowrap;overflow:hidden;padding:6px 4px}
-.tCob td{text-align:center;padding:6px 2px;border-bottom:1px solid var(--linha);white-space:nowrap;color:var(--txt)}
-.tCob tbody th{border-bottom:1px solid var(--linha)}
-.tCob tbody tr:nth-child(even)>*{background:var(--zebra)}
-.tCob tr.tot>*,.tCob tbody tr.tot:nth-child(even)>*{font-weight:800;background:var(--zebra-tot)}
-.tCob tbody tr>*{transition:background .12s}
-.tCob tbody tr:hover>*{background:#ececef}
-.tCob tbody tr.tot:hover>*{background:#d9d9de}
-.tCob .baixo{color:var(--vermelho2);font-weight:700} .tCob .bateu{color:var(--verdeE);font-weight:700}
-.tCob .nd{color:var(--txt-apoio)}
+/* Mapa por unidade (07/12/2026; no lugar de "Tendência x Meta", "Sem compra" e "Coberturas" por unidade): uma linha por
+   unidade, a 1ª coluna presa; célula verde (+) ou vermelha (−), com o sinal no texto; Sem compra sem cor. Abaixo da largura
+   mínima a tabela rola dentro do bloco (a página nunca). No modo "Abrir por" ≠ nível o mapa sai e voltam #exChips/#exDivs */
+.exChips[hidden],.divs[hidden]{display:none}
+.mpLeg{padding:0 2px 8px}
+.lg.mpPos{background:var(--menta);box-shadow:inset 0 0 0 1px var(--verdeE)}
+.lg.mpNeg{background:var(--rosa);box-shadow:inset 0 0 0 1px var(--vermelho2)}
+.tMapa,.tCobU{border-collapse:separate;border-spacing:0;width:100%;font-size:var(--fs-ex-cel)}
+.tMapa{min-width:600px;table-layout:fixed}
+.tMapa thead th,.tCobU thead th{font-size:var(--fs-ex-th);font-weight:700;color:var(--txt-apoio);text-align:center;
+  vertical-align:bottom;padding:6px 3px 7px;line-height:1.25;border-bottom:1px solid var(--linha-forte);white-space:normal}
+.tMapa .un,.tCobU .it{text-align:left;position:sticky;left:0;z-index:1;background:var(--branco)}
+.tMapa .un{width:82px}
+.tMapa tbody th.un,.tCobU tbody th.it{font-weight:700;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  padding:4px 6px 4px 4px;border-bottom:1px solid var(--linha)}
+.tMapa td,.tCobU td{text-align:center;padding:3px 2px;border-bottom:1px solid var(--linha);white-space:nowrap;color:var(--txt)}
+.tMapa tbody tr.tot>*,.tCobU thead th.tot{font-weight:800}
+/* zebra (a das tabelas por unidade de antes): linhas pares em --zebra, total em --zebra-tot; a cor das células fica no botão
+   (Mapa) ou na própria célula (Coberturas: só as "—" e o nome do item levam a zebra) */
+.tMapa tbody tr:nth-child(even)>*,.tCobU tbody tr:nth-child(even)>th.it,.tCobU tbody tr:nth-child(even)>td.nd{background:var(--zebra)}
+.tMapa tbody tr.tot>*{background:var(--zebra-tot)}
+.mpB,.mpV{display:block;width:100%;font:inherit;font-weight:inherit;color:inherit;background:none;border:0;border-radius:5px;
+  padding:4px 2px;text-align:center;white-space:nowrap;outline:none}
+.mpB{cursor:pointer}
+.mpB:hover,.mpB.emFoco,.mpV.emFoco{background:rgba(0,0,0,.06)}
+.mpB:focus-visible,.mpV:focus-visible{box-shadow:inset 0 0 0 1.5px var(--preto)}
+.tMapa td.pos .mpB,.tMapa td.pos .mpV{background:var(--menta);color:var(--verdeE);font-weight:700}
+.tMapa td.neg .mpB,.tMapa td.neg .mpV{background:var(--rosa);color:var(--vermelho2);font-weight:700}
+.tMapa td.pos .mpB:hover,.tMapa td.pos .mpB.emFoco{background:#d6ebe2}
+.tMapa td.neg .mpB:hover,.tMapa td.neg .mpB.emFoco{background:#f5dcdc}
+.tMapa td.nd,.tCobU td.nd{color:var(--txt-apoio)}
+/* Coberturas por unidade (07/12/2026): abas (ICS GC · Novos Neg. · Todos a Bordo, com o x/n do card de cada aba), linhas =
+   itens, colunas = o total e as unidades; a 1ª coluna presa e, com muitas unidades (Diretoria: as gerências), a tabela rola
+   dentro do bloco. Cor pelo ritmo do dia: verde no ritmo, âmbar até 10 p.p. abaixo, vermelho (▼) abaixo disso */
+.cbAbas{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 0 10px;padding-bottom:2px}
+.cbAbas::-webkit-scrollbar{display:none}
+.cbAbas .fchip b{font-weight:800}
+.tCobU{min-width:calc(130px + var(--cb-n, 6) * 58px)}
+.tCobU .it{width:130px}
+.tCobU thead th.it{vertical-align:bottom}
+.tCobU td{padding:5px 3px}
+.tCobU td.ok,.tCobU td.amb,.tCobU td.no{font-weight:700}
+.tCobU td.tot,.tCobU thead th.tot{font-weight:800;border-right:2px solid var(--branco)}
+.tCobU td.ok{background:var(--menta);color:var(--verdeE)}
+.tCobU td.amb{background:var(--alerta-bg);color:#8a5f00}
+.tCobU td.no{background:var(--rosa);color:var(--vermelho2)}
 .exec{font-variant-numeric:lining-nums tabular-nums}
 /* ---------- Executiva no escopo de uma rota (PN-60): só os blocos novos, todas as classes com prefixo .exr ----------
    A caixa .exr é criada pelo app.js e removida fora do escopo de rota; os blocos dentro dela usam o .bloco/.bCab de
    sempre. Os cinzas de .item/.vazio (listas de cliente) vivem no escopo .drw: aqui a caixa redefine os mesmos valores,
    sem tocar na gaveta. */
 .exr{display:flex;flex-direction:column;gap:12px;--cinza:#8a8a8f;--cinza-escuro:#6c6c72}
-/* a .dupla define display (flex e, no PC, grid): o !important é o mesmo recurso do .bloco[hidden] acima */
-.exrOff{display:none!important}
 .exrLista{max-height:430px;overflow-y:auto;overscroll-behavior:contain}
 .exrSit{display:inline-block;border-radius:999px;padding:1px 7px;font-size:10px;font-weight:700;
   text-transform:uppercase;letter-spacing:.02em;white-space:nowrap}
@@ -562,8 +582,6 @@ select{flex:1 1 0;min-width:0;background:var(--escuro-1);color:#fff;border:1px s
   .divs .dv{border-left:1px solid var(--linha);padding-left:14px}
   .divs .dv:first-child{border-left:0;padding-left:0}
   .divs .dRow{grid-template-columns:62px minmax(0,1fr) minmax(46px,max-content)}
-  .dupla{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
-  .dupla.so1{grid-template-columns:minmax(0,1fr)}
 }
 /* a partir de 1200 px, as 5 categorias lado a lado (medidores e barras); entre 1000 e 1199 px o conteúdo (à direita do painel
    lateral) não dá largura para Meta e Real de 7 dígitos em 5 colunas: 3 medidores por linha */

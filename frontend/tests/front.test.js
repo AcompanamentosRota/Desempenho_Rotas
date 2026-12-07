@@ -24,8 +24,10 @@ const CAD_INV = require('./caderno_invariantes.js');
 const CV_INV = require('./caderno_vendedor_invariantes.js');
 /* HTML da Executiva SEM o bloco "Prioridades de hoje" (#exPrio, 07/12/2026): os antes x depois comparam o resto da
    aba byte a byte (o bloco é novo de propósito e tem a parte própria, a AW do front.test.js) */
-const execHtml = page => page.evaluate(() => { const c = document.getElementById('exec').cloneNode(true);
-  const pr = c.querySelector('#exPrio'); if(pr) pr.remove(); return c.innerHTML; });
+const MAPA_INV = require('./mapa_invariantes.js');
+/* (e, desde o Mapa por unidade, 07/12/2026, sem os blocos por unidade que ele trocou, nos dois lados: MAPA_INV.TIRA_UN) */
+const execHtml = page => page.evaluate(src => { const c = document.getElementById('exec').cloneNode(true);
+  const pr = c.querySelector('#exPrio'); if(pr) pr.remove(); return (0, eval)(src)(c).innerHTML.replace(/>\s+</g, '><'); }, MAPA_INV.TIRA_UN);
 
 /* Números escolhidos para quebrar a ordem do arredondamento (R-QLD-15), na 1ª rota da SV.G2.1 do sintético:
    volume (1 casa) meta 1,25 e real 2,00 -> Dif certa 0,8 e a errada (arredondar antes) 0,7; cobertura (inteiro)
@@ -42,6 +44,16 @@ function montaTrapCaderno(p){
 }
 
 const RAIZ = path.resolve(__dirname, '..', '..');
+/* Fronts antigos servidos só pelo app.js (com ou sem o app.css): até o Mapa por unidade (07/12/2026) eles rodavam sobre o
+   index.html de hoje, mas o app.js de antes escreve nos blocos que o Mapa trocou (#exSemc, a linha .dupla). Então esse lado
+   antigo ganha o index.html (e, sem app.css próprio, o app.css) da main de antes do Mapa: é exatamente a página que a main
+   servia, e a comparação continua a de sempre. */
+const MOLDE_PRE_MAPA = (() => { try {
+  const arq = f => execSync(`git show 8555620:frontend/${f}`, {cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore']}).toString();
+  const [html, css] = ['index.html', 'css/app.css'].map(arq); return {'/index.html': () => html, '/css/app.css': () => css};
+} catch(e) { return null; } })();
+const comMoldePreMapa = t => t['/js/app.js'] && !t['/index.html'] && MOLDE_PRE_MAPA
+  ? {'/index.html': MOLDE_PRE_MAPA['/index.html'], ...(t['/css/app.css'] ? {} : {'/css/app.css': MOLDE_PRE_MAPA['/css/app.css']}), ...t} : t;
 const FRONT = path.join(RAIZ, 'frontend');
 // pasta dos js do front: a conferência do Caderno lê daí o `caderno_planilha.js` (R-BO-08), o mesmo arquivo que o navegador lê
 const DIR_JS = path.join(FRONT, 'js');
@@ -420,6 +432,7 @@ async function abre(nome, {armazenado = {}, largura = 1200, altura = 1000, entra
   page.on('pageerror', e => erros.push(String(e)));
   page.on('console', m => { if(m.type() === 'error') erros.push(m.text()); });
   // https: contexto seguro, como o GitHub Pages (a senha da Diretoria usa crypto.subtle, que o http não tem)
+  troca = comMoldePreMapa(troca);
   await page.route('https://painel.test/**', rota => {
     const url = new URL(rota.request().url());
     let arq = url.pathname.startsWith('/data/') ? path.join(DADOS[fonte.nome], url.pathname.slice(6))
@@ -6296,11 +6309,12 @@ const telaExec = page => page.evaluate(() => {
     on: document.querySelector('.tab.on').dataset.g, exec: vis('#exec'), lista: vis('#lista'), tit: document.getElementById('abTit').textContent,
     pil: vis('#pilDia'), topo: ['#abBase', '#abRes', '#abFil', '#cli', '#q'].filter(vis)};
 });
-const linhasDiv = (page, k) => page.evaluate(k => [...document.querySelectorAll(`#exDivs .dv[data-k="${k}"] .dRow`)].map(r => {
-  const i = r.querySelector('.dEixo i');
-  return {u: r.dataset.u, d: Number(r.dataset.desvio), meta: Number(r.dataset.meta), real: Number(r.dataset.real),
-    tot: r.classList.contains('tot'), val: r.querySelector('.dVal').textContent, cls: r.querySelector('.dVal').className,
-    lado: r.querySelector('.dN i') ? 'N' : r.querySelector('.dP i') ? 'P' : '', w: i ? parseFloat(i.style.width) : 0};
+/* as células de uma categoria no Mapa por unidade (07/12/2026; era a coluna da categoria na Tendência x Meta): só as linhas
+   com meta na categoria (a célula "—" não tem data-desvio), na ordem do mapa (o total primeiro) */
+const linhasDiv = (page, k) => page.evaluate(k => [...document.querySelectorAll(`#exMapaTab tbody td[data-c="${k}"][data-desvio]`)].map(td => {
+  const tr = td.parentNode;
+  return {u: tr.dataset.u, d: Number(td.dataset.desvio), meta: Number(td.dataset.meta), real: Number(td.dataset.real),
+    tot: tr.classList.contains('tot'), val: td.textContent.trim(), cls: td.className, botao: !!td.querySelector('button.mpIr')};
 }), k);
 const VOL_EXEC = ['VOL REFRIGERANTES', 'VOL CERVEJAS', 'VOL STILL', 'VOL AGUA MINERAL', 'VOL DEST+ART+CND'];
 
@@ -6395,21 +6409,23 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
       const esperado = c.esperado || await page.evaluate(() => ['BAND', ...gcsComDados().map(g => 'GC.' + g)]);
       if(!c.esperado) assert.ok(!esperado.includes('GC.DI'), 'DI sem dados');
       const r = await page.evaluate(() => ({
-        tabela: [...document.querySelectorAll('#exCob tbody tr')].map(t => t.dataset.u),
-        tot: [...document.querySelectorAll('#exCob tbody tr.tot')].map(t => t.dataset.u),
-        sem: [...document.querySelectorAll('#exSemc .hRow')].map(t => t.dataset.u),
+        tabela: [...document.querySelectorAll('#exMapaTab tbody tr')].map(t => t.dataset.u),
+        tot: [...document.querySelectorAll('#exMapaTab tbody tr.tot')].map(t => t.dataset.u),
+        cols: [...document.querySelectorAll('#exCob thead th[data-u]')].map(t => t.dataset.u),
+        colTot: [...document.querySelectorAll('#exCob thead th.tot[data-u]')].map(t => t.dataset.u),
         ag: [...document.querySelectorAll('#exAgenda .hRow')].map(t => t.dataset.u),
-        divs: [...document.querySelectorAll('#exDivs .dv[data-k="VOL REFRIGERANTES"] .dRow')].map(t => t.dataset.u),
-        sub: ['exTDiv', 'exTSem', 'exTAg', 'exTCob'].map(id => document.getElementById(id).textContent),
-        base: [...document.querySelectorAll('#exSemc .hRow')].map(t => [t.classList.contains('tot'), Number(t.dataset.base)]),
+        sub: ['exTDiv', 'exTAg', 'exTCob'].map(id => document.getElementById(id).textContent),
+        base: [...document.querySelectorAll('#exMapaTab tbody td[data-c="sem"][data-base]')].map(t => [t.parentNode.classList.contains('tot'), Number(t.dataset.base)]),
         kpiBase: document.getElementById('exNBase').textContent}));
-      // tabela de coberturas: total primeiro e as unidades na ordem da cascata (pelo código, "Neutraliza" por último)
-      assert.deepEqual(r.tabela, esperado, `${c.nome}: tabela`);
+      // Mapa por unidade (07/12/2026): total primeiro e as unidades na ordem da cascata (pelo código, "Neutraliza" por último);
+      // as colunas da tabela de Coberturas por unidade, a mesma ordem
+      assert.deepEqual(r.tabela, esperado, `${c.nome}: mapa`);
       assert.deepEqual(r.tot, [esperado[0]], `${c.nome}: linha de total`);
-      for(const [lista, nome] of [[r.sem, 'Sem compra'], [r.ag, 'Agenda'], [r.divs, 'Tendência x Meta']])
-        assert.deepEqual([...lista].sort(), [...esperado].sort(), `${c.nome}: ${nome}`);
+      assert.deepEqual(r.cols, esperado, `${c.nome}: colunas das coberturas`);
+      assert.deepEqual(r.colTot, [esperado[0]], `${c.nome}: coluna de total`);
+      assert.deepEqual([...r.ag].sort(), [...esperado].sort(), `${c.nome}: Agenda`);
       const nivel = esperado[1].startsWith('GC.') ? 'gerência' : esperado[1].startsWith('SV.') || esperado[1] === 'Neutraliza' ? 'supervisão' : 'rota';
-      assert.deepEqual(r.sub, [`Tendência x Meta por ${nivel}`, `Sem compra por ${nivel}`, `Agenda de hoje por ${nivel}`, `Coberturas por ${nivel}`]);
+      assert.deepEqual(r.sub, [`Mapa por ${nivel}`, `Agenda de hoje por ${nivel}`, `Coberturas por ${nivel}`]);
       // a base das unidades soma a do total (virtuais e EV* não têm clientes) e o total é o KPI
       const somaBase = r.base.filter(x => !x[0]).reduce((s, x) => s + x[1], 0), totBase = r.base.find(x => x[0])[1];
       assert.equal(somaBase, totBase, `${c.nome}: Σ base`);
@@ -6451,40 +6467,34 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
     assert.ok(vistos.some(l => Number(String(l.sem).replace(/\D/g, '')) > 0 && l.restam > 0 && l.ped > 0), JSON.stringify(vistos));
   });
 
-  test('Tendência x Meta: ordem decrescente com o total no meio (BAND / código), barra do lado do sinal, escala por categoria (mínimo 10%), sinal exato (−0,03% vermelho com o card em 100%), unidade sem meta fora', async () => {
+  test('Mapa por unidade: o total na 1ª linha e as unidades na ordem da cascata, o desvio com o sinal e 1 casa (verde/vermelho pelo valor exato: −0,03% vermelho com o card em 100%), célula "—" e não clicável sem meta', async () => {
     const {page, ctx, erros} = await abre('exec', {entrar: 'dir', aba: null, largura: 1440});
     // cada gerência com uma tendência diferente (de 70% a 126% da meta), igual nas categorias
     const tend = f => page.evaluate(f => { gcsComDados().forEach((g, i) => rotasDe(g, '').forEach(r => {
       for(const b of Object.values(nodo('', r).indicators)) if(b.tendencia != null && b.meta) b.tendencia = b.meta * eval(f)(i);
     })); render(); }, f);
     await tend('i => 0.7 + 0.04 * i');
+    const ordem = await page.evaluate(() => ['BAND', ...gcsComDados().map(g => 'GC.' + g)]);
     for(const k of ['VOL REFRIGERANTES', 'VOL AGUA MINERAL']){
       const ls = await linhasDiv(page, k);
-      for(let i = 1; i < ls.length; i++) assert.ok(ls[i - 1].d >= ls[i].d, `${k}: ordem decrescente`);
-      const t = ls.findIndex(x => x.tot);
-      assert.equal(ls[t].u, 'BAND');
-      assert.equal(ls.filter(x => x.tot).length, 1);
-      assert.ok(t > 0 && t < ls.length - 1, `${k}: total no meio da ordenação (${t} de ${ls.length})`);
+      assert.deepEqual(ls.map(x => x.u), ordem, `${k}: total primeiro e as gerências na ordem do painel (sem reordenar)`);
+      assert.deepEqual(ls.map(x => x.tot), ordem.map((_, i) => i === 0), `${k}: total`);
+      assert.ok(ls.some(x => x.d >= 0) && ls.some(x => x.d < 0), `${k}: os dois sinais no cenário`);
       for(const x of ls){
         const pos = x.d >= 0;
-        assert.equal(x.lado, pos ? 'P' : 'N', `${k} ${x.u}: lado`);
         assert.match(x.cls, pos ? /\bpos\b/ : /\bneg\b/);
         assert.equal(x.val, `${pos ? '+' : '−'}${Math.abs(x.d * 100).toLocaleString('pt-BR', {minimumFractionDigits: 1, maximumFractionDigits: 1})}%`);
+        assert.ok(x.botao, `${k} ${x.u}: clicável`);
       }
-      // escala da categoria: a maior barra ocupa a metade inteira
-      const max = Math.max(...ls.map(x => Math.abs(x.d)));
-      for(const x of ls) assert.ok(Math.abs(x.w - Math.abs(x.d) / max * 100) < 0.01, `${k} ${x.u}: largura ${x.w}`);
     }
-    // categoria sem meta no escopo (o sintético só tem Refrigerantes e Água Mineral): fora das barras e medidor sem meta
-    const semMeta = await page.evaluate(() => ({linhas: document.querySelectorAll('#exDivs .dv[data-k="VOL CERVEJAS"] .dRow').length,
-      txt: document.querySelector('#exDivs .dv[data-k="VOL CERVEJAS"]').textContent,
+    // categoria sem meta no escopo (o sintético só tem Refrigerantes e Água Mineral): "—" em todas as linhas, sem botão, e
+    // medidor sem meta
+    const semMeta = await page.evaluate(() => ({cels: [...document.querySelectorAll('#exMapaTab tbody td[data-c="VOL CERVEJAS"]')]
+      .map(td => [td.textContent, td.className, !!td.querySelector('button')]),
       gauge: document.querySelector('#exGauges .gCard[data-k="VOL CERVEJAS"]').className,
       role: document.querySelector('#exGauges .gCard[data-k="VOL CERVEJAS"]').getAttribute('role')}));
-    assert.deepEqual([semMeta.linhas, /Sem meta neste escopo/.test(semMeta.txt), semMeta.gauge, semMeta.role], [0, true, 'gCard off', null]);
-    // escala mínima de 10%: todas perto da meta (de 98% a 101,5%)
-    await tend('i => 0.98 + 0.0025 * i');
-    const perto100 = await linhasDiv(page, 'VOL REFRIGERANTES');
-    for(const x of perto100) assert.ok(Math.abs(x.w - Math.abs(x.d) / 0.1 * 100) < 0.01, `escala mínima: ${x.u} ${x.w}`);
+    assert.ok(semMeta.cels.length > 1 && semMeta.cels.every(c => c[0] === '—' && c[1] === 'mpCat nd' && !c[2]), JSON.stringify(semMeta.cels));
+    assert.deepEqual([semMeta.gauge, semMeta.role], ['gCard off', null]);
     // sinal exato: G1 com tendência de 99,97% da meta -> −0,03%: vermelho na Executiva com o card do Volume verde em 100%
     await page.selectOption('#fgc', 'G1');
     await page.evaluate(() => { rotasDe('G1', '').forEach(r => { const b = nodo('', r).indicators['VOL REFRIGERANTES'];
@@ -6493,7 +6503,7 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
     const tot = g1.find(x => x.tot);
     assert.equal(tot.u, 'GC.G1');
     assert.ok(tot.d < 0 && tot.d > -0.001, String(tot.d));
-    assert.deepEqual([tot.val, tot.lado], ['−0,0%', 'N']);
+    assert.equal(tot.val, '−0,0%');
     assert.match(tot.cls, /\bneg\b/);
     const pill = await page.$eval('#exGauges .gCard[data-k="VOL REFRIGERANTES"] .pill', p => [p.textContent, p.className]);
     assert.deepEqual(pill, ['↓ 0,03%', 'pill neg']);
@@ -6501,15 +6511,16 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
     const card = await page.$eval('#lista .ind[data-k="VOL REFRIGERANTES"]', el => [el.classList.contains('ok'), el.querySelector('.big').textContent]);
     assert.deepEqual(card, [true, '▲100%'], 'o card continua verde em 100% (regra do card)');
     await vaiAba(page, 'EXEC');
-    // unidade sem meta na categoria fica fora dela (e continua nas outras)
+    // unidade sem meta na categoria: "—" nela (e o número nas outras)
     await page.evaluate(() => { rotasNormais('G1', 'SV.G1.2').forEach(r => { nodo('', r).indicators['VOL REFRIGERANTES'] = {unavailable: true}; }); render(); });
-    assert.ok(!(await linhasDiv(page, 'VOL REFRIGERANTES')).some(x => x.u === 'SV.G1.2'), 'SV.G1.2 fora de Refrigerantes');
+    assert.ok(!(await linhasDiv(page, 'VOL REFRIGERANTES')).some(x => x.u === 'SV.G1.2'), 'SV.G1.2 sem número em Refrigerantes');
+    assert.equal(await page.$eval('#exMapaTab tr[data-u="SV.G1.2"] td[data-c="VOL REFRIGERANTES"]', td => td.textContent), '—');
     assert.ok((await linhasDiv(page, 'VOL AGUA MINERAL')).some(x => x.u === 'SV.G1.2'), 'SV.G1.2 em Água Mineral');
     assert.deepEqual(erros, []);
     await ctx.close();
   });
 
-  test('categoria em análise: medidor e chip escolhem (mouse e teclado); Foco do fechamento e Meta do dia seguem a categoria; no celular só a coluna dela', async () => {
+  test('categoria em análise: medidor e célula do Mapa escolhem (mouse e teclado); Foco do fechamento e Meta do dia seguem a categoria; sem os chips no modo nível', async () => {
     let {page, ctx, erros} = await abre('exec', {entrar: {perfil: 'gc', gc: 'G1'}, aba: null, largura: 1440});
     const cat = () => page.evaluate(() => ({sel: [...document.querySelectorAll('#exGauges .gCard.sel')].map(g => g.dataset.k),
       press: [...document.querySelectorAll('#exGauges .gCard[aria-pressed="true"]')].map(g => g.dataset.k),
@@ -6519,11 +6530,11 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
       foco: document.getElementById('exFocoTxt').textContent, dia: document.getElementById('exDiaTxt').textContent,
       ativo: document.activeElement && document.activeElement.dataset.k}));
     let c = await cat();
-    assert.deepEqual([c.sel, c.press, c.chip, c.dvSel], [['VOL REFRIGERANTES'], ['VOL REFRIGERANTES'], ['VOL REFRIGERANTES'], ['VOL REFRIGERANTES']]);
+    // desde o Mapa por unidade (07/12/2026) o modo nível não tem chips nem colunas de barras: só o medidor marca a categoria
+    assert.deepEqual([c.sel, c.press, c.chip, c.dvSel], [['VOL REFRIGERANTES'], ['VOL REFRIGERANTES'], [], []]);
     assert.match(c.foco, /^Refrigerantes /);
     assert.match(c.dia, /^Refrigerantes: /);
-    // PC: as 5 categorias lado a lado, sem os chips
-    assert.deepEqual([c.dv, c.chips], [VOL_EXEC, false]);
+    assert.deepEqual([c.dv, c.chips], [[], false]);
     // desde a gaveta "Categoria por unidade" o medidor também abre a gaveta da categoria (foco no ×); ao fechar, o foco volta
     // ao medidor escolhido (Parte AC)
     const fechaGavetaCat = async tit => {
@@ -6533,7 +6544,7 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
     await page.click('#exGauges .gCard[data-k="VOL AGUA MINERAL"]');
     await fechaGavetaCat('Água Mineral por supervisão');
     c = await cat();
-    assert.deepEqual([c.sel, c.dvSel, c.ativo], [['VOL AGUA MINERAL'], ['VOL AGUA MINERAL'], 'VOL AGUA MINERAL']);
+    assert.deepEqual([c.sel, c.ativo], [['VOL AGUA MINERAL'], 'VOL AGUA MINERAL']);
     assert.match(c.foco, /^Água Mineral /);
     assert.match(c.dia, /^Água Mineral: /);
     // teclado: Enter no medidor
@@ -6571,31 +6582,40 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
     assert.equal(await page.$eval('#exGauges .gCard[data-k="VOL REFRIGERANTES"] .gDia', e => e.textContent), 'meta do dia batida');
     assert.deepEqual(erros, []);
     await ctx.close();
-    // celular: só a coluna da categoria em análise, com os chips; o chip troca a categoria (e o medidor marcado)
+    /* celular: sem chips no modo nível; a célula da categoria no Mapa (de qualquer linha) escolhe a categoria e abre a gaveta
+       dela por unidade, como o medidor */
     ({page, ctx, erros} = await abre('exec', {entrar: {perfil: 'gc', gc: 'G1'}, aba: null, largura: 390, altura: 844}));
     c = await cat();
-    assert.deepEqual([c.dv, c.chips], [['VOL REFRIGERANTES'], true]);
-    await page.click('#exChips .fchip[data-k="VOL AGUA MINERAL"]');
+    assert.deepEqual([c.dv, c.chips], [[], false]);
+    await page.locator('#exMapaTab tr[data-u="SV.G1.1"] td[data-c="VOL AGUA MINERAL"] .mpB').scrollIntoViewIfNeeded();
+    await page.click('#exMapaTab tr[data-u="SV.G1.1"] td[data-c="VOL AGUA MINERAL"] .mpB');
+    await fechaGavetaCat('Água Mineral por supervisão');
     c = await cat();
-    assert.deepEqual([c.dv, c.chip, c.sel, c.ativo], [['VOL AGUA MINERAL'], ['VOL AGUA MINERAL'], ['VOL AGUA MINERAL'], 'VOL AGUA MINERAL']);
+    assert.deepEqual([c.sel, c.press], [['VOL AGUA MINERAL'], ['VOL AGUA MINERAL']]);
+    // teclado: Enter na célula de Refrigerantes do total
+    await page.focus('#exMapaTab tr.tot td[data-c="VOL REFRIGERANTES"] .mpB');
+    await page.keyboard.press('Enter');
+    await fechaGavetaCat('Refrigerantes por supervisão');
+    assert.deepEqual((await cat()).sel, ['VOL REFRIGERANTES']);
     assert.deepEqual(erros, []);
     await ctx.close();
   });
 
-  test('caixa de comentário nas linhas (barras, Sem compra, Agenda): mouse acompanhando, teclado com ESC, toque abre/fecha, toque fora e rolar fecham; um div.dica; emFoco', async () => {
+  test('caixa de comentário nas células do Mapa (categoria, Sem compra, Coberturas) e nas linhas da Agenda: mouse acompanhando, teclado com ESC, toque abre/fecha, toque fora e rolar fecham; um div.dica; emFoco', async () => {
     const estado = page => page.evaluate(() => {
       const ds = document.querySelectorAll('.dica'), d = ds[0];
       return {n: ds.length, on: !!d && d.classList.contains('on') && getComputedStyle(d).visibility === 'visible',
         linhas: d ? d.innerText.split('\n').map(x => x.trim()).filter(Boolean) : [], pos: d ? [parseFloat(d.style.left), parseFloat(d.style.top)] : [],
-        emFoco: [...document.querySelectorAll('.emFoco')].map(e => e.dataset.u || e.id), desc: [...document.querySelectorAll('[aria-describedby="dica"]')].length};
+        emFoco: [...document.querySelectorAll('.emFoco')].map(e => e.dataset.u || (e.closest('tr') || {dataset: {}}).dataset.u || e.id),
+        desc: [...document.querySelectorAll('[aria-describedby="dica"]')].length};
     });
     let {page, ctx, erros} = await abre('exec', {entrar: {perfil: 'gc', gc: 'G1'}, aba: null, largura: 1440});
-    const div = page.locator('#exDivs .dv.sel .dRow[data-u="SV.G1.1"]');
+    const div = page.locator('#exMapaTab tr[data-u="SV.G1.1"] td[data-c="VOL REFRIGERANTES"] .mpB');
     // o bloco "Prioridades de hoje" (07/12/2026) desceu a linha para fora da tela: centraliza (o cabeçalho é fixo)
     await div.evaluate(e => e.scrollIntoView({block: 'center'}));
     await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));   // o scroll fecha a dica: espera ele passar
     const box = await div.boundingBox();
-    await page.mouse.move(box.x + 20, box.y + box.height / 2);
+    await page.mouse.move(box.x + 10, box.y + box.height / 2);
     let e = await estado(page);
     const d = await page.evaluate(() => { const b = agrega(rotasNormais('G1', 'SV.G1.1')).ind['VOL REFRIGERANTES'];
       const dv = b.tendencia / b.meta - 1;
@@ -6605,19 +6625,20 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
     assert.deepEqual(e.linhas, d);
     assert.deepEqual([e.n, e.emFoco, e.desc], [1, ['SV.G1.1'], 1]);
     const x0 = e.pos[0];
-    await page.mouse.move(box.x + 60, box.y + box.height / 2);
+    await page.mouse.move(box.x + 50, box.y + box.height / 2);
     e = await estado(page);
     assert.ok(e.on && perto(e.pos[0] - x0, 40), `acompanha o cursor: ${x0} -> ${e.pos[0]}`);
     await page.mouse.move(5, 5);
     assert.deepEqual([(await estado(page)).on, (await estado(page)).emFoco], [false, []], 'saiu: fecha');
     // Sem compra e Agenda: os textos da caixa
-    for(const [sel, re] of [['#exSemc .hRow.tot', /^GC\.G1 \| [\d.]+ sem compra de [\d.]+ clientes na base \| Compraram no mês: [\d.]+$/],
+    for(const [sel, re] of [['#exMapaTab tr.tot td[data-c="sem"] .mpB', /^GC\.G1 \| [\d.]+ sem compra de [\d.]+ clientes na base \| Compraram no mês: [\d.]+$/],
+                            ['#exMapaTab tr.tot td[data-c="cob"] .mpV', /^Coberturas · GC\.G1 \| ICS GC: \d+ \/ \d+ no ritmo \| Novos Negócios: \d+ \/ \d+$/],
                             ['#exAgenda .hRow.tot', /^GC\.G1 \| [\d.]+ clientes agendados hoje \| Já compraram no mês: [\d.]+ \| Sem compra no mês: [\d.]+ \| Pediram online hoje: [\d.]+ \| Restam: [\d.]+$/]]){
       // rolar fecha a caixa: a linha fica à vista antes (e o evento de rolagem passa) de o mouse chegar nela
       await page.locator(sel).scrollIntoViewIfNeeded();
       await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
       const b = await page.locator(sel).boundingBox();
-      await page.mouse.move(b.x + 30, b.y + b.height / 2);
+      await page.mouse.move(b.x + Math.min(30, b.width / 2), b.y + b.height / 2);
       e = await estado(page);
       assert.ok(e.on, sel);
       assert.match(e.linhas.join(' | '), re);
@@ -6639,7 +6660,8 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
     await ctx.close();
     // toque (celular): abre e fecha no toque; toque fora e rolar fecham
     ({page, ctx, erros} = await abre('exec', {entrar: {perfil: 'gc', gc: 'G1'}, aba: null, largura: 390, altura: 844, toque: true}));
-    const linha = '#exSemc .hRow[data-u="SV.G1.1"]';
+    // (a célula de Coberturas: a de Sem compra e as das categorias também abrem a gaveta no toque)
+    const linha = '#exMapaTab tr[data-u="SV.G1.1"] td[data-c="cob"] .mpV';
     await page.locator(linha).scrollIntoViewIfNeeded();
     await page.tap(linha);
     e = await estado(page);
@@ -6648,7 +6670,7 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
     assert.equal((await estado(page)).on, false, 'toque de novo: fecha');
     await page.tap(linha);
     assert.equal((await estado(page)).on, true);
-    await page.tap('#exTSem');
+    await page.tap('#exTAg');
     assert.equal((await estado(page)).on, false, 'toque fora: fecha');
     await page.tap(linha);
     assert.equal((await estado(page)).on, true);
@@ -6667,15 +6689,14 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
       tDiv: document.getElementById('exTDiv').textContent, sDiv: document.getElementById('exSDiv').textContent,
       gTend: [...document.querySelectorAll('#exGauges .gTend small')].map(e => e.textContent),
       gDia: document.querySelectorAll('#exGauges .gDia:not(.gSem)').length, foco: document.getElementById('exFocoTxt').textContent,
-      semc: document.getElementById('exSemc').getClientRects().length,
-      dupla: getComputedStyle(document.querySelector('.dupla')).gridTemplateColumns.split(' ').length}));
+      mapa: document.querySelectorAll('#exMapaTab tbody td[data-c="sem"]').length, dupla: document.querySelectorAll('.dupla').length}));
     assert.ok(r.fech);
     assert.deepEqual([r.dia, r.ag, r.agLinhas, r.gDia], [0, 0, 0, 0], 'sem Meta do dia nem Agenda');
-    assert.equal(r.tDiv, 'Realizado x Meta por supervisão');
+    assert.equal(r.tDiv, 'Mapa por supervisão');
     assert.match(r.sDiv, /Real ÷ Meta − 1/);
     assert.ok(r.gTend.length > 0 && r.gTend.every(t => t === 'Realizado x Meta'), r.gTend.join());
     assert.match(r.foco, /^Refrigerantes fechou o mês em \d+% da meta/);
-    assert.ok(r.semc > 0 && r.dupla === 1, 'Sem compra sozinho na linha');
+    assert.ok(r.mapa > 0 && r.dupla === 0, 'o Sem compra no Mapa; sem a linha dupla');
     // o desvio é Real / Meta - 1 (agrega(), sem tendência no fechamento)
     for(const x of await linhasDiv(page, 'VOL REFRIGERANTES')){
       const b = await page.evaluate(u => { const rs = u === 'GC.G1' ? rotasDe('G1', '') : u === 'Neutraliza' ? rotasNeutraliza('G1') : rotasNormais('G1', u);
@@ -6694,14 +6715,13 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
     assert.equal(r.flag, true);
     assert.equal(r.chave, false);
     assert.doesNotMatch(r.txt, /Evolução|mês anterior/);
-    assert.deepEqual(r.blocos, ['Prioridades de hoje', 'Categorias', 'Tendência x Meta por gerência', 'Sem compra por gerência', 'Agenda de hoje por gerência',
-                                'Coberturas por gerência']);
+    assert.deepEqual(r.blocos, ['Prioridades de hoje', 'Categorias', 'Mapa por gerência', 'Agenda de hoje por gerência', 'Coberturas por gerência']);
     assert.deepEqual(erros, []);
     await ctx.close();
   });
 
   for(const largura of [1440, 1000, 390, 360]){
-    test(`${largura} px: KPIs, quadros, medidores, barras, Sem compra | Agenda e tabela de coberturas sem texto cortado nem rolagem lateral; fontes; contraste; cabeçalho do celular`,
+    test(`${largura} px: KPIs, quadros, medidores, Mapa por unidade, Agenda e Coberturas por unidade sem texto cortado nem rolagem lateral; fontes; contraste; cabeçalho do celular`,
          {skip: largura === 360 && MEDE_TEXTO_FORA_DO_CI}, async () => {
       const pc = largura >= 1000;
       for(const [dados, entrar] of [['grande', 'dir'], ['exec', {perfil: 'gc', gc: 'IT+MO'}], ['exec', {perfil: 'sv', gc: 'G2', sv: '1'}]]){
@@ -6714,11 +6734,12 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
         assert.deepEqual(await page.evaluate(() => __vis.estouros('#exec, #abaTopo')), [], onde);
         const g = await page.evaluate(() => {
           const tops = s => [...document.querySelectorAll(s)].filter(e => e.getClientRects().length).map(e => Math.round(e.getBoundingClientRect().top));
-          const rola = document.querySelector('#exec .rolaX'), un = document.querySelector('#exCob tbody th.un');
+          const rola = document.querySelector('#exCob').parentNode, un = document.querySelector('#exCob tbody th.it'),
+            mapa = document.querySelector('#exMapaTab').parentNode, mun = document.querySelector('#exMapaTab tbody th.un');
           const tabs = document.querySelector('.tabs'), on = document.querySelector('.tab.on').getBoundingClientRect(), tb = tabs.getBoundingClientRect();
           return {kpi: tops('#exec .exKpis .card'), focos: tops('#exFocos .foco, .exFocos .foco'), gauges: tops('#exGauges .gCard'),
-            divs: tops('#exDivs .dv'), dupla: tops('.dupla > .bloco:not([hidden])'),
-            sticky: getComputedStyle(un).position, rolaTabela: rola.scrollWidth > rola.clientWidth + 1,
+            sticky: getComputedStyle(un).position, stickyMapa: getComputedStyle(mun).position, rolaTabela: rola.scrollWidth > rola.clientWidth + 1,
+            rolaMapa: mapa.scrollWidth > mapa.clientWidth + 1, mapaW: mapa.scrollWidth,
             barra: document.querySelector('.barra').getBoundingClientRect().bottom,
             tabsTop: new Set([...document.querySelectorAll('.tab')].filter(t => !t.hidden).map(t => Math.round(t.getBoundingClientRect().top))).size,
             ativaVisivel: on.left >= tb.left - 1 && on.right <= tb.right + 1};
@@ -6729,12 +6750,13 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
         assert.equal(linhas(g.focos), pc ? 1 : 2, `${onde}: quadros`);
         // medidores: 5 por linha a partir de 1200 px, 3 entre 700 e 1199 px (à direita do painel lateral), 2 no celular
         assert.equal(linhas(g.gauges), largura >= 1200 ? 1 : pc ? 2 : 3, `${onde}: medidores`);
-        assert.equal(linhas(g.dupla), pc ? 1 : 2, `${onde}: Sem compra | Agenda`);
-        if(largura >= 1200) assert.equal(g.divs.length && linhas(g.divs), 1, `${onde}: 5 colunas de barras`);
-        if(!pc) assert.equal(g.divs.length, 1, `${onde}: uma categoria por vez no celular`);
-        // tabela de coberturas: 1140 px no mínimo, rolando dentro do bloco (a página não rola de lado), 1ª coluna presa
-        assert.equal(g.sticky, 'sticky', `${onde}: 1ª coluna fixa`);
-        assert.ok(g.rolaTabela, `${onde}: rolagem da tabela dentro do bloco`);
+        /* Mapa (600 px no mínimo) e Coberturas por unidade (130 px + 58 px por coluna): rolam dentro do bloco quando não cabem
+           (a página não rola de lado), com a 1ª coluna presa */
+        assert.equal(g.sticky, 'sticky', `${onde}: 1ª coluna fixa nas coberturas`);
+        assert.equal(g.stickyMapa, 'sticky', `${onde}: 1ª coluna fixa no mapa`);
+        if(!pc) assert.ok(g.rolaMapa, `${onde}: rolagem do mapa dentro do bloco`);
+        // a Diretoria (16 gerências + o total) nunca cabe: as coberturas rolam dentro do bloco
+        if(dados === 'grande') assert.ok(g.rolaTabela, `${onde}: rolagem das coberturas dentro do bloco`);
         if(!pc){
           assert.ok(g.barra <= LIMITE_CABECALHO_390, `${onde}: cabeçalho ${g.barra} px > ${LIMITE_CABECALHO_390}`);
           assert.equal(g.tabsTop, 1, `${onde}: abas numa linha`);
@@ -6745,7 +6767,7 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
           const fam = s => [...document.querySelectorAll(s)].map(e => getComputedStyle(e).fontFamily);
           return {serif: ['#exec .card .n', '#exec .gPct'].map(s => [s, fam(s)]),
                   inter: ['#exec .card .l', '#exec .card .x', '.exFocos h3', '.exFocos p', '.bCab h3', '.gTit', '.gPct small', '.gMR b',
-                          '.gTend b', '.pill', '.gDia', '.dNome', '.dVal', '.hNome', '.hVal', '.tCob th', '.tCob td', '.legenda'].map(s => [s, fam(s)]),
+                          '.gTend b', '.pill', '.gDia', '.tMapa th', '.tMapa td', '.mpB', '.hNome', '.hVal', '.tCobU th', '.tCobU td', '.cbAbas .fchip', '.legenda'].map(s => [s, fam(s)]),
                   num: getComputedStyle(document.getElementById('exec')).fontVariantNumeric};
         });
         for(const [s, fams] of f.serif){ assert.ok(fams.length, s); for(const x of fams) assert.match(x, SERIF, s); }
@@ -6753,7 +6775,7 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
         assert.match(f.num, /lining-nums tabular-nums/);
         // contraste AA dos textos neutros
         const baixos = (await page.evaluate(s => __vis.contrastes(s), ['.bCab .s', '.gTit', '.gPct small', '.gMR small', '.gMR b', '.gTend small',
-          '.gDia', '.dNome', '.hNome', '.legenda', '.tCob thead th', '.tCob .nd', '#exec .card .l', '#exec .card .x', '.exFocos p'])).filter(x => x[2] < 4.5);
+          '.gDia', '.tMapa thead th', '.tMapa th.un', '.tMapa td.nd', '.mpB', '.hNome', '.legenda', '.tCobU thead th', '.tCobU th.it', '.tCobU td', '.cbAbas .fchip', '#exec .card .l', '#exec .card .x', '.exFocos p'])).filter(x => x[2] < 4.5);
         assert.deepEqual(baixos, [], `${onde}: contraste`);
         assert.deepEqual(erros, [], onde);
         await ctx.close();
@@ -7089,12 +7111,12 @@ describe('Parte X — gavetas com barra de dias (Etapa 6)', {skip: pular}, () =>
       if(entrar.perfil !== 'rota'){
         for(const {page} of [novo, velho]){ await vaiAba(page, 'VOLUME'); await vaiAba(page, 'EXEC'); }
         // a Executiva sem o bloco "Evolução contra o mês anterior" (Etapa 8c; o 0a59eb4.. Etapa 5 não tinha), e o comentário dele
-        const semEvo = () => { const c = document.getElementById('exec').cloneNode(true);
+        const semEvo = src => { const c = (0, eval)(src)(document.getElementById('exec').cloneNode(true));
           [...c.childNodes].filter(n => n.nodeType === 8 && /Evolução/.test(n.data))
             .forEach(n => { n.previousSibling.remove(); n.nextSibling.remove(); n.remove(); });
           c.querySelector('#exEvo').remove(); const pr = c.querySelector('#exPrio'); if(pr) pr.remove();
-          return c.innerHTML; };
-        assert.equal(...igualRotulo(await novo.page.evaluate(semEvo), await execHtml(velho.page)), `${onde}: Executiva`);
+          return c.innerHTML.replace(/>\s+</g, '><'); };
+        assert.equal(...igualRotulo(await novo.page.evaluate(semEvo, MAPA_INV.TIRA_UN), await execHtml(velho.page)), `${onde}: Executiva`);
       }
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
         for(const {page} of [novo, velho]) await filtra(page, {aba});
@@ -7208,7 +7230,7 @@ describe('Parte Z — Evolução contra o mês anterior em barras pareadas', {sk
       assert.equal(await evoVisivel(page), vis, onde);
       const blocos = await page.evaluate(() => [...document.querySelectorAll('#exec .bloco h3')].filter(h => h.getClientRects().length)
         .map(h => h.textContent));
-      assert.deepEqual(blocos, ['Prioridades de hoje', 'Categorias', 'Tendência x Meta por gerência', 'Sem compra por gerência',
+      assert.deepEqual(blocos, ['Prioridades de hoje', 'Categorias', 'Mapa por gerência',
         'Agenda de hoje por gerência', 'Coberturas por gerência', ...(vis ? ['Evolução contra o mês anterior'] : [])], onde);
       if(!vis) assert.deepEqual(await page.evaluate(() => [document.getElementById('exEvLinhas').innerHTML, document.getElementById('exEvLeg').innerHTML]),
         ['', ''], onde);
@@ -7230,7 +7252,7 @@ describe('Parte Z — Evolução contra o mês anterior em barras pareadas', {sk
         await vaiAba(page, 'EXEC');
         assert.equal(await evoVisivel(page), true, `${onde}: a Evolução na Executiva da rota`);
       }
-      else assert.equal(await page.evaluate(() => [...document.querySelectorAll('#exec > .bloco, #exec > .dupla')].at(-1).id), 'exEvo', onde);
+      else assert.equal(await page.evaluate(() => [...document.querySelectorAll('#exec > .bloco')].at(-1).id), 'exEvo', onde);
       assert.deepEqual(erros, [], onde);
       await ctx.close();
     }
@@ -7410,16 +7432,15 @@ describe('Parte Z — Evolução contra o mês anterior em barras pareadas', {sk
       if(c.sv) await page.selectOption('#fsv', c.sv);
       const r = await confereEvolucao(page, c.nome);
       if(c.fora) assert.equal(r.fora, c.fora, `${c.nome}: rotas fora das unidades (virtuais / EV*)`);
-      // as mesmas unidades e o mesmo total da Tendência x Meta (a Evolução também lista as sem meta, com "—")
+      // as mesmas unidades e o mesmo total do Mapa por unidade (os dois listam também as sem meta, com "—")
       const u = await page.evaluate(() => ({evo: [...document.querySelectorAll('#exEvDet0 .evLin')].map(x => x.dataset.u),
-        tot: document.querySelector('#exEvLinhas .evLin.cat').dataset.u, div: [...document.querySelectorAll('#exDivs .dv[data-k="VOL REFRIGERANTES"] .dRow')]
-          .filter(x => !x.classList.contains('tot')).map(x => x.dataset.u),
-        divTot: (document.querySelector('#exDivs .dv[data-k="VOL REFRIGERANTES"] .dRow.tot') || {dataset: {}}).dataset.u,
+        tot: document.querySelector('#exEvLinhas .evLin.cat').dataset.u, div: [...document.querySelectorAll('#exMapaTab tbody tr:not(.tot)')].map(x => x.dataset.u),
+        divTot: (document.querySelector('#exMapaTab tbody tr.tot') || {dataset: {}}).dataset.u,
         uns: unidadesExec(ctxInicial()).map(x => x.cod), rot: document.getElementById('exEvDet0').getAttribute('aria-label'),
         dica: document.querySelectorAll('#exEvDet0 .evLin[tabindex="0"][data-dica]').length}));
       assert.equal(u.tot, u.divTot, `${c.nome}: linha de total`);
       assert.deepEqual([...u.evo].sort(), [...u.uns].sort(), `${c.nome}: unidades`);
-      assert.ok(u.div.every(x => u.evo.includes(x)), `${c.nome}: Tendência x Meta contida`);
+      assert.deepEqual([...u.div].sort(), [...u.evo].sort(), `${c.nome}: as unidades do Mapa`);
       assert.equal(u.rot, `Refrigerantes por ${c.niv}`, c.nome);
       assert.equal(u.dica, u.evo.length, `${c.nome}: cada unidade com a caixa de comentário`);
       if(c.nome === 'BAND') assert.equal(u.tot, 'BAND');
@@ -7571,11 +7592,11 @@ describe('Parte Z — Evolução contra o mês anterior em barras pareadas', {sk
 
   test('antes x depois (main antes do redesenho, mesmo payload): cards, cabeçalho, cascata, Resumo e a Executiva sem o bloco iguais', {skip: !FRONT_PRE_EVO && `sem o commit ${REF_PRE_EVO}`}, async () => {
     // a Executiva sem o bloco "Evolução contra o mês anterior" (o único redesenhado) e o comentário dele
-    const semEvo = () => { const c = document.getElementById('exec').cloneNode(true);
+    const semEvo = src => { const c = (0, eval)(src)(document.getElementById('exec').cloneNode(true));
       [...c.childNodes].filter(n => n.nodeType === 8 && /Evolução/.test(n.data))
         .forEach(n => { n.previousSibling.remove(); n.nextSibling.remove(); n.remove(); });
       c.querySelector('#exEvo').remove(); const pr = c.querySelector('#exPrio'); if(pr) pr.remove();
-      return c.innerHTML; };
+      return c.innerHTML.replace(/>\s+</g, '><'); };
     const vistos = [];
     for(const entrar of ['dir', {perfil: 'gc', gc: 'G1'}, {perfil: 'gc', gc: 'IT+MO'}, {perfil: 'sv', gc: 'G2', sv: '1'},
                          {perfil: 'rota', gc: 'G2', rota: 'G211'}]){
@@ -7584,7 +7605,7 @@ describe('Parte Z — Evolução contra o mês anterior em barras pareadas', {sk
       for(const {page} of [novo, velho]) await variedade(page);
       if(entrar.perfil !== 'rota'){
         for(const {page} of [novo, velho]){ await vaiAba(page, 'VOLUME'); await vaiAba(page, 'EXEC'); }
-        assert.equal(...igualSemFalta(await novo.page.evaluate(semEvo), await velho.page.evaluate(semEvo)), `${onde}: Executiva sem o bloco`);
+        assert.equal(...igualSemFalta(await novo.page.evaluate(semEvo, MAPA_INV.TIRA_UN), await velho.page.evaluate(semEvo, MAPA_INV.TIRA_UN)), `${onde}: Executiva sem o bloco`);
         vistos.push(`${onde} EXEC`);
       }
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
@@ -7708,9 +7729,9 @@ describe('Parte AA — rótulo "Novos Negócios" do volume, aba por perfil e not
             assert.ok(t.includes(ROT.NOVOS), `${onde}: medidor/linhas com ${ROT.NOVOS}`);
             // categoria em análise = o macro: Foco do fechamento, Meta do dia e Tendência x Meta com o nome novo
             await page.evaluate(k => escolheCat(k, 'exGauges'), ROT.K_NOVOS);
-            // no escopo de rota (PN-60) o bloco "Tendência x Meta" não existe: o nome vem do medidor da categoria
+            // desde o Mapa por unidade (07/12/2026) o nome da categoria em análise vem do medidor dela (e o cabeçalho do Mapa)
             const f = await page.evaluate(() => [document.getElementById('exFocoTxt').textContent, document.getElementById('exDiaTxt').textContent,
-              (document.querySelector('#exDivs .dv.sel h4') || document.querySelector('#exGauges .gCard.sel .gTit')).textContent]);
+              document.querySelector('#exGauges .gCard.sel .gTit').textContent]);
             assert.ok(f[0].startsWith(ROT.NOVOS) && f[2] === ROT.NOVOS, `${onde}: ${f}`);
             if(dados === 'vol5') assert.ok(f[1].startsWith(ROT.NOVOS), `${onde}: ${f[1]}`);
             assert.deepEqual(await page.evaluate(ROT.RASTRO_PAGINA, ROT.SUB), [], `${onde} (categoria ${ROT.NOVOS})`);
@@ -8667,28 +8688,25 @@ describe('Parte AE — zebra das coberturas, Evolução hachurada, rótulo da bu
   const fundo = (page, s) => page.$eval(s, el => getComputedStyle(el).backgroundColor);
   const espera = page => page.waitForTimeout(250);      // transição de .12s do fundo das linhas
 
-  test('coberturas por unidade: linhas alternadas (inclusive a coluna fixa), total mais escuro e em negrito, hover um tom acima', async () => {
+  test('Mapa e Coberturas por unidade: linhas alternadas (inclusive a coluna fixa), total do Mapa mais escuro e em negrito (era a zebra da tabela de coberturas por unidade)', async () => {
     const {page, ctx, erros} = await abre('evo', {entrar: 'dir', aba: null, largura: 1440});
-    const n = await page.$$eval('#exCob tbody tr', trs => trs.length);
-    assert.ok(n >= 4, `${n} linhas`);
-    const tr = i => `#exCob tbody tr:nth-child(${i})`;
-    assert.ok(await page.$eval(tr(1), el => el.classList.contains('tot')), 'total na 1ª linha');
     await page.mouse.move(0, 0);
-    for(const [s, peso] of [[`${tr(1)} th.un`, '700'], [`${tr(1)} td`, '800']]){
+    const n = await page.$$eval('#exMapaTab tbody tr', trs => trs.length);
+    assert.ok(n >= 4, `${n} linhas`);
+    const tr = i => `#exMapaTab tbody tr:nth-child(${i})`;
+    assert.ok(await page.$eval(tr(1), el => el.classList.contains('tot')), 'total na 1ª linha');
+    for(const s of [`${tr(1)} th.un`, `${tr(1)} td[data-c="sem"]`]){
       assert.equal(await fundo(page, s), 'rgb(228, 228, 232)', `total ${s}`);
-      assert.equal(await page.$eval(s, el => getComputedStyle(el).fontWeight), peso, `negrito ${s}`);
+      assert.equal(await page.$eval(s, el => getComputedStyle(el).fontWeight), '800', `negrito ${s}`);
     }
     for(let i = 2; i <= n; i++){
       const par = i % 2 === 0;
-      assert.equal(await fundo(page, `${tr(i)} td`), par ? 'rgb(246, 246, 248)' : 'rgba(0, 0, 0, 0)', `linha ${i} td`);
+      assert.equal(await fundo(page, `${tr(i)} td[data-c="sem"]`), par ? 'rgb(246, 246, 248)' : 'rgba(0, 0, 0, 0)', `linha ${i} td`);
       assert.equal(await fundo(page, `${tr(i)} th.un`), par ? 'rgb(246, 246, 248)' : 'rgb(255, 255, 255)', `linha ${i} nome`);
     }
-    for(const [i, cor] of [[2, 'rgb(236, 236, 239)'], [3, 'rgb(236, 236, 239)'], [1, 'rgb(217, 217, 222)']]){
-      await page.hover(`${tr(i)} td`);
-      await espera(page);
-      assert.equal(await fundo(page, `${tr(i)} td`), cor, `hover linha ${i}`);
-      assert.equal(await fundo(page, `${tr(i)} th.un`), cor, `hover linha ${i} (nome)`);
-    }
+    const m = await page.$$eval('#exCob tbody:not([hidden]) tr', trs => trs.length);
+    for(let i = 1; i <= m; i++)
+      assert.equal(await fundo(page, `#exCob tbody:not([hidden]) tr:nth-child(${i}) th.it`), i % 2 === 0 ? 'rgb(246, 246, 248)' : 'rgb(255, 255, 255)', `item ${i}`);
     assert.deepEqual(erros, []);
     await ctx.close();
   });
@@ -11911,8 +11929,9 @@ const FRONT_PRE_PN60 = (() => {
 
 const ROTA_AQ = 'G111', GC_AQ = 'G1', SV_AQ = 'SV.G1.1';
 const ENTRA_ROTA = {perfil: 'rota', gc: GC_AQ, rota: ROTA_AQ};
-// os quatro blocos por unidade (o id do conteúdo; o cabeçalho vem junto, na mesma <section class="bloco">)
-const ANTIGOS_AQ = ['exDivs', 'exSemc', 'exAg', 'exCob'];
+/* os blocos por unidade (o id do conteúdo; o cabeçalho vem junto, na mesma <section class="bloco">); desde o Mapa por unidade
+   (07/12/2026) são três: o Mapa (no lugar da Tendência x Meta e do Sem compra), a Agenda e as Coberturas */
+const ANTIGOS_AQ = ['exMapaTab', 'exAg', 'exCob'];
 const escondido = (page, id) => page.evaluate(id => { const e = document.getElementById(id);
   const s = e.closest('.bloco');
   return e.hidden || !!(s && s.hidden) || e.getClientRects().length === 0; }, id);
@@ -11955,12 +11974,12 @@ describe('Parte AQ — aba Executiva no escopo de uma rota (PN-60)', {skip: pula
   });
 
   /* ---- (b) o que sai e o que entra ---- */
-  test('(b) na rota: os 4 blocos por unidade escondidos e os 4 da rota à vista, na ordem', async () => {
+  test('(b) na rota: os blocos por unidade escondidos e os 4 da rota à vista, na ordem', async () => {
     const {page, ctx, erros} = await abre('exrota', {entrar: ENTRA_ROTA, aba: 'EXEC'});
     for(const id of ANTIGOS_AQ) assert.equal(await escondido(page, id), true, `${id} escondido`);
     assert.deepEqual(await blocosNovos(page), ['Clientes de hoje', 'O que falta hoje', 'Venda Zero da rota', 'Cobertura: quem falta']);
-    // a linha dupla (Sem compra | Agenda) some inteira: sem meia largura e sem buraco
-    assert.equal(await page.$eval('.dupla', e => e.getClientRects().length), 0, 'a linha dupla não ocupa espaço');
+    // a linha dupla (Sem compra | Agenda) não existe mais desde o Mapa por unidade
+    assert.equal(await page.$('.dupla'), null, 'sem a linha dupla');
     // a caixa dos blocos novos fica logo depois dos medidores e antes da Evolução
     assert.deepEqual(await page.$$eval('#exec > *', es => es.map(e => e.id || e.className)
       .filter(n => n === 'exRota' || n === 'exEvo' || n === 'exFocos')), ['exFocos', 'exRota', 'exEvo']);
@@ -11972,14 +11991,13 @@ describe('Parte AQ — aba Executiva no escopo de uma rota (PN-60)', {skip: pula
     await ctx.close();
   });
 
-  test('(b) fora da rota (Diretoria, gerência, grupo e supervisão): os 4 antigos à vista e nenhum bloco novo', async () => {
+  test('(b) fora da rota (Diretoria, gerência, grupo e supervisão): os blocos por unidade à vista e nenhum bloco novo', async () => {
     for(const entrar of ['dir', {perfil: 'gc', gc: 'G1'}, {perfil: 'gc', gc: 'IT+MO'}, {perfil: 'sv', gc: 'G2', sv: '1'}]){
       const {page, ctx, erros} = await abre('exrota', {entrar, aba: 'EXEC'});
       const onde = JSON.stringify(entrar);
       for(const id of ANTIGOS_AQ) assert.equal(await escondido(page, id), false, `${onde}: ${id} à vista`);
       assert.equal(await blocosNovos(page), null, `${onde}: sem a caixa .exr`);
       assert.equal(await page.$('#exRota'), null, `${onde}: o #exRota nem existe na página`);
-      assert.equal(await page.$eval('.dupla', e => e.className), 'dupla', `${onde}: a linha dupla sem classe nova`);
       assert.deepEqual(erros, [], onde);
       await ctx.close();
     }
@@ -15009,7 +15027,7 @@ describe('Parte AW — Prioridades de hoje em caixas (Back Office e Executiva)',
       const onde = `${nome} ${entrar.perfil || entrar}`;
       assert.ok(await novo.page.$('#exPrio'), `${onde}: o bloco novo`);
       assert.equal(await velho.page.$('#exPrio'), null);
-      assert.equal(await execHtml(novo.page), await velho.page.innerHTML('#exec'), `${onde}: Executiva fora do bloco`);
+      assert.equal(await execHtml(novo.page), await execHtml(velho.page), `${onde}: Executiva fora do bloco`);
       assert.deepEqual([...novo.erros, ...velho.erros], []);
       await novo.ctx.close(); await velho.ctx.close();
     }
@@ -15037,4 +15055,195 @@ describe('Parte AW — Prioridades de hoje em caixas (Back Office e Executiva)',
       await novo.ctx.close(); await velho.ctx.close();
     }
   });
+});
+
+/* ---------- Parte AX — Mapa por unidade e Coberturas por unidade na aba Executiva (07/12/2026; R-EXE) ----------
+   No lugar de três blocos por unidade ("Tendência x Meta por <nível>", "Sem compra por <nível>" e "Coberturas por <nível>"):
+   o Mapa (uma linha por unidade: Sem compra, os 5 macros de volume e as Coberturas no ritmo) e as Coberturas por unidade em
+   abas (ICS GC · x/n | Novos Neg. · x/n | Todos a Bordo · x/n), com os itens nas linhas e as unidades nas colunas. Nenhum
+   número novo: cada célula é a do bloco de antes (prova: o antes x depois célula a célula contra REF_PRE_MAPA) e a
+   recontagem independente do mapa_invariantes.js. "Abrir por" canal, cliente ou KA continua com o bloco por dimensão de
+   sempre (byte a byte contra a main); no escopo de uma rota nenhum dos dois aparece (R-EXE-10). */
+const REF_PRE_MAPA = '8555620';
+const FRONT_PRE_MAPA = (() => {
+  try {
+    const arq = f => execSync(`git show ${REF_PRE_MAPA}:frontend/${f}`, {cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore']}).toString();
+    const fs_ = ['index.html', 'css/app.css', 'js/app.js'].map(f => [f, arq(f)]);
+    return Object.fromEntries(fs_.map(([f, t]) => ['/' + f, () => t]));
+  } catch(e) { return null; }
+})();
+const ESC_AX = [
+  ['vol5', 'dir', {nivel: 'dir'}],
+  ['vol5', {perfil: 'gc', gc: 'G1'}, {nivel: 'gc', gcs: ['G1']}],
+  ['vol5', {perfil: 'gc', gc: 'G2'}, {nivel: 'gc', gcs: ['G2']}],
+  ['grupo', {perfil: 'gc', gc: 'IT+MO'}, {nivel: 'gc', gcs: ['IT', 'MO']}],
+  ['vol5', {perfil: 'sv', gc: 'G2', sv: '1'}, {nivel: 'sv', gcs: ['G2'], sv: 'SV.G2.1'}],
+];
+
+describe('Parte AX — Mapa por unidade e Coberturas por unidade (Executiva)', {skip: pular}, () => {
+  for(const fech of [false, true]){
+    test(`(a) recontagem independente: cada célula do Mapa e das Coberturas, abas e ordem${fech ? ' (fechamento)' : ' (dia útil)'}`, async () => {
+      const tab = [];
+      for(const [dados, entrar, e] of ESC_AX){
+        const nome = fech ? (dados === 'vol5' ? 'vol5fech' : null) : dados;
+        if(!nome) continue;
+        const onde = `${nome} ${JSON.stringify(entrar)}`;
+        const {page, ctx, erros} = await abre(nome, {entrar, aba: 'EXEC', largura: 1440});
+        const P_ = await page.evaluate(() => P);
+        assert.equal(!!P_.FECHAMENTO, fech, onde);
+        const tela = await page.evaluate(MAPA_INV.LE_MAPA), esp = MAPA_INV.esperado(P_, e);
+        tab.push(MAPA_INV.compara(assert, tela, esp, onde));
+        const nivel = {dir: 'gerência', gc: 'supervisão', sv: 'rota'}[e.nivel];
+        assert.equal(tela.tit, `Mapa por ${nivel}`, onde);
+        assert.equal(await page.textContent('#exTCob'), `Coberturas por ${nivel}`, onde);
+        assert.match(await page.textContent('#exSDiv'), fech ? /Real ÷ Meta − 1 \(realizado\)/ : /Tendência ÷ Meta − 1/, onde);
+        assert.deepEqual(erros, [], onde);
+        await ctx.close();
+      }
+      assert.ok(tab.length >= (fech ? 4 : 5), JSON.stringify(tab));
+    });
+  }
+
+  test(`(b) antes x depois (main ${REF_PRE_MAPA}, mesmo payload): cada célula = a do bloco antigo; o resto do #exec, abas, cascata, gavetas e Resumo iguais`,
+    {skip: !FRONT_PRE_MAPA && `sem o commit ${REF_PRE_MAPA}`}, async () => {
+    let celulas = 0;
+    for(const [dados, entrar] of [...ESC_AX.map(x => [x[0], x[1]]), ['vol5fech', {perfil: 'gc', gc: 'G1'}], ['vol5fech', 'dir']]){
+      const onde = `${dados} ${JSON.stringify(entrar)}`;
+      const [novo, velho] = [await abre(dados, {entrar, aba: 'EXEC', largura: 1440}),
+                             await abre(dados, {entrar, aba: 'EXEC', largura: 1440, troca: FRONT_PRE_MAPA})];
+      celulas += MAPA_INV.comparaAntigo(assert, await novo.page.evaluate(MAPA_INV.LE_MAPA), await velho.page.evaluate(MAPA_INV.LE_ANTIGO), onde);
+      assert.equal(await execHtml(novo.page), await execHtml(velho.page), `${onde}: o resto da Executiva`);
+      for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
+        for(const {page} of [novo, velho]) await filtra(page, {aba});
+        assert.deepEqual(await novo.page.evaluate(CABECALHO), await velho.page.evaluate(CABECALHO), `${onde} ${aba}: cabeçalho`);
+        assert.equal(await novo.page.innerHTML('#lista'), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
+        const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
+        if(k){
+          for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
+          assert.equal(await novo.page.innerHTML('#drw'), await velho.page.innerHTML('#drw'), `${onde} ${aba} ${k}: cascata`);
+          for(const {page} of [novo, velho]) await page.keyboard.press('Escape');
+        }
+      }
+      for(const id of ['cBase', 'cSem']){
+        const gav = async p => { await abreCardTopo(p, id); const h = await p.innerHTML('#drw'); await p.keyboard.press('Escape'); return h; };
+        assert.equal(await gav(novo.page), await gav(velho.page), `${onde}: gaveta ${id}`);
+      }
+      for(const {page} of [novo, velho]) await page.click('#btnResumo');
+      assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+      for(const {page} of [novo, velho]) await page.click('#rsVoltar');
+      // a gaveta da categoria (o medidor de Refrigerantes) igual
+      for(const {page} of [novo, velho]){ await vaiAba(page, 'EXEC'); }
+      const cat = async p => { await p.click('#exGauges .gCard[data-k="VOL REFRIGERANTES"]'); const h = await p.innerHTML('#drw');
+        await p.keyboard.press('Escape'); return h; };
+      assert.equal(await cat(novo.page), await cat(velho.page), `${onde}: gaveta Categoria por unidade`);
+      assert.deepEqual([...novo.erros, ...velho.erros], [], onde);
+      for(const {ctx} of [novo, velho]) await ctx.close();
+    }
+    assert.ok(celulas > 200, `${celulas} células conferidas`);
+  });
+
+  test('(c) "Abrir por" canal, cliente e Key Account: o bloco por dimensão de sempre (byte a byte contra a main), sem o Mapa',
+    {skip: !FRONT_PRE_MAPA && `sem o commit ${REF_PRE_MAPA}`}, async () => {
+    for(const entrar of ['dir', {perfil: 'gc', gc: 'G1'}]){
+      const [novo, velho] = [await abre('vol5', {entrar, aba: 'EXEC', largura: 1440}),
+                             await abre('vol5', {entrar, aba: 'EXEC', largura: 1440, troca: FRONT_PRE_MAPA})];
+      for(const ab of ['canal', 'cli', 'ka']){
+        const onde = `${JSON.stringify(entrar)} ${ab}`;
+        for(const {page} of [novo, velho]) await page.click(`#exAbrir .fchip[data-ab="${ab}"]`);
+        const bloco = p => p.evaluate(() => ['exTDiv', 'exSDiv', 'exChips', 'exDivs'].map(id => [id, document.getElementById(id).outerHTML
+          .replace(/ hidden=""/, '')]));
+        assert.deepEqual(await bloco(novo.page), await bloco(velho.page), `${onde}: bloco por dimensão`);
+        const vis = await novo.page.evaluate(() => ({mapa: !document.getElementById('exMapa').hidden,
+          divs: document.getElementById('exDivs').getClientRects().length > 0, linhas: document.querySelectorAll('#exMapaTab tr').length}));
+        assert.deepEqual(vis, {mapa: false, divs: true, linhas: 0}, onde);
+        // a tabela das coberturas não depende do "Abrir por"
+        assert.ok(await novo.page.$$eval('#exCob tbody tr', t => t.length) > 0, `${onde}: coberturas`);
+      }
+      await novo.page.click('#exAbrir .fchip[data-ab="nivel"]');
+      assert.equal(await novo.page.evaluate(() => !document.getElementById('exMapa').hidden && document.getElementById('exDivs').hidden), true);
+      assert.deepEqual([...novo.erros, ...velho.erros], []);
+      for(const {ctx} of [novo, velho]) await ctx.close();
+    }
+  });
+
+  test('(d) escopo de rota: nem o Mapa nem as Coberturas por unidade (R-EXE-10)', async () => {
+    const {page, ctx, erros} = await abre('vol5', {entrar: {perfil: 'rota', gc: 'G2', rota: 'G211'}, aba: 'EXEC'});
+    const r = await page.evaluate(() => ({mapa: document.getElementById('exMapaTab').closest('.bloco').hidden,
+      cob: document.getElementById('exCob').closest('.bloco').hidden, linhas: document.querySelectorAll('#exMapaTab tr, #exCob tr').length,
+      abas: document.querySelectorAll('#exCobAbas .fchip').length, rota: !!document.getElementById('exRota')}));
+    assert.deepEqual(r, {mapa: true, cob: true, linhas: 0, abas: 0, rota: true});
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(e) cliques e teclado: categoria abre a gaveta da categoria; Sem compra abre a gaveta da unidade no "Todos"; abas das coberturas', async () => {
+    const {page, ctx, erros} = await abre('vol5', {entrar: {perfil: 'gc', gc: 'G1'}, aba: 'EXEC', largura: 1440});
+    const drw = () => page.evaluate(() => document.getElementById('drw').classList.contains('on') &&
+      [document.getElementById('dTit').textContent, document.getElementById('dSub').textContent,
+       (document.querySelector('#dCorpo .dchip.on') || {dataset: {}}).dataset.d]);
+    // categoria: clique na célula de Água Mineral da SV.G1.1 -> categoria em análise + gaveta "Água Mineral por supervisão"
+    await page.click('#exMapaTab tr[data-u="SV.G1.1"] td[data-c="VOL AGUA MINERAL"] .mpB');
+    assert.equal((await drw())[0], 'Água Mineral por supervisão');
+    assert.equal(await page.evaluate(() => catAtual()), 'VOL AGUA MINERAL');
+    await page.keyboard.press('Escape');
+    // Sem compra: a gaveta da unidade, no "Todos" (o mês), com o mesmo número da célula
+    const s = await page.$eval('#exMapaTab tr[data-u="SV.G1.1"] td[data-c="sem"]', td => [Number(td.dataset.sem), Number(td.dataset.base)]);
+    await page.click('#exMapaTab tr[data-u="SV.G1.1"] td[data-c="sem"] .mpB');
+    const g = await drw();
+    assert.equal(g[0], 'Sem compra · SV.G1.1');
+    assert.equal(g[2], 'Todos');
+    assert.match(g[1], new RegExp(`^${s[0]} de ${s[1]} clientes da base`));
+    await page.keyboard.press('Escape');
+    // o total abre a gaveta de toda a gerência, sem o sufixo
+    await page.focus('#exMapaTab tr.tot td[data-c="sem"] .mpB');
+    await page.keyboard.press('Enter');
+    assert.equal((await drw())[0], 'Sem compra');
+    await page.keyboard.press('Escape');
+    // abas: uma por grupo, com o x/n; trocar mostra só o grupo escolhido (mouse e teclado)
+    const abas = () => page.evaluate(() => ({on: [...document.querySelectorAll('#exCobAbas .fchip')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.g),
+      vis: [...document.querySelectorAll('#exCob tbody')].filter(t => !t.hidden).map(t => t.dataset.g),
+      txt: [...document.querySelectorAll('#exCobAbas .fchip')].map(b => b.textContent)}));
+    let a = await abas();
+    assert.deepEqual([a.on, a.vis], [['ICS_GC'], ['ICS_GC']]);
+    assert.equal(a.txt.length, 3);
+    a.txt.forEach((t, i) => assert.match(t, new RegExp(`^${['ICS GC', 'Novos Neg\\.', 'Todos a Bordo'][i]} · \\d+/\\d+$`)));
+    await page.click('#exCobAbas .fchip[data-g="NOVOS_NEG"]');
+    a = await abas();
+    assert.deepEqual([a.on, a.vis], [['NOVOS_NEG'], ['NOVOS_NEG']]);
+    await page.focus('#exCobAbas .fchip[data-g="INCENTIVO"]');
+    await page.keyboard.press('Enter');
+    a = await abas();
+    assert.deepEqual([a.on, a.vis], [['INCENTIVO'], ['INCENTIVO']]);
+    // a aba escolhida fica ao redesenhar (online novo, payload novo, troca de categoria)
+    await page.evaluate(() => render());
+    assert.deepEqual((await abas()).on, ['INCENTIVO']);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  for(const largura of [360, 390, 1000, 1200, 1440]){
+    test(`(f) ${largura} px, painel aberto e recolhido: sem rolagem lateral da página, nada cortado, sem erro`,
+      {skip: largura === 360 && MEDE_TEXTO_FORA_DO_CI}, async () => {
+      for(const rec of largura >= 1000 ? [false, true] : [false]){
+        for(const [dados, entrar] of [['grande', 'dir'], ['grupo', {perfil: 'gc', gc: 'IT+MO'}], ['vol5', {perfil: 'sv', gc: 'G2', sv: '1'}]]){
+          const onde = `${largura} ${rec ? 'recolhido' : 'aberto'} ${dados} ${JSON.stringify(entrar)}`;
+          const {page, ctx, erros} = await abre(dados, {entrar, aba: 'EXEC', largura, altura: 900,
+            armazenado: rec ? {drotas_lado: 'recolhido'} : {}});
+          await medidas(page);
+          await page.evaluate(() => document.fonts.ready);
+          assert.ok(await semRolagemLateral(page), `${onde}: rolagem lateral`);
+          for(const g of ['ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
+            await page.click(`#exCobAbas .fchip[data-g="${g}"]`);
+            assert.deepEqual(await page.evaluate(() => __vis.estouros('#exMapa, #exCob, #exCobAbas')), [], `${onde} ${g}`);
+          }
+          // os números do Mapa inteiros dentro da célula (nenhum botão mais largo que ela)
+          const corte = await page.evaluate(() => [...document.querySelectorAll('#exMapaTab .mpB, #exMapaTab .mpV, #exCob td')]
+            .filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent));
+          assert.deepEqual(corte, [], `${onde}: número cortado`);
+          assert.deepEqual(erros, [], onde);
+          await ctx.close();
+        }
+      }
+    });
+  }
 });

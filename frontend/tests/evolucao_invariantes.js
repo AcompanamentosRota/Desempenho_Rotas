@@ -40,7 +40,8 @@ const LE_EVO = () => {
   return {
     vis: !document.getElementById('exEvo').hidden && document.getElementById('exEvo').getClientRects().length > 0,
     band: sel.modo === 'dir' && !sel.dgc, fora: fora.length, unidades: us.map(u => u.cod),
-    totCod: (document.querySelector('#exDivs .dRow.tot') || {dataset: {}}).dataset.u || null,
+    // o total do Mapa por unidade (07/12/2026; era o da Tendência x Meta)
+    totCod: (document.querySelector('#exMapaTab tbody tr.tot') || {dataset: {}}).dataset.u || null,
     // Meta e Real do medidor (as duas primeiras caixas; a 3ª, Online, entrou em 10/11/2026 e é conferida em executiva_invariantes.js)
     gauges: Object.fromEntries([...document.querySelectorAll('#exGauges .gCard')].map(g => [g.dataset.k,
       [...g.querySelectorAll('.gMR b')].slice(0, 2).map(b => b.textContent)])),
@@ -96,7 +97,7 @@ async function confereEvolucao(page, onde){
     const o = `${onde} ${c.k}`, tot = c.tot, uns = c.linhas;
     assert.equal(tot.nome, ev.rotulos[i], `${o}: rótulo central`);
     assert.ok(c.aberta && c.detK === c.k && tot.aria === 'true', `${o}: aberta`);
-    if(ev.totCod) assert.equal(tot.u, ev.totCod, `${o}: o mesmo total da Tendência x Meta`);
+    if(ev.totCod) assert.equal(tot.u, ev.totCod, `${o}: o mesmo total do Mapa por unidade`);
     // (a) mês de referência = medidor (total) e agrega() de cada unidade
     if(c.b){
       assert.equal(tot.real, c.b.real, `${o}: Real do total x agrega`);

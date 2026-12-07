@@ -1506,7 +1506,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   elemento, também oculto), `puxaTxt` ("título: nome") e `abre(..., {toque: true})` (hasTouch, `page.tap`).
   **Aba Executiva (Etapa 5, 21/10/2026; README, "Aba Executiva")**: `.tab[data-g="EXEC"]` (primeira da barra; `aba` começa
   em 'EXEC'), `section#exec` (KPIs `.card.kpi` `#exBase/#exSem/#exVis/#exCat`, quadros `.foco` `#exFoco`/`#exDia`, blocos
-  `.bloco`: `#exGauges`, `#exChips` + `#exDivs`, `.dupla` com `#exSemc` e `#exAg`/`#exAgenda`, `table#exCob` em `.rolaX`);
+  `.bloco`: `#exGauges`, o do Mapa (`#exMapa` com `table#exMapaTab`; `#exChips` + `#exDivs` só no "Abrir por" ≠ nível),
+  `#exAg`/`#exAgenda`, as Coberturas (`#exCobAbas` + `table#exCob` em `.rolaX`); a `.dupla` e o `#exSemc` saíram em 07/12/2026);
   no EXEC o `#abaTopo` fica só com `.abCab` (`.abaTopo.exec`, título = nome da aba pelo perfil; era "Resumo executivo") e, desde a Etapa 5 do pacote v3, sticky com o `#exFer` ("Abrir por" e busca; abaixo) e `#lista` vazio e `hidden`
   (`linhaResumo`/`filtraCards` não rodam; `buscaCliente` sai cedo). `temExecutiva()` = `true` desde a PN-60 (16/11/2026):
   a aba existe em todo escopo, inclusive com uma rota no filtro (bloco próprio abaixo). `pintaExecutiva(rotas, {ind, tot}, visitas)`: unidades =
@@ -1518,20 +1519,46 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   online >= metaDia. KPIs = os números dos cards (Categorias = `ritmoGrupo(ind,'VOLUME')`, a regra do card: ok com
   x*2 >= n; Coberturas = ICS GC + Novos Negócios). Agenda (`agendaDe`): como as listas de clientes (sem virtuais/EV*,
   sem ocultas `ehOculta`) e só rotas com `SEM_COMPRA_HOJE` não nulo; pediram = SEM_COMPRA_HOJE ∩ `onlineIds(r)`
-  (QUALQUER); total = gaveta Sem compra (riscados = pediram). Tabela: `agrega().ind[k].pct` (ICS/NN), Todos a Bordo por
+  (QUALQUER); total = gaveta Sem compra (riscados = pediram). Coberturas: `agrega().ind[k].pct` (ICS/NN), Todos a Bordo por
   `rotasInc` + `itensEm100`; células com `data-g` (o mesmo item está em dois grupos: ARTD KO; CERVEJAS e CERVEJAS 600ML
-  RETORNAVEL no INCENTIVO só com as rotas com meta). Fechamento: "Realizado x Meta", `#exDia` e `#exAg` hidden
-  (`.dupla.so1`). Evolução: ver abaixo (Etapa 8c).
+  RETORNAVEL no INCENTIVO só com as rotas com meta). Fechamento: "Realizado x Meta", `#exDia` e `#exAg` hidden. Evolução:
+  ver abaixo (Etapa 8c).
+  **Mapa por unidade e Coberturas por unidade (07/12/2026; README, "Aba Executiva"; só front)**: no lugar de três blocos
+  ("Tendência x Meta por <nível>" = `pintaDesvios`, "Sem compra por <nível>" = `pintaSemCompraExec`/`#exSemc` e a tabela de
+  coberturas com as unidades nas linhas), que SAÍRAM com o CSS deles (`.dupla`, `.exrOff`, `.tCob*`, `.hTr.so`). **Nenhum
+  número novo**: cada célula é a do bloco de antes. `pintaMapa(us, tot, niv)` (modo 'nivel' do "Abrir por"): `#exTDiv` =
+  "Mapa por <nível>"; `table.tMapa#exMapaTab`, `tr[data-u]` (`.tot` = total, 1ª linha; as unidades de `unidadesExec`,
+  Neutraliza por último); `td[data-c="sem"]` (`data-base`/`data-sem` = `baseTotal`/`semCompra` do `agrega`, % 1 casa, sem
+  cor), `td.mpCat[data-c=<k>]` dos `GROUPS.VOLUME` (`data-desvio/meta/real/tend`, `fmtDesvio(d, 1)`, `pos`/`neg`/`nd`,
+  "—" e sem botão sem meta) e `td.mpCob[data-c="cob"]` (`data-x/n` = `ritmoGrupo` ICS + NN, `cobRitmo`; `pos` com x×2 ≥ n,
+  a regra do card — PREMISSA). Botões `button.mpB.mpIr` (categoria: `escolheCat` + `abreCategoria`; Sem compra:
+  `abreSemCompra(rotas, cod)` + o chip "Todos" — `abreSemCompra(rs, rot)` filtra o `rotasListas()` pelas rotas da unidade
+  e põe " · <cod>" no título; sem parâmetro, a de sempre) e `span.mpV` (dica, `tabindex=0`). "Abrir por" ≠ nível: `#exMapa`
+  hidden e o `pintaDesviosDim` de sempre no `#exDivs` (+ `#exChips`). `pintaCoberturasExec`: abas `#exCobAbas.cbAbas`
+  (`.fchip[data-g][data-x][data-n][aria-pressed]`, "ICS GC · x/n", "Novos Neg. · x/n", "Todos a Bordo · x/n" com
+  `incentivoAtivo()`; x/n = `ritmoGrupo`, no TaB `itensEm100` — a coluna "Status" de antes virou isso) e `table.tCobU#exCob`
+  (`thead th[data-u]` = total + unidades; um `tbody[data-g]` por grupo, os outros `hidden`; `tr[data-k]` do pior para o
+  melhor pelo % do total, "—" no fim; `td.ok|amb|no|nd[data-g][data-k][data-u][data-pct]` com "▼ " no vermelho; cor
+  `corCob`: `onPace` verde, âmbar até `AMBAR_COB` (10) p.p. abaixo do `PACE_ONTEM_PCT`, vermelho abaixo; fechamento só
+  verde/vermelho). Estado `cobAbaExec` (fica ao redesenhar). `#exAg` virou bloco solto (era a metade da `.dupla`).
+  Testes: Parte AX do front.test.js (`mapa_invariantes.js`: recontagem INDEPENDENTE `esperado`/`compara`/`LE_MAPA`, e
+  `LE_ANTIGO`/`comparaAntigo` = célula a célula contra o bloco antigo da main `8555620`, `REF_PRE_MAPA`) e o bloco "Mapa e
+  Coberturas por unidade com dado real" do `conferencia_real.test.js` (Diretoria, as 16 gerências, IT+MO e a 1ª supervisão
+  de cada: 5.050 células iguais às do bloco antigo em 07/12/2026). **Todo antes x depois do `#exec` usa `execHtml`**, que
+  agora também tira dos DOIS lados os blocos trocados (`MAPA_INV.TIRA_UN`: a section do `#exTDiv`, a do `#exSemc`, a do
+  `#exCob` e a `.dupla`, mantendo o `#exAg`) e junta os espaços entre as marcas; o `semEvo`/`SEM_EVO` e o
+  `TEXTOS_TELA_PAGINA` fazem o mesmo. Front antigo servido SÓ pelo `app.js` (com ou sem `app.css`) ganha no `abre()` o
+  `index.html` (e o `app.css`, se não vier) da `8555620` (`comMoldePreMapa`): o app.js de antes escreve no `#exSemc`.
   **Aba Executiva no escopo de uma rota (PN-60, 16/11/2026; README, "Aba Executiva"; só front)**: `temExecutiva()` = `true`
   (não há mais nenhum caso em que a aba some; a linha do `render` que iria ao Volume fica como rede de segurança). A aba
   INICIAL do perfil Rota continua o **Volume** (`aplicaAcesso`); o nome da aba passa a ter `CONFIG.ABA_EXEC_NOME.rota`
   ("Rota"), usado com `ACESSO.perfil === 'rota'` ou, sem acesso (link do Resumo), com `sel.rota` preenchida. Quem decide a
   tela é o ESCOPO, não o perfil: `escopoRota()` = `!acimaAtivo() && sel.modo!=='dir' && !!sel.rota`, exatamente o caso em
   que `ctxInicial().nivel === 'cli'` (vale também pelo filtro da Diretoria, da Gerência e da Supervisão).
-  No escopo de rota, `pintaExecutiva` **esconde** (`hidden` na `.bloco` que embrulha cada um, via `blocoExec(id)`) os quatro
-  blocos por unidade, que mostrariam a própria rota repetida — `#exDivs`, `#exSemc`, `#exAg` e `#exCob` — e a `.dupla`
-  inteira (classe `.exrOff`, porque `.dupla` define `display` e o `[hidden]` não bastaria); `pintaDesvios`,
-  `pintaDesviosDim`, `pintaSemCompraExec`, `agendaHtml` e `pintaCoberturasExec` **não mudaram**: só deixam de ser chamadas,
+  No escopo de rota, `pintaExecutiva` **esconde** (`hidden` na `.bloco` que embrulha cada um, via `blocoExec(id)`) os
+  blocos por unidade, que mostrariam a própria rota repetida — desde 07/12/2026 o do Mapa (`#exMapaTab`/`#exDivs`), o
+  `#exAg` e o `#exCob` (até então `#exDivs`, `#exSemc`, `#exAg`, `#exCob` e a `.dupla`); `pintaMapa`,
+  `pintaDesviosDim`, `agendaHtml` e `pintaCoberturasExec` só deixam de ser chamadas,
   e o HTML delas é limpo para não ficar escondido e velho. No lugar entram quatro blocos NOVOS, montados em JavaScript numa
   caixa `div.exr#exRota` inserida entre os medidores e a Evolução (`caixaRotaExec`) e **removida** fora do escopo de rota
   (`tiraRotaExec`): por isso, em Diretoria, gerência, grupo e supervisão o `#exec` continua **byte a byte** o de antes —
@@ -1587,7 +1614,7 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   **Evolução contra o mês anterior (Etapa 8c, 22/10/2026; barras pareadas desde o ajuste do mesmo dia; README, "Aba
   Executiva"; só Volume)**: `section#exEvo` (último `.bloco` do `#exec`, `hidden` sem `evolucaoAtiva()` =
   `CONFIG.EVOLUCAO_ATIVA` (true) e `P.MES_ANTERIOR`; payload sem a chave = oculto, sem erro). `pintaEvolucao(us, tot, niv)`:
-  as mesmas unidades e total da Tendência x Meta; anterior = `NUCLEO.mesAnterior(P, rotas)` (soma simples dos pares de
+  as mesmas unidades e total do Mapa por unidade; anterior = `NUCLEO.mesAnterior(P, rotas)` (soma simples dos pares de
   `MES_ANTERIOR.ROTAS` por item de `IND`; null = rota fora; o `modelo.py` não agrega essa chave, nada a espelhar); `evoDe`:
   % atual = Real/Meta do `agrega()` (exato), % anterior = Real/Meta anterior, Δ p.p. = % atual − % anterior, Δ Real = Real
   atual / Real anterior − 1 (só na dica). `#exEvLinhas`: uma `.evLin.cat` por categoria (`GROUPS.VOLUME`, `rotuloInd`;

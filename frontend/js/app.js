@@ -603,13 +603,14 @@ addEventListener('scroll', () => { if(_dicaEl) escondeDica(); }, {passive:true})
 
 /* ---------- aba Executiva (Diretoria, Gerência, Supervisão e, desde a PN-60, uma rota no filtro) ----------
    Resumo do filtro: 4 KPIs, os quadros "Foco do fechamento" e "Meta do dia (SAP)" da categoria em análise, os medidores
-   das 5 categorias de volume, Tendência x Meta, Sem compra e Agenda de hoje por unidade e a tabela de coberturas.
+   das 5 categorias de volume, o Mapa por unidade (Sem compra, o desvio das 5 categorias e as coberturas no ritmo; desde
+   07/12/2026 no lugar dos blocos "Tendência x Meta" e "Sem compra"), a Agenda de hoje e as Coberturas por unidade em abas.
    Unidades = os grupos da cascata no 1º nível do filtro (gruposDo(ctxInicial())): Diretoria -> gerências; gerência (ou
    grupo no Total) -> supervisões + a linha "Neutraliza"; supervisão -> rotas. Virtuais e EV* ficam fora das listas de
    unidades e dentro dos totais (o total é o agrega() das rotas do filtro, o mesmo dos cards). Nada é recalculado por
    fora: os números saem de agrega() (Meta, Real, Tendência, metaDia, pct, onPace, base e sem compra), do payload e do
-   online (os mesmos campos dos cards e das gavetas). Tendência x Meta = Tendência / Meta - 1 com o valor exato (o sinal
-   decide a cor, como no SAC). Fechamento do mês: medidores e barras pelo realizado (Real / Meta - 1, "Realizado x Meta");
+   online (os mesmos campos dos cards e das gavetas). Desvio = Tendência / Meta - 1 com o valor exato (o sinal
+   decide a cor, como no SAC). Fechamento do mês: medidores e Mapa pelo realizado (Real / Meta - 1, "Realizado x Meta");
    sem "Meta do dia" e sem "Agenda de hoje". O bloco "Evolução contra o mês anterior" (Etapa 8c, só Volume) lê a chave
    MES_ANTERIOR do payload (NUCLEO.mesAnterior); sem ela ou com CONFIG.EVOLUCAO_ATIVA = false, não aparece. */
 const EXEC = 'EXEC';
@@ -673,21 +674,27 @@ function pintaExecutiva(rotas, a, visitas){
   // "Abrir por" (cabeçalho fixo): o nível do filtro (padrão), canal, cliente, Key Account ou marca (só o aviso)
   const ab = modoAbrir();
   blocoExec('exDivs').hidden = soRota;
-  blocoExec('exSemc').hidden = soRota;
   $('exAg').hidden = fech || soRota;
   blocoExec('exCob').hidden = soRota;
-  // a linha dupla (Sem compra | Agenda): com um só, uma coluna; no escopo de rota os dois saem e a linha some
-  $('exAg').parentNode.classList.toggle('so1', fech);
-  $('exAg').parentNode.classList.toggle('exrOff', soRota);
   if(soRota){
     // nada por unidade: o HTML antigo sai para não ficar escondido e desatualizado
-    $('exDivs').innerHTML = ''; $('exChips').innerHTML = ''; $('exSemc').innerHTML = '';
-    $('exAgenda').innerHTML = ''; $('exCob').innerHTML = '';
+    $('exDivs').innerHTML = ''; $('exChips').innerHTML = ''; $('exMapaTab').innerHTML = ''; $('exMapaLeg').innerHTML = '';
+    $('exAgenda').innerHTML = ''; $('exCob').innerHTML = ''; $('exCobAbas').innerHTML = '';
     pintaRotaExec(ctx, rotas, a);
   } else {
     tiraRotaExec();
-    if(ab==='nivel') pintaDesvios(us, tot, niv, k); else pintaDesviosDim(ab, tot, k);
-    pintaSemCompraExec(us, tot, niv);
+    // modo nível = o Mapa por unidade; canal, cliente, Key Account ou marca = o bloco por dimensão de sempre, no lugar dele
+    const nv = ab==='nivel';
+    $('exMapa').hidden = !nv;
+    $('exChips').hidden = nv;
+    $('exDivs').hidden = nv;
+    if(nv){
+      $('exChips').innerHTML = ''; $('exDivs').innerHTML = ''; $('exDivs').className = 'divs';
+      pintaMapa(us, tot, niv);
+    } else {
+      $('exMapaTab').innerHTML = ''; $('exMapaLeg').innerHTML = '';
+      pintaDesviosDim(ab, tot, k);
+    }
     $('exAgenda').innerHTML = fech ? '' : agendaHtml(us, tot, niv);
     pintaCoberturasExec(us, tot, niv);
   }
@@ -895,11 +902,11 @@ function pintaMedidores(rotas, ind, k){
       if(nw === w) return; w = nw; cancelAnimationFrame(q); q = requestAnimationFrame(() => encaixa(g)); }).observe(g); } }
 
 /* Gaveta "[Categoria] por gerência / supervisão / rota" (tocar num medidor): um cartão de total e um por unidade, as mesmas
-   da Tendência x Meta (os grupos da cascata no 1º nível do filtro: gerências; supervisões + "Neutraliza"; rotas; virtuais e
+   do Mapa por unidade (os grupos da cascata no 1º nível do filtro: gerências; supervisões + "Neutraliza"; rotas; virtuais e
    EV* fora das listas e dentro do total). Nada é recalculado: Meta, Real, Tendência, pctReal e pctTendencia saem de agrega().
    Unidade sem meta na categoria fica fora; ordem pelo Real / Meta exato, do maior para o menor, com a "Neutraliza" por
    último. Cor (status): verde = Real >= Meta (meta batida); âmbar = pctTendencia >= 100 (na tendência: a regra do card de
-   Volume e do "Tendência x Meta", não o ritmo linear); vermelho = o resto. Fechamento do mês: verde (Real >= Meta) ou
+   Volume e do Mapa por unidade, não o ritmo linear); vermelho = o resto. Fechamento do mês: verde (Real >= Meta) ou
    vermelho, sem a barra de Tendência. Fechar a gaveta mantém a categoria em análise. */
 const ST_CAT = {bat:'cuBat', tend:'cuTend', abx:'cuAbx'};
 const statusCat = b => b.real >= b.meta ? 'bat' : !P.FECHAMENTO && b.pctTendencia!=null && b.pctTendencia >= 100 ? 'tend' : 'abx';
@@ -1044,61 +1051,80 @@ function abreCategoria(k){
 // no toque, rolar a lista da gaveta fecha a caixa de comentário (como rolar a página); mouse e teclado ficam como estão
 $('dCorpo').addEventListener('scroll', () => { if(_dicaEl && toque() && $('dCorpo').contains(_dicaEl)) escondeDica(); }, {passive:true});
 
-/* Tendência x Meta por unidade: barras divergentes (desvio = Tendência / Meta - 1, 1 casa na tela), da maior para a
-   menor, com a linha de total no meio da ordenação; escala própria de cada categoria (maior |desvio|, mínimo 10%);
-   unidade sem meta na categoria fica fora dela. No celular, uma categoria por vez (chips). */
-function pintaDesvios(us, tot, niv, k){
-  const fech = !!P.FECHAMENTO;
-  $('exTDiv').textContent = `${fech ? 'Realizado x Meta' : 'Tendência x Meta'} por ${niv[0]}`;
-  $('exSDiv').textContent = fech ? 'Desvio do realizado em relação à meta (Real ÷ Meta − 1).'
-    : 'Desvio da tendência em relação à meta (Tendência ÷ Meta − 1).';
-  pintaChipsCat(k);
-  $('exDivs').classList.remove('abDim', 'abCanal', 'abLista');
-  $('exDivs').innerHTML = GROUPS.VOLUME.map(c=>{
-    const nome = rotuloInd(c);
-    const ls = [...us, tot].map(u=>({u, b:u.a.ind[c]})).filter(x=>comMeta(x.b));
-    ls.forEach(x=>{ x.d = desvioVol(x.b); });
-    ls.sort((p, q)=>q.d - p.d);
-    const max = Math.max(0.1, ...ls.map(x=>Math.abs(x.d)));
-    const linhas = ls.map(({u, b, d})=>{
-      const w = `${(Math.abs(d)/max*100).toFixed(2)}%`, pos = d >= 0;
+/* Mapa por unidade (07/12/2026; decisão da Karen: substitui os blocos "Tendência x Meta", "Sem compra" e "Coberturas" por
+   unidade): uma linha por unidade do 1º nível (unidadesExec), com o total do escopo na 1ª linha e a "Neutraliza" por último
+   (a ordem da cascata). NENHUM NÚMERO NOVO, cada célula é um número que já estava na tela:
+   - Sem compra = sem compra no mês ÷ base (agrega().tot, o do KPI e do antigo "Sem compra por unidade"), 1 casa, sem cor (não
+     há régua do que é bom);
+   - Refri · Cervejas · Still · Água · Novos Neg. = desvioVol (Tendência ÷ Meta − 1; no fechamento Real ÷ Meta − 1), o do antigo
+     "Tendência x Meta", 1 casa com o sinal no texto, verde a partir de 0 e vermelho abaixo pelo valor exato; sem meta = "—";
+   - Coberturas = itens do ICS GC + Novos Negócios no ritmo (ritmoGrupo: onPace; no fechamento o ritmo é 100%, então Real ≥
+     Meta), a regra do KPI "Coberturas no ritmo"; verde com metade ou mais (a regra dos cards "Ritmo de coberturas").
+   Clicar numa categoria escolhe a categoria em análise e abre a gaveta "Categoria por unidade" (a do medidor); clicar em Sem
+   compra abre a gaveta Sem compra da unidade (no total, a do escopo). Só no modo nível do "Abrir por". */
+const MAPA_CAT = {'VOL REFRIGERANTES':'Refri', 'VOL CERVEJAS':'Cervejas', 'VOL STILL':'Still', 'VOL AGUA MINERAL':'Água',
+                  'VOL DEST+ART+CND':'Novos Neg.'};
+// coberturas no ritmo da unidade: ICS GC + Novos Negócios (o mesmo x / n do KPI)
+const cobRitmo = ind => { const i = ritmoGrupo(ind, 'ICS_GC'), n = ritmoGrupo(ind, 'NOVOS_NEG');
+  return {x:i.x + n.x, n:i.n + n.n, i, nn:n}; };
+function pintaMapa(us, tot, niv){
+  const fech = !!P.FECHAMENTO, cats = GROUPS.VOLUME, nv = v => (v || 0).toLocaleString('pt-BR');
+  $('exTDiv').textContent = `Mapa por ${niv[0]}`;
+  $('exSDiv').textContent = `Sem compra = % da base sem compra no mês · categorias = ${fech ? 'Real ÷ Meta − 1 (realizado)' : 'Tendência ÷ Meta − 1'}`+
+    ` · Coberturas = itens do ICS GC e de Novos Negócios ${fech ? 'com Real ≥ Meta' : 'no ritmo'}`;
+  $('exMapaLeg').innerHTML = `<span><i class="lg mpPos"></i>+ ${fech ? 'realizado' : 'tendência'} acima da meta · coberturas: metade ou mais</span>`+
+    `<span><i class="lg mpNeg"></i>− abaixo da meta · coberturas: menos da metade</span><span>“—” sem meta</span>`+
+    `<span>Clique numa categoria para abrir por ${niv[0]}; em Sem compra, a lista da unidade</span>`;
+  const btn = (dica, txt, cls) => `<button type="button" class="mpB${cls ? ' ' + cls : ''}" data-dica="${esc(dica)}">${txt}</button>`;
+  const linha = u => {
+    const t = u.a.tot, temSem = t.baseTotal > 0 && t.semCompra!=null, p = temSem ? t.semCompra / t.baseTotal * 100 : null;
+    const abreSem = temSem && (u.tot || rotasListas().some(r=>u.rotas.includes(r)));
+    const dSem = `<div class="t">${esc(u.cod)}</div><b class="v">${nv(t.semCompra)}</b> sem compra de <b>${nv(t.baseTotal)}</b> clientes na base`+
+      `<br>Compraram no mês: <b>${nv(t.compraram)}</b>`;
+    const sem = !temSem ? '<td class="mpSem nd" data-c="sem">—</td>'
+      : `<td class="mpSem" data-c="sem" data-base="${t.baseTotal}" data-sem="${t.semCompra}">`+
+        (abreSem ? btn(dSem, `${pctBR(p, 1)}%`, 'mpIr') : `<span class="mpV" tabindex="0" data-dica="${esc(dSem)}">${pctBR(p, 1)}%</span>`)+'</td>';
+    const cat = c => {
+      const b = u.a.ind[c];
+      if(!comMeta(b)) return `<td class="mpCat nd" data-c="${esc(c)}">—</td>`;
+      const d = desvioVol(b), pos = d >= 0, nome = rotuloInd(c);
       const dica = `<div class="t">${esc(nome)} · ${esc(u.cod)}</div>Meta <b>${fmt0(b.meta)}</b><br>`+
         `Real <b>${fmt0(b.real)}</b> (${b.pctReal}%)<br>${fech ? '' : `Tendência <b>${fmt0(b.tendencia)}</b><br>`}`+
         `Desvio <b class="${pos ? 'g' : 'v'}">${fmtDesvio(d, 2)}</b>`;
-      return `<div class="dRow${u.tot ? ' tot' : ''}" tabindex="0" data-u="${esc(u.cod)}" data-desvio="${d}" data-meta="${b.meta}"`+
-        ` data-real="${b.real}" data-dica="${esc(dica)}">`+
-        `<span class="dNome">${esc(u.cod)}</span><div class="dEixo"><div class="dN">${pos ? '' : `<i style="width:${w}"></i>`}</div>`+
-        `<div class="dP">${pos ? `<i style="width:${w}"></i>` : ''}</div></div>`+
-        `<span class="dVal ${pos ? 'pos' : 'neg'}">${fmtDesvio(d, 1)}</span></div>`;
-    }).join('');
-    return `<div class="dv${c===k ? ' sel' : ''}" data-k="${esc(c)}"><h4>${esc(nome)}</h4>`+
-      `${linhas || '<div class="exVazio">Sem meta neste escopo.</div>'}</div>`;
-  }).join('');
+      return `<td class="mpCat ${pos ? 'pos' : 'neg'}" data-c="${esc(c)}" data-desvio="${d}" data-meta="${b.meta}" data-real="${b.real}"`+
+        ` data-tend="${fech ? '' : b.tendencia}">${btn(dica, fmtDesvio(d, 1), 'mpIr')}</td>`;
+    };
+    const cr = cobRitmo(u.a.ind);
+    const dCob = `<div class="t">Coberturas · ${esc(u.cod)}</div>ICS GC: <b>${cr.i.x} / ${cr.i.n}</b> ${fech ? 'com Real ≥ Meta' : 'no ritmo'}`+
+      `<br>Novos Negócios: <b>${cr.nn.x} / ${cr.nn.n}</b>`;
+    const cob = !cr.n ? '<td class="mpCob nd" data-c="cob">—</td>'
+      : `<td class="mpCob ${cr.x * 2 >= cr.n ? 'pos' : 'neg'}" data-c="cob" data-x="${cr.x}" data-n="${cr.n}">`+
+        `<span class="mpV" tabindex="0" data-dica="${esc(dCob)}">${cr.x} / ${cr.n}</span></td>`;
+    return `<tr${u.tot ? ' class="tot"' : ''} data-u="${esc(u.cod)}"><th class="un" scope="row" title="${esc(u.nome)}">${esc(u.cod)}</th>`+
+      sem + cats.map(cat).join('') + cob + '</tr>';
+  };
+  const th = (txt, tit) => `<th scope="col"${tit ? ` title="${esc(tit)}"` : ''}>${esc(txt)}</th>`;
+  $('exMapaTab').innerHTML = `<thead><tr><th class="un" scope="col">${niv[0][0].toUpperCase() + niv[0].slice(1)}</th>`+
+    th('Sem compra', '% da base sem compra no mês') + cats.map(c=>th(MAPA_CAT[c] || rotuloInd(c), rotuloInd(c))).join('')+
+    th('Coberturas', `ICS GC + Novos Negócios ${fech ? 'com Real ≥ Meta' : 'no ritmo'}`) + `</tr></thead><tbody>${[tot, ...us].map(linha).join('')}</tbody>`;
+  const todas = [tot, ...us];
+  $('exMapaTab').querySelectorAll('tbody tr').forEach((tr, i)=>{
+    const u = todas[i];
+    tr.querySelectorAll('td.mpCat .mpIr').forEach(el=>{ el.onclick = ()=>{ const k = el.parentNode.dataset.c; escolheCat(k, 'exMapaTab'); abreCategoria(k); }; });
+    const s = tr.querySelector('td.mpSem .mpIr');
+    if(s) s.onclick = ()=>{
+      abreSemCompra(u.tot ? null : u.rotas, u.cod);
+      const t = $('dCorpo').querySelector('.dchip[data-d="Todos"]');
+      if(t) t.click();
+    };
+  });
 }
 
-// chips da categoria em análise (celular): o mesmo nos dois desenhos da Tendência x Meta
+// chips da categoria em análise (celular): só no bloco por dimensão ("Abrir por" canal, cliente ou KA); o Mapa não os usa
 function pintaChipsCat(k){
   $('exChips').innerHTML = GROUPS.VOLUME.map(c=>`<button type="button" class="fchip${c===k ? ' on' : ''}" data-k="${esc(c)}"`+
     ` aria-pressed="${c===k}">${esc(rotuloInd(c))}</button>`).join('');
   $('exChips').querySelectorAll('.fchip').forEach(el=>el.onclick = ()=>escolheCat(el.dataset.k, 'exChips'));
-}
-
-// Sem compra por unidade: sem compra no mês / base (agrega(): o card Sem compra), do maior % para o menor
-function pintaSemCompraExec(us, tot, niv){
-  $('exTSem').textContent = `Sem compra por ${niv[0]}`;
-  const ls = [...us, tot].map(u=>({u, base:u.a.tot.baseTotal, sem:u.a.tot.semCompra, comp:u.a.tot.compraram}))
-    .filter(x=>x.base > 0 && x.sem!=null);
-  ls.forEach(x=>{ x.p = x.sem/x.base*100; });
-  ls.sort((p, q)=>q.p - p.p);
-  const max = Math.max(1, ...ls.map(x=>x.p)), n = v => (v || 0).toLocaleString('pt-BR');
-  $('exSemc').innerHTML = ls.map(x=>{
-    const dica = `<div class="t">${esc(x.u.cod)}</div><b class="v">${n(x.sem)}</b> sem compra de <b>${n(x.base)}</b> clientes na base`+
-      `<br>Compraram no mês: <b>${n(x.comp)}</b>`;
-    return `<div class="hRow${x.u.tot ? ' tot' : ''}" tabindex="0" data-u="${esc(x.u.cod)}" data-base="${x.base}" data-sem="${x.sem}"`+
-      ` data-dica="${esc(dica)}"><span class="hNome">${esc(x.u.cod)}</span>`+
-      `<div class="hTr so"><i class="sc" style="width:${(x.p/max*100).toFixed(2)}%"></i></div>`+
-      `<span class="hVal">${pctBR(x.p, 1)}%</span></div>`;
-  }).join('') || '<div class="exVazio">Sem dado de compra no mês neste escopo.</div>';
 }
 
 /* Agenda de hoje das rotas, como as listas de clientes (sem virtuais/EV* e sem ocultas) e só com as rotas com dado de
@@ -1136,51 +1162,63 @@ function agendaHtml(us, tot, niv){
   }).join('') || '<div class="exVazio">Nenhuma visita agendada hoje neste escopo.</div>';
 }
 
-/* Coberturas por unidade: % real do mês (agrega().ind[k].pct, o % dos cards; o Real é o total das rotas da unidade),
-   vermelho abaixo do ritmo (PACE_ONTEM_PCT), verde a partir de 100%, "—" sem meta. Todos a Bordo 3.0 pela regra da aba:
-   cada item só nas rotas com meta dele (rotasInc); Status = itens em 100% (itensEm100), verde só com todos. */
+/* Coberturas por unidade (07/12/2026; decisão da Karen: no lugar da tabela de antes): abas ICS GC · Novos Neg. · Todos a
+   Bordo, linhas = itens, colunas = o total do escopo + cada unidade do 1º nível (a "Neutraliza" por último). Célula = o % real
+   do mês que a tabela de antes mostrava: ICS GC e Novos Negócios pelo agrega().ind[k].pct (o % dos cards); Todos a Bordo pelo
+   agrega() das rotas com o item (rotasInc, a regra da aba). "—" sem meta. Linhas do pior para o melhor pelo % do total ("—" no
+   fim). Cor pelo ritmo do dia (a régua da R-BO-13): verde no ritmo (onPace), âmbar até AMBAR_COB p.p. abaixo do PACE_ONTEM_PCT,
+   vermelho abaixo disso, com "▼" no texto; no fechamento (ritmo 100%) só verde (≥ 100%) e vermelho. x/n de cada aba = o número
+   do card do topo da aba: "Ritmo de coberturas" no ICS GC e em Novos Negócios (ritmoGrupo) e "x / n itens em 100%" no Todos a
+   Bordo (itensEm100). As três abas vão no HTML (um tbody por grupo; as outras com hidden): trocar de aba não redesenha. */
+const AMBAR_COB = 10;
+let cobAbaExec = 'ICS_GC';
+const corCob = b => !b || b.unavailable || b.pct==null ? 'nd' : b.onPace ? 'ok'
+  : !P.FECHAMENTO && b.pct >= P.PACE_ONTEM_PCT - AMBAR_COB ? 'amb' : 'no';
 function pintaCoberturasExec(us, tot, niv){
-  const ics = P.COV_GRUPO.ICS_GC, nn = P.COV_GRUPO.NOVOS_NEG, inc = incentivoAtivo() ? itensInc() : [];
-  const pace = P.PACE_ONTEM_PCT;
+  const inc = incentivoAtivo() ? itensInc() : [], pace = P.PACE_ONTEM_PCT, fech = !!P.FECHAMENTO, cols = [tot, ...us];
   $('exTCob').textContent = `Coberturas por ${niv[0]}`;
-  $('exSCob').textContent = `% real do mês: vermelho abaixo do ritmo (${pace}%), verde com 100% ou mais; “—” sem meta.` +
-    (inc.length ? ' Todos a Bordo 3.0 como na aba: só as rotas com meta do item; Status = itens em 100%.' : '');
-  // data-g: o grupo da coluna (o mesmo item pode estar em dois: Artd KO no ICS GC e em Novos Negócios; Cervejas e Cervejas
-  // 600ml Retornável no ICS GC e no Todos a Bordo, onde só contam as rotas com meta do item)
-  const cel = (g, k, b) => {
-    const at = `data-g="${g}" data-k="${esc(k)}"`;
-    if(!b || b.unavailable || b.pct==null) return `<td class="nd" ${at}>—</td>`;
-    const cls = b.pct < pace ? ' class="baixo"' : b.pct >= 100 ? ' class="bateu"' : '';
-    return `<td${cls} ${at} title="${esc(rotuloInd(k))}: Meta ${fmtN(b.meta)} · Real ${fmtN(b.real)}">${b.pct}%</td>`;
+  $('exSCob').textContent = (fech ? '% real do mês fechado: verde com 100% ou mais, vermelho (▼) abaixo'
+    : `% real do mês · cor pelo ritmo do dia (${pace}%): verde no ritmo, âmbar até ${AMBAR_COB} p.p. abaixo, vermelho (▼) mais abaixo`)+
+    ` · “—” sem meta · do pior para o melhor em ${tot.cod}` + (inc.length ? ' · Todos a Bordo só nas rotas com o item.' : '.');
+  // o bloco de cada item numa unidade: ICS GC e Novos Negócios pelo agrega() da unidade; Todos a Bordo só nas rotas com o item
+  const bDe = (g, k, u) => { if(g!=='INCENTIVO') return u.a.ind[k];
+    const rs = rotasInc(k, u.rotas); return rs.length ? agrega(rs).ind[k] : null; };
+  const grupos = [{g:'ICS_GC', rot:'ICS GC', ks:P.COV_GRUPO.ICS_GC}, {g:'NOVOS_NEG', rot:'Novos Neg.', ks:P.COV_GRUPO.NOVOS_NEG}];
+  if(inc.length) grupos.push({g:'INCENTIVO', rot:'Todos a Bordo', ks:inc});
+  grupos.forEach(G=>{
+    if(G.g==='INCENTIVO'){ const s = itensEm100(inc.map(k=>[k, rotasInc(k, tot.rotas)])); G.x = s.nOk; G.n = s.n; }
+    else { const r = ritmoGrupo(tot.a.ind, G.g); G.x = r.x; G.n = r.n; }
+  });
+  if(!grupos.some(G=>G.g===cobAbaExec)) cobAbaExec = 'ICS_GC';
+  const cel = (g, k, u) => {
+    const b = bDe(g, k, u), c = corCob(b) + (u.tot ? ' tot' : ''), at = `data-g="${g}" data-k="${esc(k)}" data-u="${esc(u.cod)}"`;
+    if(c.startsWith('nd')) return `<td class="${c}" ${at}>—</td>`;
+    return `<td class="${c}" ${at} data-pct="${b.pct}" title="${esc(`${rotuloInd(k)} · ${u.cod}: Meta ${fmtN(b.meta)} · Real ${fmtN(b.real)}`)}">`+
+      `${c.startsWith('no') ? '▼ ' : ''}${b.pct}%</td>`;
   };
-  const linha = u => {
-    const doItem = k => { const rs = rotasInc(k, u.rotas); return rs.length ? agrega(rs).ind[k] : null; };
-    let st = '';
-    if(inc.length){
-      const s = itensEm100(inc.map(k=>[k, rotasInc(k, u.rotas)]));
-      st = s.n ? `<td class="${s.nOk===s.n ? 'bateu' : 'baixo'}" data-g="INCENTIVO" data-k="STATUS">${s.nOk}/${s.n}</td>`
-               : '<td class="nd" data-g="INCENTIVO" data-k="STATUS">—</td>';
-    }
-    return `<tr${u.tot ? ' class="tot"' : ''} data-u="${esc(u.cod)}"><th class="un" scope="row" title="${esc(u.nome)}">${esc(u.cod)}</th>`+
-      ics.map(k=>cel('ICS_GC', k, u.a.ind[k])).join('') + nn.map(k=>cel('NOVOS_NEG', k, u.a.ind[k])).join('') + st +
-      inc.map(k=>cel('INCENTIVO', k, doItem(k))).join('') + '</tr>';
+  const corpo = G => {
+    const pt = k => { const b = bDe(G.g, k, tot); return b && !b.unavailable && b.pct!=null ? b.pct : Infinity; };
+    const ks = G.ks.map((k, i)=>({k, i, p:pt(k)})).sort((p, q)=>p.p - q.p || p.i - q.i).map(x=>x.k);
+    return `<tbody data-g="${G.g}"${G.g===cobAbaExec ? '' : ' hidden'}>`+ks.map(k=>
+      `<tr data-k="${esc(k)}"><th class="it" scope="row" title="${esc(rotuloInd(k))}">${esc(CURTO_COB[k] || (P.LABELS_CURTO || {})[k] || rotuloInd(k))}</th>`+
+      cols.map(u=>cel(G.g, k, u)).join('') + '</tr>').join('') + '</tbody>';
   };
-  const th = k => `<th scope="col" title="${esc(rotuloInd(k))}">${esc(CURTO_COB[k] || (P.LABELS_CURTO || {})[k] || rotuloInd(k))}</th>`;
-  const nCols = ics.length + nn.length + (inc.length ? inc.length + 1 : 0);
-  // dois níveis de cabeçalho: o grupo (centralizado, com a linha preta embaixo e um vão entre os grupos) e o item
-  $('exCob').innerHTML = `<colgroup><col class="cu">${'<col>'.repeat(nCols)}</colgroup><thead><tr class="grupos">`+
-    `<td class="un"></td><th scope="colgroup" class="grp" colspan="${ics.length}"><span>ICS GC</span></th>`+
-    `<th scope="colgroup" class="grp" colspan="${nn.length}"><span>Novos Negócios</span></th>`+
-    (inc.length ? `<th scope="colgroup" class="grp" colspan="${inc.length + 1}"><span>Todos a Bordo 3.0</span></th>` : '')+
-    `</tr><tr><th class="un" scope="col">${niv[0][0].toUpperCase() + niv[0].slice(1)}</th>`+
-    [...ics, ...nn].map(th).join('') +
-    (inc.length ? '<th scope="col" title="Todos a Bordo 3.0: itens em 100%">Status</th>' + inc.map(th).join('') : '')+
-    `</tr></thead><tbody>${[tot, ...us].map(linha).join('')}</tbody>`;
+  $('exCobAbas').innerHTML = grupos.map(G=>`<button type="button" class="fchip${G.g===cobAbaExec ? ' on' : ''}" data-g="${G.g}"`+
+    ` aria-pressed="${G.g===cobAbaExec}" data-x="${G.x}" data-n="${G.n}">${esc(G.rot)} · <b>${G.n ? `${G.x}/${G.n}` : '—'}</b></button>`).join('');
+  $('exCob').innerHTML = `<thead><tr><th class="it" scope="col">Item</th>`+
+    cols.map(u=>`<th scope="col" data-u="${esc(u.cod)}"${u.tot ? ' class="tot"' : ''} title="${esc(u.nome)}">${esc(u.cod)}</th>`).join('')+
+    `</tr></thead>${grupos.map(corpo).join('')}`;
+  $('exCob').style.setProperty('--cb-n', cols.length);      // largura mínima da tabela pelo nº de colunas (CSS)
+  $('exCobAbas').querySelectorAll('.fchip').forEach(el=>{ el.onclick = ()=>{
+    cobAbaExec = el.dataset.g;
+    $('exCobAbas').querySelectorAll('.fchip').forEach(x=>{ const on = x===el; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
+    $('exCob').querySelectorAll('tbody').forEach(tb=>{ tb.hidden = tb.dataset.g!==cobAbaExec; });
+  }; });
 }
 
 /* ---------- Executiva no escopo de uma rota (PN-60, 16/11/2026) ----------
-   Com uma rota no filtro (ctxInicial().nivel === 'cli'; perfil Rota ou o filtro de outro perfil) os quatro blocos por
-   unidade mostrariam a própria rota repetida: "Tendência x Meta", "Sem compra", "Coberturas" e "Agenda de hoje" ficam
+   Com uma rota no filtro (ctxInicial().nivel === 'cli'; perfil Rota ou o filtro de outro perfil) os blocos por
+   unidade mostrariam a própria rota repetida: o Mapa (ou o bloco por dimensão), "Coberturas" e "Agenda de hoje" ficam
    escondidos (o HTML deles continua na página, só com hidden) e entram, no lugar, os quatro blocos desta seção. Tudo o
    mais da Executiva (os 4 KPIs, os dois quadros, os medidores, a Evolução, o "Abrir por" e a busca) continua igual.
    NENHUM NÚMERO NOVO: cada valor sai de agrega() (o mesmo dos cards), de onlineVol (a caixa Online do card) ou do
@@ -1188,7 +1226,7 @@ function pintaCoberturasExec(us, tot, niv){
    conta nova de Meta, Real, %, Dif, tendência ou meta do dia aqui. Fora do escopo de rota a caixa é removida da página,
    então o #exec continua byte a byte o de antes. */
 let _exrBox = null;
-// a caixa dos blocos da rota, logo depois dos medidores (antes do bloco "Tendência x Meta", que fica escondido)
+// a caixa dos blocos da rota, logo depois dos medidores (antes do bloco do Mapa, que fica escondido)
 function caixaRotaExec(){
   if(_exrBox && _exrBox.isConnected) return _exrBox;
   _exrBox = document.createElement('div');
@@ -1316,7 +1354,7 @@ function exrCobertura(r, ind){
    barra enche e o número mostra o valor. Δ p.p. = % atual - % anterior (1 casa; seta e cor pelo sinal exato, 0 e sem dado
    em cinza); Δ Real = Real atual / Real anterior - 1 (só na caixa de comentário). Sem meta anterior (ou sem meta no mês de
    referência): "—". Clicar numa categoria (ou Enter/Espaço) abre logo abaixo, na página, as unidades do escopo (as da
-   Tendência x Meta) no mesmo desenho, menor, por Δ decrescente e as "—" no fim; várias abertas ao mesmo tempo; trocar de
+   do Mapa por unidade) no mesmo desenho, menor, por Δ decrescente e as "—" no fim; várias abertas ao mesmo tempo; trocar de
    filtro ou de perfil recolhe tudo (o redesenho do online ou do payload não). No fechamento do mês, o mês fechado contra o
    anterior a ele inteiro (MES_ANTERIOR.FECHADO). */
 const evolucaoAtiva = () => !!(CONFIG.EVOLUCAO_ATIVA && P.MES_ANTERIOR && P.MES_ANTERIOR.ROTAS && Array.isArray(P.MES_ANTERIOR.IND));
@@ -1414,8 +1452,8 @@ function abreEvo(el){
 }
 
 /* ---------- Executiva: "Abrir por", cabeçalho fixo e busca (Etapa 5 do pacote v3) ----------
-   "Abrir por" vale na Tendência x Meta, na gaveta da categoria (medidor) e no detalhe da Evolução; Sem compra, Agenda e
-   Coberturas continuam sempre por unidade. Padrão = o nível do filtro (o desenho de sempre, sem nenhuma mudança).
+   "Abrir por" vale no bloco do Mapa (fora do nível, o bloco por dimensão no lugar do Mapa), na gaveta da categoria
+   (medidor) e no detalhe da Evolução; Agenda e Coberturas continuam sempre por unidade. Padrão = o nível do filtro.
    Canal = segmento do cliente (SEGS[c[2]] do roster); Clientes = os 15 maiores em Real até ontem de cada categoria entre os
    com Meta NEG (nome do cadastro; "PV · segmento · rota"); Key Accounts = REDES_CLIENTE (soma das lojas no escopo), as 15
    maiores em Real por categoria ("N lojas"). Números: Meta = soma da Meta NEG dos clientes (VOLUME_CLIENTE[r][pv][i][0]),
@@ -1983,8 +2021,12 @@ function abreBase(){
             html:itensGaveta(l, 'Ninguém neste filtro.', true)};
   });
 }
-function abreSemCompra(){
-  const rotas = rotasListas();
+/* rs/rot (Mapa por unidade da Executiva): a gaveta só com as rotas da unidade (as das listas de clientes) e o código dela no
+   título (o Mapa abre a gaveta em "Todos": a célula dele é o sem compra do mês). Sem eles (cards, KPI, prioridades), como
+   sempre. */
+function abreSemCompra(rs, rot){
+  const un = Array.isArray(rs) ? rs : null, rotas = un ? rotasListas().filter(r=>un.includes(r)) : rotasListas();
+  const sx = un && typeof rot==='string' && rot ? ` · ${rot}` : '';
   if(!P.FONTES.venda){
     abre('Sem compra hoje','',
       `<div class="vazio">Depende da planilha de venda do dia.</div>`); return;
@@ -1997,7 +2039,7 @@ function abreSemCompra(){
     });
     porNome(out);
     const vis = rotas.reduce((a,r)=>a+(VISITAS_DIA.geral[r]||0),0);
-    return {tit:'Sem compra hoje', sub:`${out.length} de ${vis} clientes agendados · nenhum faturamento no mês`,
+    return {tit:'Sem compra hoje' + sx, sub:`${out.length} de ${vis} clientes agendados · nenhum faturamento no mês`,
             html:itensGaveta(out, 'Todo mundo já comprou.')};
   };
   const MES = P.SEM_COMPRA_MES;
@@ -2006,7 +2048,7 @@ function abreSemCompra(){
     if(chip==='Hoje') return hoje();
     const l = doRoster(rotas, chip, r => MES[r]);
     const de = rotas.reduce((a,r)=>a+(CLIENT_ROSTER[r]||[]).filter(c=>noDia(c, chip)).length, 0);
-    return {tit:'Sem compra', sub:`${l.length} de ${de} clientes ${chip==='Todos' ? 'da base' : 'com visita na '+chip}`+
+    return {tit:'Sem compra' + sx, sub:`${l.length} de ${de} clientes ${chip==='Todos' ? 'da base' : 'com visita na '+chip}`+
               ' · nenhum faturamento no mês',
             html:itensGaveta(l, chip==='Todos' ? 'Todo mundo já comprou.' : 'Ninguém neste filtro.', true)};
   });

@@ -62,8 +62,10 @@ const ESPERADO_DIM = ([ab, k]) => {
   }
   return {k, nome: rotuloInd(k), oficial, tot, linhas, semMeta, dup, nCli: todos.length, temOnline: !!ONLINE, fech: !!P.FECHAMENTO};
 };
-// o que a tela mostra no modo atual: a Tendência x Meta (uma coluna por categoria) e os blocos que não mudam
-const LE_DIVS = () => ({tit: document.getElementById('exTDiv').textContent, sub: document.getElementById('exSDiv').textContent,
+/* o que a tela mostra no modo atual: no modo nível o Mapa por unidade (07/12/2026; mapa = o HTML dele, null escondido); nos
+   outros, o bloco por dimensão de sempre (uma coluna por categoria, #exDivs à vista); e os blocos que não mudam */
+const LE_DIVS = () => ({mapa: document.getElementById('exMapa').hidden ? null : document.getElementById('exMapaTab').innerHTML,
+  divsVis: !document.getElementById('exDivs').hidden && !document.getElementById('exChips').hidden, tit: document.getElementById('exTDiv').textContent, sub: document.getElementById('exSDiv').textContent,
   cls: document.getElementById('exDivs').className, nota: (document.querySelector('#exDivs > .exNota') || {}).textContent || '',
   aviso: (document.querySelector('#exDivs .exAviso') || {}).textContent || '',
   dvs: [...document.querySelectorAll('#exDivs .dv')].map(d => ({k: d.dataset.k, oficial: Number(d.dataset.oficial), metaNeg: Number(d.dataset.metaNeg),
@@ -72,7 +74,7 @@ const LE_DIVS = () => ({tit: document.getElementById('exTDiv').textContent, sub:
       real: Number(r.dataset.real), desvio: Number(r.dataset.desvio), tend: r.dataset.tend, dica: r.dataset.dica,
       nome: r.querySelector('.dNome').textContent, val: r.querySelector('.dVal').textContent}))})),
   botoes: [...document.querySelectorAll('#exAbrir .fchip')].map(b => [b.dataset.ab, b.textContent, b.getAttribute('aria-pressed')])});
-const FIXOS = () => Object.fromEntries(['exSemc', 'exAgenda', 'exCob', 'exNBase', 'exNSem', 'exNVis', 'exNCat', 'exXCat', 'exFocoTxt',
+const FIXOS = () => Object.fromEntries(['exAgenda', 'exCobAbas', 'exCob', 'exNBase', 'exNSem', 'exNVis', 'exNCat', 'exXCat', 'exFocoTxt',
   'exDiaTxt', 'exGauges'].map(id => [id, document.getElementById(id).innerHTML]));
 const LE_GAV = () => ({aberta: document.getElementById('drw').classList.contains('on'), tit: document.getElementById('dTit').textContent,
   sub: document.getElementById('dSub').textContent, aviso: !!document.querySelector('#dCorpo .exAviso'),
@@ -106,14 +108,17 @@ async function confereDimensoes(page, onde, {gaveta = true, evolucao = true} = {
   assert.deepEqual(padrao.botoes.map(b => b[0]), ['nivel', 'canal', ...(dir ? ['marca'] : []), 'cli', 'ka'], `${onde}: botões`);
   assert.deepEqual(padrao.botoes.slice(1).map(b => b[1]), ['Canal', ...(dir ? ['Marca'] : []), 'Clientes', 'Key Accounts'], `${onde}: rótulos`);
   assert.deepEqual(padrao.botoes.map(b => b[2]), padrao.botoes.map((b, i) => String(i === 0)), `${onde}: aria-pressed no padrão`);
-  assert.match(padrao.tit, new RegExp(`por ${nivTxt.toLowerCase()}$`), `${onde}: título do padrão`);
+  assert.match(padrao.tit, new RegExp(`^Mapa por ${nivTxt.toLowerCase()}$`), `${onde}: título do padrão`);
+  assert.ok(padrao.mapa && !padrao.divsVis && !padrao.dvs.length, `${onde}: no padrão, o Mapa no lugar das barras`);
   const cats = {}, ks = await page.evaluate(() => GROUPS.VOLUME), evoOn = evolucao && await page.evaluate(() => !document.getElementById('exEvo').hidden);
   for(const ab of ['canal', 'cli', 'ka', ...(dir ? ['marca'] : [])]){
     await clicaAbrir(page, ab);
     const t = await page.evaluate(LE_DIVS), o = `${onde} ${ab}`;
     assert.equal(t.botoes.find(b => b[2] === 'true')[0], ab, `${o}: botão marcado`);
     // (f) os blocos que não dependem do "Abrir por" ficam iguais
-    assert.deepEqual(await page.evaluate(FIXOS), fixos, `${o}: Sem compra, Agenda, Coberturas, KPIs e medidores iguais`);
+    assert.deepEqual(await page.evaluate(FIXOS), fixos, `${o}: Agenda, Coberturas, KPIs e medidores iguais`);
+    // o Mapa é só do modo nível: aqui ele sai e volta o bloco por dimensão de sempre
+    assert.ok(t.mapa === null && t.divsVis, `${o}: sem o Mapa, com o bloco por dimensão`);
     if(ab === 'marca'){
       assert.equal(t.aviso, 'Marca: depende da descoberta no Datasphere', `${o}: aviso`);
       assert.equal(t.dvs.length, 0, `${o}: sem barras`);
