@@ -3700,3 +3700,130 @@ describe('Mapa e Coberturas por unidade com dado real', {skip: pular}, () => {
     console.log('# Mapa e Coberturas (dado real), larguras:\n' + tab.map(l => '#   ' + l).join('\n'));
   });
 });
+
+/* ---------- Agenda de hoje no desenho do Mapa com dado real (KO, 07/12/2026; R-EXE; Parte AY do front.test.js) ----------
+   (a) recontagem INDEPENDENTE (agenda_invariantes.js, sem nenhuma função do front) na Diretoria, em cada gerência, em IT+MO e
+       na 1ª supervisão de cada gerência: Visitas, Já comprou, Pediu hoje, Restam e Atendidos de cada linha; e Visitas, Pediu
+       hoje e Restam de cada unidade = os da Agenda antiga da main (REF_PRE_AG, mesmo payload e online), unidade a unidade;
+   (b) total da tabela = gaveta Sem compra "Hoje" (pelo Restam do total e pelo KPI Sem compra: itens = Pediu + Restam,
+       riscados = Pediu) e Visitas x KPI Visitas hoje (a diferença = rotas sem dado de compra ou ocultas, como antes);
+   (c) antes x depois contra a main: o #exec fora da Agenda, as Prioridades sem o link novo, cards, cascata, gavetas e Resumo;
+   (e) 360/390/1000/1200/1440 px, painel aberto e recolhido: sem rolagem lateral, nada cortado, sem erro.
+   Imprime só códigos de gerência/supervisão e totais. */
+const AG_INV = require('./agenda_invariantes.js');
+describe('Agenda de hoje no desenho do Mapa com dado real', {skip: pular}, () => {
+  const P = JSON.parse(fs.readFileSync(PAYLOAD, 'utf-8')), ON = JSON.parse(fs.readFileSync(ONLINE, 'utf-8'));
+  const GCS = (P.GC_ATIVAS || []).filter(g => P.DATA[g]);
+  const REF = 'eebfd5d';      // REF_PRE_AG: a main com o Mapa por unidade (#80) e a Agenda antiga
+  const FRONT_PRE = (() => { try {
+    const arq = f => execSync(`git show ${REF}:frontend/${f}`, {cwd: path.resolve(FRONT, '..'), stdio: ['ignore', 'pipe', 'ignore']}).toString();
+    return Object.fromEntries(['index.html', 'css/app.css', 'js/app.js'].map(f => { const t = arq(f); return ['/' + f, () => t]; }));
+  } catch(e) { return null; } })();
+  const exec = (page, f) => page.evaluate(f => { Object.assign(sel, f); document.querySelector('.tab[data-g="EXEC"]').click(); render(); }, f);
+  const primeiraSv = g => Object.keys(P.DATA[g]).filter(sv => Object.keys(P.DATA[g][sv]).some(r =>
+    !(P.NEUTRALIZA_ROTAS || []).includes(r) && !(P.VIRTUAIS_ROTAS || []).includes(r) && !(P.EVENTUAIS_ROTAS || []).includes(r)))
+    .sort((a, b) => a.localeCompare(b, 'pt-BR', {numeric: true}))[0];
+  const ESCOPOS = [[{perfil: 'dir'}, {}, {nivel: 'dir'}],
+    ...GCS.map(g => [{perfil: 'dir'}, {dgc: g}, {nivel: 'gc', gcs: [g]}]),
+    [{perfil: 'gc', gc: 'IT+MO'}, {}, {nivel: 'gc', gcs: ['IT', 'MO']}],
+    ...GCS.map(g => [{perfil: 'gc', gc: 'IT+MO'}, {gc: g, sv: primeiraSv(g), rota: ''}, {nivel: 'sv', gcs: [g], sv: primeiraSv(g)}])];
+  const nome = e => e.nivel === 'dir' ? 'BAND' : e.nivel === 'sv' ? e.sv : 'GC.' + e.gcs.join('+');
+  const gaveta = async (page, sel) => { await page.evaluate(s => document.querySelector(s).click(), sel);
+    const g = await page.evaluate(() => ({tit: document.getElementById('dTit').textContent, itens: document.querySelectorAll('#dCorpo .item').length,
+      riscados: document.querySelectorAll('#dCorpo .item.riscado').length,
+      hoje: (document.querySelector('#dCorpo .dchip.on') || {}).dataset?.d || 'Hoje'}));
+    await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.getElementById('drw').classList.contains('on'));
+    return g; };
+
+  test('(a)(b) recontagem, Agenda antiga da main e o total = gaveta Sem compra "Hoje" = KPI', {skip: !FRONT_PRE && `sem o commit ${REF}`}, async () => {
+    const tab = [], kpi = []; let antigas = 0, perfil = null, novo, velho;
+    for(const [ent, f, e] of ESCOPOS){
+      const chave = JSON.stringify(ent);
+      if(chave !== perfil){
+        if(novo){ await novo.ctx.close(); await velho.ctx.close(); }
+        [novo, velho] = [await abre(1440), await abre(1440, null, FRONT_PRE)];
+        for(const x of [novo, velho]) await entra(x.page, ent);
+        perfil = chave;
+      }
+      for(const x of [novo, velho]) await exec(x.page, f);
+      const onde = nome(e), tela = await novo.page.evaluate(AG_INV.LE_AGENDA);
+      tab.push(AG_INV.compara(assert, tela, AG_INV.esperado(P, ON, e), onde, {nomeIr: e.nivel !== 'sv'}));
+      antigas += AG_INV.comparaAntigo(assert, tela, await velho.page.evaluate(AG_INV.LE_ANTIGO), onde);
+      // (b) o total = a gaveta Sem compra "Hoje" (pelo Restam do total e pelo KPI) e Visitas x KPI Visitas hoje
+      const t = tela.linhas[0];
+      const gR = await gaveta(novo.page, '#exAgTab tbody tr.tot td[data-c="restam"] button');
+      const gK = await gaveta(novo.page, '#exSem');
+      assert.deepEqual([gR.itens, gR.riscados], [t.d[3] + t.d[4], t.d[3]], `${onde}: gaveta pelo Restam do total`);
+      assert.deepEqual([gK.itens, gK.riscados], [gR.itens, gR.riscados], `${onde}: gaveta pelo KPI Sem compra`);
+      const vis = await novo.page.evaluate(() => Number(document.getElementById('exNVis').textContent.replace(/\D/g, '')));
+      assert.ok(t.d[0] <= vis, `${onde}: Visitas ${t.d[0]} <= KPI ${vis}`);
+      kpi.push(`${onde}: Visitas ${t.d[0]} | KPI Visitas hoje ${vis} | gaveta Hoje ${gR.itens} (riscados ${gR.riscados})`);
+      assert.deepEqual([...novo.erros, ...velho.erros], [], onde);
+    }
+    await novo.ctx.close(); await velho.ctx.close();
+    console.log(`# Agenda de hoje (dado real; online até ${String(ON.updatedAt).slice(11, 16)}): escopo | total | unidades | visitas | já comprou | pediu | restam | atendidos\n` +
+      tab.map(r => '#   ' + Object.values(r).join(' | ')).join('\n') + `\n#   linhas iguais às da Agenda antiga: ${antigas}\n` +
+      '# Total x gaveta Sem compra "Hoje" x KPI:\n' + kpi.map(l => '#   ' + l).join('\n'));
+  });
+
+  test('(c) antes x depois: #exec fora da Agenda, Prioridades sem o link novo, cards, cascata, gavetas e Resumo iguais', {skip: !FRONT_PRE && `sem o commit ${REF}`}, async () => {
+    let n = 0;
+    const prio = p => p.evaluate(() => { const c = document.getElementById('exPrio'); if(!c) return '';
+      const x = c.cloneNode(true); x.querySelectorAll('.prAg').forEach(b => b.remove()); return x.innerHTML; });
+    for(const [ent, f] of [[{perfil: 'dir'}, {}], [{perfil: 'dir'}, {dgc: 'G2'}], [{perfil: 'gc', gc: 'IT+MO'}, {}],
+                           [{perfil: 'gc', gc: 'IT+MO'}, {gc: 'IT', sv: primeiraSv('IT'), rota: ''}]]){
+      const onde = `${JSON.stringify(ent)} ${JSON.stringify(f)}`;
+      const [novo, velho] = [await abre(1440), await abre(1440, null, FRONT_PRE)];
+      for(const x of [novo, velho]){ await entra(x.page, ent); await exec(x.page, f); }
+      assert.equal(await execHtml(novo.page), await execHtml(velho.page), `${onde}: Executiva fora da Agenda`); n++;
+      assert.equal(await prio(novo.page), await prio(velho.page), `${onde}: Prioridades sem o link novo`); n++;
+      for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
+        if(!(await vaiAba(novo.page, aba))) continue;
+        await vaiAba(velho.page, aba);
+        assert.equal(await novo.page.innerHTML('#lista'), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`); n++;
+        assert.equal(await novo.page.innerHTML('#abaTopo'), await velho.page.innerHTML('#abaTopo'), `${onde} ${aba}: cabeçalho`); n++;
+        const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
+        if(k){
+          for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
+          assert.equal(await novo.page.innerHTML('#drw'), await velho.page.innerHTML('#drw'), `${onde} ${aba} ${k}: cascata`); n++;
+          for(const {page} of [novo, velho]) await page.keyboard.press('Escape');
+        }
+      }
+      for(const id of ['cBase', 'cSem']){
+        const gav = async p => { await p.evaluate(id => document.getElementById(id).click(), id); const h = await p.innerHTML('#drw');
+          await p.keyboard.press('Escape'); return h; };
+        assert.equal(await gav(novo.page), await gav(velho.page), `${onde}: gaveta ${id}`); n++;
+      }
+      for(const {page} of [novo, velho]) await page.click('#btnResumo');
+      assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`); n++;
+      assert.deepEqual([...novo.erros, ...velho.erros], [], onde);
+      await novo.ctx.close(); await velho.ctx.close();
+    }
+    console.log(`# Agenda de hoje (dado real): ${n} comparações antes x depois iguais`);
+  });
+
+  test('(e) 360/390/1000/1200/1440 px, painel aberto e recolhido: sem rolagem lateral, nada cortado, sem erro', async () => {
+    const tab = [];
+    for(const largura of [360, 390, 1000, 1200, 1440]) for(const rec of largura >= 1000 ? [false, true] : [false])
+      for(const [ent, f] of [[{perfil: 'dir'}, {}], [{perfil: 'gc', gc: 'G2'}, {}], [{perfil: 'gc', gc: 'IT+MO'}, {}]]){
+        const {page, ctx, erros} = await abre(largura);
+        await entra(page, ent);
+        await exec(page, f);
+        if(rec) await page.click('#ladoMenu');
+        await page.evaluate(() => document.fonts.ready);
+        await page.waitForTimeout(50);
+        const onde = `${largura}${rec ? ' recolhido' : ''} ${ent.gc || 'BAND'}`;
+        const r = await page.evaluate(() => ({sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth,
+          corta: [...document.querySelectorAll('#exAgTab th, #exAgTab td.agN, #exAgTab .agEt, #exAgTab .agB, #exAgSelo')]
+            .filter(el => el.getClientRects().length && el.scrollWidth > el.clientWidth + 1).map(el => el.closest('tr') ? el.closest('tr').dataset.u || 'cab' : el.id),
+          tab: document.getElementById('exAgTab').getBoundingClientRect().width,
+          rola: (b => b.scrollWidth > b.clientWidth)(document.querySelector('#exAgenda .rolaX'))}));
+        assert.ok(r.sw <= r.cw, `${onde}: rolagem lateral (${r.sw} > ${r.cw})`);
+        assert.deepEqual(r.corta, [], `${onde}: cortado`);
+        tab.push(`${onde}: tabela ${Math.round(r.tab)} px${r.rola ? ' (rola dentro do bloco)' : ''}`);
+        assert.deepEqual(erros, [], `${onde}: erro no console`);
+        await ctx.close();
+      }
+    console.log('# Agenda de hoje (dado real), larguras:\n' + tab.map(l => '#   ' + l).join('\n'));
+  });
+});

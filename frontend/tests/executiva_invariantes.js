@@ -81,7 +81,7 @@ const LE_EXEC = () => {
       .map(b => ['INCENTIVO|STATUS', Number(b.dataset.n) ? `${b.dataset.x}/${b.dataset.n}` : '—'])]),
     sem: [...document.querySelectorAll('#exMapaTab tbody td[data-c="sem"][data-base]')].map(x => ({u: x.parentNode.dataset.u,
       tot: x.parentNode.classList.contains('tot'), base: Number(x.dataset.base), sem: Number(x.dataset.sem), txt: x.textContent.trim()})),
-    ag: [...document.querySelectorAll('#exAgenda .hRow')].map(x => ({u: x.dataset.u, tot: x.classList.contains('tot'),
+    ag: [...document.querySelectorAll('#exAgTab tbody tr')].map(x => ({u: x.dataset.u, tot: x.classList.contains('tot'),
       ag: Number(x.dataset.ag), sem: Number(x.dataset.sem), ped: Number(x.dataset.ped), restam: Number(x.dataset.restam)})),
     // recontagem direta (payload + online): rotas das listas de clientes com dado de compra no mês
     agendaP: (() => { let sem = 0, ped = 0;
