@@ -2623,7 +2623,10 @@ def caderno_conferencia(rel: Relatorio, cons: Consulta, estado: dict, anomes: st
               + ("" if mesmo_mes else f" (NÃO vale aqui: a data é de {dia_pre.anomes}, outro mês — ver E14z)")
               + f": com o painel no dia "
               f"útil {cal.dia_ontem} de {cal.total_dias_uteis}, um dia sozinho deve ficar perto de "
-              f"{_razao(1.0, float(cal.dia_ontem or 1))} do acumulado — nunca 0 e nunca mais que o mês. A pré-venda "
+              f"{_razao(1.0, float(cal.dia_ontem or 1))} do acumulado e nunca mais que o mês. **Zero numa gerência "
+              "NÃO é defeito desde 07/12/2026**: a data é o último dia com faturamento da BAND, e gerência que não "
+              "faturou nesse dia fica com 0, como no caderno antigo (num sábado, por exemplo, só a Matriz e algumas "
+              "outras aparecem). Zero na BAND INTEIRA, sim, é para investigar. A pré-venda "
               "vai pela rota da META e o Vol Real do mês pela rota do CLIENTE: por rota os dois não se comparam; "
               "por gerência e na BAND, sim. A coluna do Del Valle Frut soma o agrupador CRU, em qualquer gerência; "
               f"na chave ele só tem valor nas rotas de {', '.join(M.VOLUME_EXTRA['VOL DEL VALLE FRUT']['gcs'])} "

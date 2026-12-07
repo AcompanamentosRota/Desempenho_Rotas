@@ -2294,8 +2294,9 @@ Regras:
   pode passar o mês" da E14a e da E14b ficam marcadas como não aplicáveis.
 - **E14a** pré-venda de volume por gerência e BAND, em cada macro, ao lado do Vol Real do mês, com a razão. Sanidade
   (só quando a data está no mês de referência): no dia útil *N*, um dia sozinho deve ficar perto de 1/*N* do acumulado
-  — nunca 0 e nunca mais que o mês. Com a regra nova, um **sábado** é um dia atípico: as gerências que não faturam no
-  sábado ficam com 0, e só a Matriz (e quem mais tiver nota) aparece.
+  e nunca mais que o mês. **Zero numa gerência não é defeito**: a data é a do último faturamento da BAND, e gerência
+  que não faturou nesse dia fica com 0, como no caderno antigo (num sábado, só a Matriz e algumas outras aparecem).
+  Zero na BAND inteira, sim, é para investigar.
 - **E14b** pré-venda de cobertura por item (BAND) e por gerência, ao lado da cobertura do mês, e as rotas × item em
   que o dia passou o mês (impossível).
 - **E14c** mês anterior **inteiro** × o truncado da `MES_ANTERIOR` (volume por gerência, cobertura por item) e as
