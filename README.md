@@ -926,12 +926,12 @@ recolhido).
   - caixa Online do card e da linha da cascata: **"sem meta do dia · sábado"** (ou "· domingo"; "· feriado" em qualquer
     outro dia da semana, pelo `DIA_SEMANA`, sem acento e sem caixa; sem `DIA_SEMANA`, só "sem meta do dia"), caixa
     **neutra** (`nd`), nunca verde nem vermelha;
-  - medidor da Executiva: "sem meta do dia · sábado · online X"; texto da meta do dia da Executiva: "Refrigerantes: hoje
+  - medidor da Executiva: "sem meta do dia · sábado" (até 07/12/2026 com "· online X"; o online fica na 3ª caixa do quadro); texto da meta do dia da Executiva: "Refrigerantes: hoje
     não é dia útil (sábado); não há meta do dia. Online de hoje: X." (sem o "N de M ... alcançaram");
   - gaveta "Categoria por unidade": Online sem cor e "· sem meta do dia" no comentário da linha.
 
-  Nenhum número muda (Real, Meta, Diferença, %, tendência, meta do dia somada, online, o "faltam X" / "meta batida · +X"
-  do medidor, que é sobre a meta do mês); o selo "✓ Meta batida" (meta do mês), o "Meta batida!" das coberturas e do Todos
+  Nenhum número muda (Real, Meta, Diferença, %, tendência, meta do dia somada, online, o "faltam X" / o selo
+  "META BATIDA!" do medidor, que é sobre a meta do mês); o selo "✓ Meta batida" (meta do mês), o "Meta batida!" das coberturas e do Todos
   a Bordo (`coberturaBatida`), a Venda Zero, o fechamento, o Painel de Ritmo e o Resumo ficam como estão. Em dia útil, meta
   do dia ≤ 0 continua "Meta batida!". Limite: num feriado de semana em que o calendário do Datasphere traga a linha do
   próprio dia, o gerador o trata como dia útil (`DIA_ONTEM = DIA_HOJE − 1`) e o painel fica como antes.
@@ -1483,8 +1483,11 @@ GC.IT+MO, SV.AP.1, Neutraliza). Nenhum número é recalculado por fora: tudo sai
   decimal é só do medidor: cards, cascata, gaveta, Resumo e Painel de Ritmo continuam com o % inteiro. O `.gCard` traz
   `data-pct` = o % mostrado, exato (base ÷ Meta, sem formatar);
   "faltam X para a meta" (X = Meta − (Real + online de hoje) do próprio medidor, como a Diferença dos cards e o Faltam da
-  gaveta da categoria, em vermelho e negrito; com Real + online ≥ Meta, "meta batida · +X", X = Real + online − Meta, em
-  verde; sem online, Meta − Real; sem a linha no medidor sem meta); quadro com **três caixas: Meta | Real | Online** (o Real
+  gaveta da categoria, em vermelho e negrito; com Real + online ≥ Meta, o selo **"META BATIDA!"** em destaque — pílula verde
+  (`--verdeE` sobre `--menta`), peso 800, no tamanho `--fs-ex-bloco` (um passo abaixo do % do medidor) — com, pequeno embaixo,
+  **"+X acima da meta"**, X = Real + online − Meta (KO, 07/12/2026; era "meta batida · +X"); no fechamento o selo vale do mesmo
+  jeito, com o Real; sem online, Meta − Real; sem a linha no medidor sem meta). Com um selo no bloco, todo `.gFalta` reserva a
+  altura dele, então o quadro Meta | Real | Online fica na mesma linha nos cinco medidores; quadro com **três caixas: Meta | Real | Online** (o Real
   faturado e o online de hoje, separados, não somados; "—" sem online). As três caixas ficam **lado a lado em qualquer
   largura**, inclusive 360 px no celular e 1200 px com o painel lateral aberto (decisão da Karen de 10/11/2026; entre 10 e
   12/11/2026 um medidor estreito empilhava as três em linhas, o que não tinha sido pedido e saiu). Para o maior número
@@ -1495,8 +1498,14 @@ GC.IT+MO, SV.AP.1, Neutraliza). Nenhum número é recalculado por fora: tudo sai
   Diretoria**. Ao recolher ou abrir o painel lateral a largura das caixas muda sem resize da
   janela, e os números do quadro medem de novo (`ResizeObserver` no bloco dos medidores);
   Tendência e o desvio **↓/↑ X,XX%** = |Tendência ÷ Meta − 1| (rosa abaixo de 0, verde a partir de 0, pelo
-  valor exato, como o SAC: −0,03% é vermelho mesmo com o card do Volume verde em 100%); "meta do dia N · online N" (ou
-  "meta do dia batida" / "meta do dia —"; em dia não útil, "sem meta do dia · sábado · online N"). Tocar num medidor escolhe a **categoria em análise** (borda preta), que muda os
+  valor exato, como o SAC: −0,03% é vermelho mesmo com o card do Volume verde em 100%); no rodapé, a **diferença contra a
+  meta do dia** (KO, 07/12/2026; antes "meta do dia N · online N", que repetia o online da 3ª caixa): **"meta do dia X · dif
+  ±Y"**, Y = online − meta do dia (valores crus, arredondada só no fim; "+"/"−" e "0" sem sinal), **verde** com online ≥ meta do
+  dia e **vermelho** abaixo (a cor é pelo valor cru: −0,3 aparece "dif 0" em vermelho); o online por extenso fica no `title` da
+  linha e num texto só para leitor de tela. Meta do dia ≤ 0 (dia útil): "meta do dia batida" (R-UI-11), em verde; sem
+  online.json: "meta do dia X · sem online", neutro (nunca uma dif com online 0); dia não útil: só "sem meta do dia · sábado",
+  neutro, sem o online; meta do dia nula: "meta do dia —"; fechamento: sem a linha. Nenhum número novo: a meta do dia e o
+  online são os da caixa Online do card. Os medidores do Resumo do Back Office para staff são os mesmos e mudam junto. Tocar num medidor escolhe a **categoria em análise** (borda preta), que muda os
   dois quadros acima, e abre a gaveta da categoria por unidade (abaixo). Sem meta no escopo: "sem meta neste escopo" (o
   medidor não é clicável e não abre a gaveta).
   **Em dia não útil** (sábado, domingo, feriado: `DIA_HOJE == DIA_ONTEM` fora do fechamento; decisão da Karen, 31/10/2026),

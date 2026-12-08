@@ -178,8 +178,9 @@ async function confereCategoria(page, onde, {ordena = true} = {}){
     assert.equal(tot.pctTxt, `${Math.round(tot.real / tot.meta * 100)}%`, `${o}: % Real do total continua no faturado`);
     if(esp.temOnline){
       quase(tot.onl, esp.tot.onl, `${o}: online do total`);
-      const mo = med.dia.match(/online ([\d.]+)$/);
-      if(mo) assert.equal(f0(tot.onl), mo[1], `${o}: online do total x medidor`);
+      // o rodapé do medidor não repete mais o online (KO, 07/12/2026): o MESMO online, pela caixa Online do quadro
+      // (no fechamento a gaveta mostra o "Online hoje" e o medidor não, como antes: lá o rodapé também não tinha o online)
+      if(!esp.fech) assert.equal(med.mr[2], f0(tot.onl), `${o}: online do total x caixa Online do medidor`);
     } else assert.equal(tot.onl, null, `${o}: sem online`);
     // (com o escopo do nível acima marcado, a aba Volume continua no acesso: a comparação com o card não se aplica)
     const card = esp.acima ? null : vol[k];

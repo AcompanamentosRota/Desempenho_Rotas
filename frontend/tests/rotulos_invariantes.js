@@ -89,6 +89,10 @@ const TEXTOS_TELA_PAGINA = () => {
       pc.firstChild.textContent = `${Math.round((sdu ? real + Number(on) : real) / meta * 100)}%`;
       pc.querySelector('small').textContent = sdu ? 'real + online' : 'real';
       const mr = g.querySelectorAll('.gMR > div'); if(mr[2]) mr[2].remove(); });
+    // (o rodapé .gDia e a linha .gFalta do medidor mudaram de propósito em 07/12/2026, KO: viram um marcador, como o desfazDif)
+    // (a .gFalta com o selo volta ao texto de antes, "meta batida · +X", que o semAjustesAE já sabe tirar dos fronts antigos)
+    c.querySelectorAll('.gCard .gDia:not(.gSem)').forEach(x => { x.textContent = '·'; });
+    c.querySelectorAll('.gCard .gFalta.gBat').forEach(x => { x.textContent = `meta batida · ${x.querySelector('small').textContent.replace(/ acima da meta$/, '')}`; });
     return c.textContent.replace(/\s+/g, ' ').trim(); };
   const topo = document.getElementById('abaTopo').cloneNode(true);
   topo.querySelector('#abTit').remove();

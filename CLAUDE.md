@@ -1248,13 +1248,37 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   dia vem 0) o volume mostra `rotuloSemMetaDia()` ("sem meta do dia · sábado|domingo|feriado" por `diaNaoUtil()` sobre o
   `DIA_SEMANA` sem acento; sem ele, "sem meta do dia"; `rotuloSemMetaDia(true)` = forma curta) com a cor NEUTRA (`nd`) em cinco
   lugares, só com metaDia não nula: caixa Online do card (`caixaOnline`) e da cascata (`meioLinha`), `.gDia` do medidor
-  ("… · online X"), `linhaCtHtml` (Online sem cor, tooltip "· sem meta do dia") e `textoMetaDia` ("hoje não é dia útil
+  (só o rótulo, sem o online desde 07/12/2026), `linhaCtHtml` (Online sem cor, tooltip "· sem meta do dia") e `textoMetaDia` ("hoje não é dia útil
   (sábado); não há meta do dia. Online de hoje: X."). `metaBatida`/`coberturaBatida` não mudam; nenhum número muda.
   **Medidor com o online em dia não útil (31/10/2026, decisão da Karen; README, "Categorias" da Executiva; só `pintaMedidores`)**:
   com `semDiaUtil()` e online (`ro != null`), `.gTend` = Real + online + `negRestante` (a Neg de hoje é zero em dia não útil;
   com a Neg Restante 0, Real + online) e o `.pill`/`data-desvio` sobre ela; `data-tend` = a Tendência mostrada (dia útil
   `b.tendencia`, vazio no fechamento). Sem online, dia útil e fechamento: a Tendência e o desvio de sempre. (Até 10/11/2026 o
   arco e o % também só contavam o online aqui; ver o bloco abaixo.)
+  **Dif da meta do dia no rodapé e selo "META BATIDA!" (KO, 07/12/2026; README, "Categorias"; R-UI-11, R-EXE; só front, só o
+  `pintaMedidores` e o CSS do medidor)**: o rodapé `.gDia` não repete mais o online (está na 3ª caixa do quadro). Dia útil,
+  `metaDia` > 0 e online: "meta do dia X · dif <b>±Y</b>", Y = `onl − b.metaDia` crus, `fmt0` só no fim (R-QLD-15), "+"/"−"
+  (U+2212, o do desvio da Executiva) e "0" sem sinal; `.gDia.ok` (`--verdeE`) com online >= meta do dia e `.gDia.no`
+  (`--vermelho2`) abaixo, pelo valor CRU (−0,3 = "dif 0" vermelho); `title` "meta do dia X · online Y" e um `.sr-only`
+  " (online Y)" (os leitores tiram o `.sr-only` do texto visível). `metaBatida` = "meta do dia batida" `.ok` (title com o online
+  quando há); sem ONLINE = "meta do dia X · sem online" neutro (nunca dif com online 0); `semDiaUtil()` = só
+  `rotuloSemMetaDia()`, neutro, sem title; `metaDia` nula = "meta do dia —"; fechamento sem a linha. `.gFalta` com base >=
+  Meta: `<div class="gFalta ok gBat"><span class="gSelo" data-fit="" data-fit-min="9">META BATIDA!</span><small data-fit=""
+  data-fit-min="7">+X acima da meta</small></div>` (pílula `--menta`/`--verdeE`, 800, `--fs-ex-bloco`; o "+X" numa linha só);
+  abaixo da meta, o "faltam" de sempre. `.gauges:has(.gBat) .gFalta` reserva a altura do selo, para o quadro ficar na mesma
+  linha nos cinco (sem selo no bloco, o layout é o de antes). CSS entre "Dif da meta do dia e selo META BATIDA! do medidor" e
+  "fim da dif da meta do dia" (não tirar esses comentários). Antes x depois: `desfazDif` (executiva_invariantes.js; `DIA_MED`/
+  `FALTA_MED`) põe as duas linhas como marcador neutro nos DOIS lados e é chamada no fim da `desfazMed` (então todo antes x
+  depois que já passava por ela a aplica); `TEXTOS_TELA_PAGINA` e o `NORMALIZA_SEMDIA` da conferência fazem o mesmo; a conta é
+  conferida em `confereExecutiva` (dif e cor contra o agrega; online pela caixa Online do quadro, `mr[2]`, no lugar do "online Y"
+  que era lido no rodapé) e no `categoria_invariantes.js` (online do total x caixa Online). Testes: Parte AZ (variantes 'vol5',
+  'util0', 'sab', 'vol5fech', 'grupo', 'grande'; antes x depois contra `a385ce6`, `REF_PRE_DIF`) e o bloco "Medidor: Dif da
+  meta do dia e selo META BATIDA!" do `conferencia_real.test.js` (recontagem independente só dos JSONs em BAND, cada gerência,
+  cada grupo e a 1ª supervisão de cada gerência; antes x depois; larguras). Achado com dado real: a 390 px o "faltam X para a
+  meta" de 7 dígitos quebra em duas linhas num medidor e não no vizinho e desalinha o quadro em 13 px (BAND, PA+DI) — JÁ
+  acontecia na main; a conferência exige só que nenhuma fileira piore e lista esses casos. **O Resumo do Back Office para staff
+  muda junto, de propósito**: os medidores dele SÃO os da Executiva (`pintaMedidores` copiado; a Parte AT (10) exige o mesmo
+  HTML), então o rodapé e o selo aparecem lá também; o antes x depois da Parte AW (6) passa o Resumo do BO por `desfazDif`.
   **Medidor com Real + Online em qualquer dia e quadro Meta | Real | Online (10/11/2026, decisões da Karen; README, "Categorias";
   só front, Parte AN)**: em `pintaMedidores`, `v` (arco) = `base / b.meta` e o `.gPct` = `pctBR(base / b.meta * 100, 1)` (UMA casa,
   pt-BR; nunca `toFixed`) com o `small` "Real + Online" (`ro != null`) ou "real" (sem online: fechamento ou sem online.json, base =
@@ -1614,7 +1638,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   Ajustes visuais (29/10/2026; Parte AE): `#exCob` zebrado (`tbody tr:nth-child(even)` = `--zebra` #f6f6f8, também o `th.un`
   sticky; `tr.tot` = `--zebra-tot` #e4e4e8 e negrito; hover #ececef / total #d9d9de; o painel não tem tema escuro: os dois
   fundos são só da entrada); medidor com `.gFalta` entre `.gPct` e `.gMR` ("faltam X para a meta", X = `fmt0(meta − base)`,
-  `--vermelho2`; base >= Meta: `.gFalta.ok` "meta batida · +X", `--verdeE`; `--fs-ex-mini`, 700; sem a linha no `.off`) e
+  `--vermelho2`; base >= Meta: `.gFalta.ok` "meta batida · +X", `--verdeE`, que virou o selo
+  "META BATIDA!" em 07/12/2026 (abaixo); `--fs-ex-mini`, 700; sem a linha no `.off`) e
   `data-meta`/`data-real` exatos no `.gCard`. **Correção de 30/10/2026 (decisão da Karen)**: base = Real + online de hoje (X =
   Meta − (Real + online)), como a Diferença dos cards e o Faltam da gaveta da categoria (`pintaMedidores`: `onl` = `onlineVol(rotas, c)` uma vez
   por cartão, null no fechamento e sem ONLINE, reaproveitado na `.gDia`; `realOnline(c, rotas, b, onl)`; null = Meta − Real);
