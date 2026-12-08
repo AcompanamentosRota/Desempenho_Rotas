@@ -3377,7 +3377,8 @@ TOL_E16_SAC = 0.1                          # caixas: aceite por cliente x item c
 E16_CANDIDATAS = [CM.META_RECUPERAVEL, M.COL_META_DIA_CONGELADA, CM.META_DIA, CM.META_NEG, "FX_META_NEG_CXU"]
 
 
-def aceite_meta_dia(por_cliente: dict[str, float], do_painel: dict[str, float], tol: float = TOL_E16,
+def aceite_meta_dia(por_cliente: dict[str, float], do_painel: dict[str, float],
+                    escopo: set[str] | None = None, tol: float = TOL_E16,
                     minimo: float = ACEITE_E16_PCT) -> tuple[int, int, float, bool, list[str]]:
     """O aceite da medida do VENDER (decisão da Karen, 01/12/2026), função pura.
 
@@ -3385,8 +3386,14 @@ def aceite_meta_dia(por_cliente: dict[str, float], do_painel: dict[str, float], 
     rota, como o painel mostra}. Só as rotas em que o painel TEM meta do dia (> 0) entram: com a medida zerada na
     fonte não há o que comparar. Devolve (dentro, total, %, passou, piores) — `passou` é False com total 0, porque
     aí o aceite não foi medido, não é um "ok".
+
+    `escopo` (PN-88, 04/12/2026) = as rotas que a E16a realmente MEDIU por cliente (a consulta das
+    candidatas filtra as gerências da amostra `E10_AMOSTRA`): rota fora dele não tem soma por cliente e
+    entraria como "0 x meta", acusando divergência que não existe. `None` = julga todas as rotas de
+    `do_painel`. Rota DENTRO do escopo sem nenhuma linha por cliente continua contando como fora: essa é
+    divergência de verdade.
     """
-    rotas = sorted(r for r, v in do_painel.items() if v > 0)
+    rotas = sorted(r for r, v in do_painel.items() if v > 0 and (escopo is None or r in escopo))
     difs = [(r, (por_cliente.get(r) or 0.0) - do_painel[r]) for r in rotas]
     dentro = [r for r, d in difs if abs(d) <= tol]
     pct = len(dentro) / len(rotas) * 100 if rotas else 0.0
@@ -3448,6 +3455,11 @@ def caderno_clientes_conferencia(rel: Relatorio, cons: Consulta, estado: dict, a
           "nos 5 macros), para a decisão ser por número e não por nome de coluna.")
     amostra_gcs = [M.gc_origem(g) for g in E10_AMOSTRA]
     gcs_amostra = [g for g in gcs if M.codigo_gc(g) in amostra_gcs]
+    # O aceite abaixo só pode julgar o que esta subseção MEDIU: as consultas das candidatas filtram
+    # `CM.GC` nas gerências da amostra, e uma gerência agrupada ('Gc. It_Mo') entra inteira (PN-88).
+    siglas_medidas = sorted({s for g in gcs_amostra
+                             for s in M.GC_SIGLAS_ORIGEM.get(M.codigo_gc(g), [M.codigo_gc(g)])})
+    rotas_medidas = {r for r, g in gc_rota.items() if g in siglas_medidas}
     f_dia = fontes.filtro_hoje(cons, hoje)
     macros = list(M.AGRUPADORES_VOLUME.values())
     linhas, por_cand, por_cand_meta = [], {}, {}
@@ -3513,10 +3525,15 @@ def caderno_clientes_conferencia(rel: Relatorio, cons: Consulta, estado: dict, a
 
     # ---- o ACEITE da medida (decisão da Karen, 01/12/2026) --------------------------------------------------
     escolhida = M.MEDIDA_META_DIA_CLIENTE
-    dentro, total, pct, passou, piores = aceite_meta_dia(por_cand_meta.get(escolhida, {}), soma_rota_painel)
+    dentro, total, pct, passou, piores = aceite_meta_dia(por_cand_meta.get(escolhida, {}),
+                                                        soma_rota_painel, rotas_medidas)
     rel.p(f"\n**Aceite da medida do VENDER** (decisão da Karen, 01/12/2026): Σ de `{escolhida}` por CLIENTE, "
           f"agrupada pela rota da META, = a meta do dia da rota do painel, com até {_n(TOL_E16)} cx de diferença, "
           f"em pelo menos {_n(ACEITE_E16_PCT, 0)}% das rotas.")
+    rel.p(f"\nAceite sobre as **{len(rotas_medidas)}** rotas da amostra ({', '.join(siglas_medidas)}) — "
+          "as demais **não foram medidas por cliente** e ficam fora do veredito, porque a consulta das "
+          "candidatas só pede estas gerências (rota da amostra sem nenhuma linha por cliente CONTA "
+          "como fora).")
     if not total:
         rel.p(f"\n**NÃO MEDIDO: `{CM.META_RECUPERAVEL}` veio ZERADA em todas as rotas deste mês, então não há meta "
               "do dia da rota com que comparar.** (Em 01/12/2026 ela estava zerada em 202610, 202611 e 202612 — o "
@@ -3538,7 +3555,8 @@ def caderno_clientes_conferencia(rel: Relatorio, cons: Consulta, estado: dict, a
                       "neg_hoje_bruto": round(sum(soma_neg.values()), 1),
                       "fora": {m: len(v) for m, v in fora.items()},
                       "aceite": {"dentro": dentro, "total": total, "pct": round(pct, 1), "passou": passou,
-                                 "tol_cx": TOL_E16, "minimo_pct": ACEITE_E16_PCT}}
+                                 "tol_cx": TOL_E16, "minimo_pct": ACEITE_E16_PCT,
+                                 "escopo": {"gcs": siglas_medidas, "rotas": len(rotas_medidas)}}}
 
     # E16e (a carga de verdade, que as demais subseções usam) ------------------------------------------------
     rel.h3("E16e. O que as chaves vão trazer (pelas funções do gerador)")

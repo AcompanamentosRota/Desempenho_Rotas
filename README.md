@@ -2771,6 +2771,15 @@ dia da rota do painel, com até **1 cx** de diferença, em pelo menos **95% das 
 E16a, que passou a somar as candidatas **pelas duas rotas** — a do cliente e a da meta — porque é a da meta que o
 painel usa.
 
+**O aceite julga só as rotas que a E16a mediu** (PN-88, 04/12/2026). A E16a consulta as candidatas por cliente
+apenas nas gerências da amostra `E10_AMOSTRA` — G1, AP e IT, e a **MO** vem junto porque a gerência agrupada
+`Gc. It_Mo` entra inteira no filtro —, então só as rotas dessas gerências podem ser julgadas: as demais não têm
+soma por cliente e entravam na conta como "0 × meta". Era o que fazia o veredito sair **DIVERGE 28,1%** na rodada
+de 04/12/2026 **sem nenhuma divergência** (0 rotas fora na amostra, onde a soma por cliente bateu exatamente a
+meta do dia da rota). O `aceite_meta_dia` passou a receber o `escopo` (as rotas medidas) e o relatório diz sobre
+quantas rotas, e de quais gerências, o veredito foi dado. Uma rota **da amostra** sem nenhuma linha por cliente
+continua contando como fora — essa é divergência de verdade.
+
 > **Pendente, e hoje não dá para medir:** a `META_RECUPERAVEL_ROTA` veio **zerada em 202610, 202611 e 202612**, por
 > rota **e** por cliente (a E16a de 01/12/2026 mediu 13.760 linhas e **0 clientes com valor > 0**) — é o mesmo
 > motivo de o painel estar em fechamento: o planejamento do mês novo não entrou. Enquanto ela estiver assim, o
@@ -2778,6 +2787,15 @@ painel usa.
 > chave em 165,9 KB em vez de 334,9 KB; o POSITIVAR e o B2B continuam inteiros, porque não dependem dela).
 > **É preciso rodar o `gerar.py` e a E16 de novo num dia útil de dezembro**, depois que o painel sair do
 > fechamento, e conferir o veredito do aceite antes do merge.
+
+Medido em **08/12/2026** (dia útil 6, fora do fechamento; rodada local com `--saida` fora do repositório): a
+`META_RECUPERAVEL_ROTA` **já tem valor** neste mês e o aceite deu **OK — 65 de 65 rotas (100,0%)**, sobre as **68**
+rotas da amostra (AP, G1, IT, MO; as 3 que ficam fora da conta são as ocultas das EV*, com meta do dia 0). **Nenhuma**
+rota ficou fora da tolerância pela rota da META, então o veredito é OK também sem a MO (52 rotas). O VENDER saiu
+inteiro: 223 rotas, 6.485 clientes, 2,41 pares por cliente e 261,1 KB. Com isso a pendência de "rodar num dia útil de
+dezembro e conferir o veredito antes do merge" está cumprida. (Pela rota do CLIENTE, 4 rotas da amostra ficam fora —
+122, 124, 532, 533 —, o que é esperado: cliente transferido no mês leva a meta para a rota da meta, e é por ela que o
+aceite soma.)
 
 O que a E16a mediu em 01/12/2026, na amostra G1/AP/IT (13.760 linhas por candidata, mesmo filtro):
 
@@ -2864,6 +2882,8 @@ consultas por cliente levaram 58-70 s em paralelo com as do mês. O `gerar.py` g
   da **meta**), ao lado do `META_RECUPERAVEL_ROTA` da rota e do `negHoje` bruto — e o **veredito do aceite** da
   medida escolhida: % das rotas com até 1 cx de diferença, mínimo 95%. Com a medida zerada na fonte o veredito sai
   como **NÃO MEDIDO**, pedindo a rodada num dia útil de dezembro.
+  O veredito é dado **só sobre as rotas da amostra** (as que esta subseção mediu por cliente; PN-88), e o
+  relatório diz quantas são e de quais gerências.
 - **E16b** cobertura por cliente × `COBERTOS` do painel: todo cliente da agenda que está em `COBERTOS[rota][item]`
   tem de aparecer coberto aqui (violações esperadas: 0), e quantos aparecem cobertos aqui e **não** no painel
   (compra em outra rota), por gerência. Com rede isso é comparado com o payload **publicado**; a conferência
