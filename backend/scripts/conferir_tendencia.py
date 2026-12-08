@@ -4445,8 +4445,9 @@ def fechamentos_conferencia(rel: Relatorio, cons: Consulta, estado: dict, hoje: 
                 cli = _real_cliente_gc(cons, am, estado)
                 s_cli = time.monotonic() - t0
                 k = K_REFRI
-                rel.p(f"\n{lab} em Refrigerantes: pela rota ATUAL do cliente (a regra da MES_ANT_CHEIO, rotas do painel "
-                      f"de hoje; {s_cli:.1f} s) x pela gerência e rota da META (a regra do Flash, deste arquivo):")
+                rel.p(f"\n{lab} em Refrigerantes: pela rota ATUAL do cliente e gerência do painel de hoje (o Vol Real "
+                      f"por rota do cliente da E10, mês inteiro; {s_cli:.1f} s; a `MES_ANT_CHEIO` do payload, com a regra "
+                      f"dela, fica na parte do arquivo) x pela gerência e rota da META (a regra do Flash, deste arquivo):")
                 linhas = []
                 for g in GCS_E18:
                     par = (d["GC"].get(g) or [None] * 5)[fech.VOL.index(k)]
@@ -4454,7 +4455,7 @@ def fechamentos_conferencia(rel: Relatorio, cons: Consulta, estado: dict, hoje: 
                         continue
                     a, b = cli.get(g, {}).get(k, 0.0), par[1] if par else 0.0
                     linhas.append([g, _n(a), _n(b), _sinal(round(a - b, 1), 1)])
-                rel.tabela(["gerência", "rota do cliente (MES_ANT_CHEIO)", "rota da meta (Flash)", "cliente − meta"],
+                rel.tabela(["gerência", "rota do cliente", "rota da meta (Flash)", "cliente − meta"],
                            linhas)
                 item["refri_cliente"] = {g: round(v.get(k, 0.0), 1) for g, v in cli.items()}
             except Exception as erro:  # noqa: BLE001
@@ -4474,6 +4475,50 @@ def _tempo_do_log(pasta_logs: Path) -> list[str]:
            if "fechamentos.json: consultas em" in l or "Arquivos atualizados" in l or "fechamentos.json: 0" in l
            or "fechamentos.json x payload" in l]
     return out[-8:]
+
+
+def mes_ant_cheio_por_gc(mes: dict, payload: dict) -> dict[str, dict[str, float]]:
+    """{gerência ou BAND: {macro: Real}} da `MES_ANT_CHEIO` do payload, quando ela é do mesmo mês do arquivo (a regra
+    dela: rota ATUAL do cliente, só as rotas do payload, gerência do painel de hoje); vazio se não for."""
+    mac = payload.get("MES_ANT_CHEIO") or {}
+    if not mac or mac.get("MES_LABEL") != mes.get("MES_LABEL"):
+        return {}
+    ind = list(mac.get("IND_VOL") or [])
+    gc_rota = _rotas_gc(payload)
+    out: dict = defaultdict(lambda: defaultdict(float))
+    for r, blocos in (mac.get("ROTAS") or {}).items():
+        g = gc_rota.get(r)
+        vals = (blocos or {}).get("v") or []
+        for k in fech.VOL:
+            if k in ind and ind.index(k) < len(vals) and vals[ind.index(k)] is not None:
+                v = vals[ind.index(k)]
+                if g:
+                    out[g][k] += v
+                out[fech.BAND][k] += v
+    return out
+
+
+def _secao_mes_ant_cheio(rel: Relatorio, mes: dict, payload: dict) -> None:
+    """Real do arquivo (regra do Flash) x `MES_ANT_CHEIO` do payload gravado, por gerência, nos 5 macros."""
+    mac = mes_ant_cheio_por_gc(mes, payload)
+    if not mac:
+        return
+    linhas, n_fora = [], 0
+    for g in GCS_E18:
+        for i, k in enumerate(mes["IND"]):
+            par = (mes["GC"].get(g) or [None] * 5)[i]
+            a, b = (par[1] if par else 0.0), mac.get(g, {}).get(k, 0.0)
+            if not par and not b:
+                continue
+            d_ = round(b - a, 1)
+            if abs(d_) > TOL_E18:
+                n_fora += 1
+            if g == fech.BAND or abs(d_) > TOL_E18:
+                linhas.append([g, M.LABELS[k], _n(b), _n(a), _sinal(d_, 1)])
+    rel.p(f"\n`MES_ANT_CHEIO` do payload ({mes.get('MES_LABEL')}; rota ATUAL do cliente, só as rotas do painel) x este "
+          f"arquivo (gerência e rota da META, a regra do Flash): **{n_fora}** gerência x macro com |dif| > "
+          f"{TOL_E18:g} cx (a BAND sempre na tabela).")
+    rel.tabela(["gerência", "macro", "MES_ANT_CHEIO", "arquivo", "MES_ANT_CHEIO − arquivo"], linhas[:E18_MAX_ROTAS])
 
 
 def secao_fechamentos_arquivo(rel: Relatorio, arq: dict | None, tamanho: int | None, ref: dict | None,
@@ -4523,6 +4568,7 @@ def secao_fechamentos_arquivo(rel: Relatorio, arq: dict | None, tamanho: int | N
               f"{'sim' if soma_ok else '**não**'}.")
         if hoje:
             _secao_aceite_flash(rel, mes, hoje, pasta_sac, "arquivo gravado")
+        _secao_mes_ant_cheio(rel, mes, payload or {})
         cmp = fech.compara_payload(mes, payload or {})
         if cmp:
             fora = [c for c in cmp if abs(c[4]) > 0.5]

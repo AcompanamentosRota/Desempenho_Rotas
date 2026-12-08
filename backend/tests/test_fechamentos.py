@@ -496,7 +496,7 @@ class TestE18(unittest.TestCase):
                   "| sem rota da meta | 9,0 |", "Gerência da meta fora do painel (código: Real dos 5 macros): ME 11,0",
                   "G2: EV1 3,0", "MAIS DE UMA gerência da meta no mês: **0**.", "1 rota(s) diferente(s): 311 (G3 -> G1)",
                   "Rotas do mês que não estão no painel de hoje (extintas, balcão e outras): 2 (512, A31)",
-                  "rota do cliente (MES_ANT_CHEIO)"):
+                  "| gerência | rota do cliente | rota da meta (Flash) |"):
             self.assertIn(t, txt)
         anexo = rel.anexos[ct.ARQ_E18]
         self.assertEqual([m["anomes"] for m in anexo["meses"]], ["202611", "202610", "202609"])
@@ -529,6 +529,27 @@ class TestE18(unittest.TestCase):
         self.assertIn("Σ meta das rotas por GC_DA_ROTA = meta do GC (arredondamento de 1 casa por rota): sim", txt)
         self.assertIn("Aceite contra o Flash (arquivo gravado", txt)
         self.assertIn("Novembro/26 (consultado em 2026-12-08T11:51, 8 rotas)", txt)
+
+    def test_mes_ant_cheio_do_payload(self):
+        """A parte do arquivo lê a MES_ANT_CHEIO do payload (mesmo mês), pela gerência do DATA, e mostra a diferença."""
+        _, obj, _ = _carga(ConsultaFech(*_cenario()))
+        mes = obj["MESES"][0]
+        ind = [*M.INDICADORES_CADERNO_VOL]
+        refri = ind.index("VOL REFRIGERANTES")
+        v211, v212 = [None] * len(ind), [None] * len(ind)
+        v211[refri], v212[refri] = 100.0, 40.0                      # G2: 140 x 153,5 do arquivo
+        payload = {"DATA": {"G2": {"SV.G2.1": ["211", "212"]}},
+                   "MES_ANT_CHEIO": {"MES_LABEL": mes["MES_LABEL"], "IND_VOL": ind,
+                                     "ROTAS": {"211": {"v": v211}, "212": {"v": v212}}}}
+        por_gc = ct.mes_ant_cheio_por_gc(mes, payload)
+        self.assertEqual(por_gc["G2"]["VOL REFRIGERANTES"], 140.0)
+        self.assertEqual(por_gc["BAND"]["VOL REFRIGERANTES"], 140.0)
+        rel = ct.Relatorio()
+        ct._secao_mes_ant_cheio(rel, mes, payload)
+        txt = "\n".join(rel.linhas)
+        self.assertIn("| G2 | Refrigerantes | 140,0 | 153,5 | -13,5 |", txt)
+        outro = dict(payload, MES_ANT_CHEIO=dict(payload["MES_ANT_CHEIO"], MES_LABEL="Outubro/26"))
+        self.assertEqual(ct.mes_ant_cheio_por_gc(mes, outro), {})
 
     def test_arquivo_ausente(self):
         with tempfile.TemporaryDirectory() as d:
