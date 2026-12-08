@@ -51,7 +51,10 @@ const CAD_INV = require('./caderno_invariantes.js');
 const MAPA_INV = require('./mapa_invariantes.js');
 /* (e, desde o Mapa por unidade, 07/12/2026, sem os blocos por unidade que ele trocou, nos dois lados: MAPA_INV.TIRA_UN) */
 const execHtml = page => page.evaluate(src => { const c = document.getElementById('exec').cloneNode(true);
-  const pr = c.querySelector('#exPrio'); if(pr) pr.remove(); return (0, eval)(src)(c).innerHTML.replace(/>\s+</g, '><'); }, MAPA_INV.TIRA_UN);
+  const pr = c.querySelector('#exPrio'); if(pr) pr.remove(); return (0, eval)(src)(c).innerHTML.replace(/>\s+</g, '><'); }, MAPA_INV.TIRA_UN)
+  /* (e, desde a Dif da meta do dia, 07/12/2026, KO, com o rodapé e a linha do faltam do medidor como marcador, nos dois
+     lados: desfazDif; a conta das duas linhas é conferida à parte) */
+  .then(require('./executiva_invariantes.js').desfazDif);
 
 const FRONT = path.resolve(__dirname, '..');
 /* Fronts antigos servidos só pelo app.js: o index.html (e, sem app.css próprio, o app.css) da main de antes do Mapa por
@@ -1830,7 +1833,9 @@ const NORMALIZA_SEMDIA = sel => { const el = document.querySelector(sel); if(!el
     if(o){ o.className = 'obox'; const s = o.querySelector('span'); if(s) s.textContent = ''; } });
   c.querySelectorAll('.cLin .cMeio').forEach(m => { const on = m.querySelector('.cOn'), sm = m.querySelector('small');
     if(on && sm && /meta do dia|Meta batida!/.test(sm.textContent)){ on.className = 'cOn'; sm.textContent = ''; } });
-  c.querySelectorAll('.gDia:not(.gSem)').forEach(g => { g.textContent = ''; });
+  // (desde 07/12/2026, KO, o rodapé também tem classe e title: os dois saem com o texto)
+  c.querySelectorAll('.gDia:not(.gSem)').forEach(g => { g.textContent = ''; g.className = 'gDia'; g.removeAttribute('title'); });
+  c.querySelectorAll('.gFalta').forEach(g => { g.textContent = '·'; g.className = 'gFalta'; });
   const t = c.querySelector('#exDiaTxt'); if(t) t.textContent = '';
   c.querySelectorAll('tr.ctLin').forEach(tr => { tr.removeAttribute('data-dica'); const o = tr.querySelector('.ctOnl'); if(o) o.className = 'ctOnl'; });
   return c.innerHTML; };
@@ -3825,5 +3830,175 @@ describe('Agenda de hoje no desenho do Mapa com dado real', {skip: pular}, () =>
         await ctx.close();
       }
     console.log('# Agenda de hoje (dado real), larguras:\n' + tab.map(l => '#   ' + l).join('\n'));
+  });
+});
+
+/* ---------- Medidor: Dif da meta do dia no rodapé e "META BATIDA!" em destaque, com dado real (KO, 07/12/2026) ----------
+   (a) recontagem INDEPENDENTE, sem nenhuma função do front (só os dois JSONs e as rotas do escopo pelo DATA): na BAND, em cada
+   gerência (filtro da Diretoria), em cada grupo no Total e na 1ª supervisão de cada gerência, nos 5 macros: o rodapé =
+   "meta do dia X · dif ±Y" com Y = online recontado − meta do dia recontada (crus, arredondada só no fim), verde com online >=
+   meta do dia e vermelho abaixo; meta do dia <= 0 "meta do dia batida" verde; dia não útil só o rótulo; a meta do dia e o online
+   da caixa Online = os de antes; o selo com a meta do mês batida e o "faltam" abaixo dela. Tabela só com códigos e contagens.
+   (b) antes x depois contra a main REF_PRE_DIF com o mesmo payload: #exec igual fora da .gDia e da .gFalta (desfazDif nos dois
+   lados); abas, cascata, gaveta da categoria e Resumo iguais. (c) larguras, painel aberto e recolhido, dois fundos. */
+const {desfazDif} = require('./executiva_invariantes.js');
+const REF_PRE_DIF = 'a385ce6';
+const FRONT_PRE_DIF = (() => {
+  try {
+    const arq = f => execSync(`git show ${REF_PRE_DIF}:frontend/${f}`, {cwd: path.resolve(FRONT, '..'), stdio: ['ignore', 'pipe', 'ignore']}).toString();
+    return Object.fromEntries(['index.html', 'css/app.css', 'js/app.js'].map(f => { const t = arq(f); return ['/' + f, () => t]; }));
+  } catch(e) { return null; }
+})();
+const escoposDif = page => page.evaluate(() => {
+  const gcs = gcsComDados(), grupos = gruposGc().map(g => g.chave).filter(temDados);
+  return [{e: {perfil: 'dir'}, dgc: '', onde: 'BAND'}, ...gcs.map(g => ({e: {perfil: 'dir'}, dgc: g, onde: 'GC.' + g})),
+    ...grupos.map(g => ({e: {perfil: 'gc', gc: g}, onde: 'GC.' + g})),
+    // (a entrada da Supervisão escolhe a gerência agrupada pelo grupo; as rotas recontadas são as da gerência da supervisão)
+    ...gcs.filter(g => svsDaEntrada(g).length).map(g => ({e: {perfil: 'sv', gc: (gruposGc().find(x => membrosGc(x.chave).includes(g)) || {chave: g}).chave,
+      sv: svsDaEntrada(g)[0]}, gcR: g, onde: svsDaEntrada(g)[0]}))];
+});
+const rotasDif = (p, s) => rotasIndep(p, s.gcR ? {...s, e: {...s.e, gc: s.gcR}} : s);
+// meta, real, meta do dia (null se nenhuma rota tem) e online, direto dos JSONs
+function somaDif(p, o, rotas, k){
+  const D = p.DATA, ix = {};
+  for(const g of Object.keys(D)) for(const sv of Object.keys(D[g])) for(const r of Object.keys(D[g][sv])) ix[r] = D[g][sv][r];
+  const a = {meta: 0, real: 0, md: null, onl: 0};
+  for(const r of rotas){
+    const b = ((ix[r] || {}).indicators || {})[k];
+    if(b && !b.unavailable){ a.meta += b.meta || 0; a.real += b.real || 0; if(b.metaDia != null) a.md = (a.md || 0) + b.metaDia; }
+    if(!p.FECHAMENTO) a.onl += (((o.volume || {})[r] || {})[k]) || 0;
+  }
+  return a;
+}
+const LE_DIF = () => [...document.querySelectorAll('#exGauges .gCard')].map(g => { const d = g.querySelector('.gDia'), f = g.querySelector('.gFalta');
+  const c = d && d.cloneNode(true); if(c) c.querySelectorAll('.sr-only').forEach(x => x.remove());
+  return {k: g.dataset.k, off: g.classList.contains('off'), dia: c ? c.textContent : null,
+    cor: d ? (d.classList.contains('ok') ? 'ok' : d.classList.contains('no') ? 'no' : '') : null, tit: d ? d.getAttribute('title') : null,
+    falta: f ? f.textContent : null, selo: !!g.querySelector('.gSelo'), onl: (g.querySelectorAll('.gMR b')[2] || {}).textContent || null}; });
+const difTxt = v => { const r = Math.round(v); return `${r > 0 ? '+' : r < 0 ? '−' : ''}${f0M(Math.abs(r))}`; };
+const semDiaUtilP = p => !p.FECHAMENTO && p.DIA_HOJE === p.DIA_ONTEM;
+const ROT_SEM_DIA = p => { const d = String(p.DIA_SEMANA || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  return /sabado/.test(d) ? 'sem meta do dia · sábado' : /domingo/.test(d) ? 'sem meta do dia · domingo' : d ? 'sem meta do dia · feriado' : 'sem meta do dia'; };
+
+describe('Medidor: Dif da meta do dia e selo META BATIDA!, com dado real (KO, 07/12/2026)', {skip: pular || (!JSON_REAL && 'JSONs ilegíveis')}, () => {
+  test('(a) recontagem independente: dif = online − meta do dia, cor pelo sinal; caixa Online = recontado; selo com a meta do mês batida', async () => {
+    const {page, ctx, erros} = await abre(1440);
+    const {p, o} = JSON_REAL, fech = !!p.FECHAMENTO, sdu = semDiaUtilP(p), tab = [];
+    let n = 0;
+    for(const s of await escoposDif(page)){
+      await vaiEscopo(page, s);
+      await vaiAba(page, 'EXEC');
+      const rotas = rotasDif(p, s);
+      assert.deepEqual(await page.evaluate(() => [...rotasAtuais()].sort()), [...rotas].sort(), `${s.onde}: rotas do escopo`);
+      const c = {verde: 0, verm: 0, bat: 0, neutro: 0, selo: 0};
+      for(const g of (await page.evaluate(LE_DIF)).filter(x => !x.off)){
+        const x = somaDif(p, o, rotas, g.k), q = `${s.onde} ${g.k}`, base = fech ? x.real : x.real + x.onl;
+        assert.equal(g.onl, fech ? '—' : f0M(x.onl), `${q}: caixa Online = online recontado`);
+        if(fech) assert.equal(g.dia, null, `${q}: sem rodapé no fechamento`);
+        else if(x.md == null){ assert.equal(g.dia, 'meta do dia —', q); c.neutro++; }
+        else if(sdu){ assert.deepEqual([g.dia, g.cor], [ROT_SEM_DIA(p), ''], q); c.neutro++; }
+        else if(x.md <= 1e-9){ assert.deepEqual([g.dia, g.cor], ['meta do dia batida', 'ok'], q); c.bat++; }
+        else {
+          assert.equal(g.dia, `meta do dia ${f0M(x.md)} · dif ${difTxt(x.onl - x.md)}`, `${q}: dif`);
+          assert.equal(g.cor, x.onl >= x.md ? 'ok' : 'no', `${q}: cor`);
+          assert.equal(g.tit, `meta do dia ${f0M(x.md)} · online ${f0M(x.onl)}`, `${q}: title`);
+          x.onl >= x.md ? c.verde++ : c.verm++;
+        }
+        if(base >= x.meta){ assert.equal(g.selo, true, q); assert.equal(g.falta, `META BATIDA!+${f0M(base - x.meta)} acima da meta`, q); c.selo++; }
+        else { assert.equal(g.selo, false, q); assert.equal(g.falta, `faltam ${f0M(x.meta - base)} para a meta`, q); }
+        n++;
+      }
+      tab.push([s.onde, c.verde, c.verm, c.bat, c.neutro, c.selo]);
+    }
+    assert.ok(n > 0);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+    console.log(`# Dif da meta do dia (dado real ${p.MES_LABEL}, dia útil ${p.DIA_HOJE}/${p.TOTAL_DIAS_UTEIS}${fech ? ', fechamento' : ''}, online ${o.updatedAt}): ${n} medidores`);
+    console.log('# | Escopo | dif verde | dif vermelha | meta do dia batida | neutro | selo META BATIDA! |');
+    console.log('# |---|---|---|---|---|---|');
+    for(const l of tab) console.log(`# | ${l.join(' | ')} |`);
+  });
+
+  test(`(b) antes x depois (${REF_PRE_DIF}, mesmo payload real): #exec igual fora da .gDia e da .gFalta; abas, cascata, gaveta da categoria e Resumo iguais`,
+       {skip: !FRONT_PRE_DIF && `sem o commit ${REF_PRE_DIF}`}, async () => {
+    const [novo, velho] = [await abre(1440), await abre(1440, undefined, FRONT_PRE_DIF)];
+    let n = 0;
+    for(const s of (await escoposDif(novo.page)).filter((x, i) => i < 4 || x.e.perfil !== 'dir')){
+      for(const {page} of [novo, velho]){ await vaiEscopo(page, s); await vaiAba(page, 'EXEC'); }
+      assert.equal(desfazDif(await execHtml(novo.page)), desfazDif(await execHtml(velho.page)), `${s.onde}: Executiva`);
+      for(const k of await novo.page.$$eval('#exGauges .gCard[role="button"]', gs => gs.map(g => g.dataset.k))){
+        const gav = async pg => { await pg.evaluate(k => abreCategoria(k), k); const h = await pg.innerHTML('#drw'); await pg.keyboard.press('Escape'); return h; };
+        assert.equal(await gav(novo.page), await gav(velho.page), `${s.onde} ${k}: gaveta da categoria`);
+      }
+      for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
+        if(await novo.page.isHidden(`.tab[data-g="${aba}"]`)) continue;
+        for(const {page} of [novo, velho]) await vaiAba(page, aba);
+        assert.equal(await novo.page.innerHTML('#lista'), await velho.page.innerHTML('#lista'), `${s.onde} ${aba}: cards`);
+        const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
+        if(k){
+          for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
+          assert.equal(await novo.page.innerHTML('#drw'), await velho.page.innerHTML('#drw'), `${s.onde} ${aba} ${k}: cascata`);
+          for(const {page} of [novo, velho]) await page.keyboard.press('Escape');
+        }
+      }
+      if(await novo.page.isVisible('#btnResumo')){
+        for(const {page} of [novo, velho]) await page.click('#btnResumo');
+        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${s.onde}: Resumo`);
+        for(const {page} of [novo, velho]) await page.keyboard.press('Escape');
+      }
+      n++;
+    }
+    assert.ok(n > 5, `${n} escopos`);
+    assert.deepEqual([...novo.erros, ...velho.erros], []);
+    for(const {ctx} of [novo, velho]) await ctx.close();
+    console.log(`# Antes x depois (main ${REF_PRE_DIF} x branch), mesmo payload real: ${n} escopos iguais fora da .gDia e da .gFalta`);
+  });
+
+  for(const largura of [360, 390, 1000, 1200, 1440])
+  test(`(c) ${largura} px, painel aberto e recolhido, dois fundos: sem rolagem lateral, nada cortado, cartões da fileira alinhados, sem erro`, async () => {
+    /* desalinhamento da fileira: com o mesmo payload, a main (REF_PRE_DIF) já desalinha onde o "faltam X para a meta" quebra em
+       duas linhas num medidor e não no vizinho (390 px, BAND: "faltam" de 7 dígitos); a etapa não pode PIORAR nenhuma fileira
+       (o selo reserva a altura dele), e o caso de antes vai na tabela */
+    const medeFila = () => { const gs = [...document.querySelectorAll('#exGauges .gCard:not(.off)')], filas = {};
+      gs.forEach(g => { const t = Math.round(g.getBoundingClientRect().top); (filas[t] = filas[t] || []).push(g); });
+      return Object.values(filas).map(f => { const mr = f.map(g => g.querySelector('.gMR').getBoundingClientRect().top - g.getBoundingClientRect().top),
+        h = f.map(g => g.getBoundingClientRect().height); return Math.max(Math.max(...mr) - Math.min(...mr), Math.max(...h) - Math.min(...h)); }); };
+    const antes = [];
+    for(const rec of largura >= 1000 ? [false, true] : [false]) for(const tema of ['preta', 'branca']){
+      const {page, ctx, erros} = await abre(largura, tema);
+      const velho = FRONT_PRE_DIF ? await abre(largura, tema, FRONT_PRE_DIF) : null;
+      for(const pg of [page, velho && velho.page].filter(Boolean))
+        if(rec) await pg.evaluate(() => { const b = document.getElementById('ladoMenu'); if(b && !document.body.classList.contains('recolhido')) b.click(); });
+      // (o filtro de gerência da Diretoria fica no painel lateral, que no celular é outro: BAND, os grupos e as supervisões)
+      for(const s of (await escoposDif(page)).filter(x => !x.dgc).filter((x, i, a) => i < 2 || i === a.length - 1)){
+        await vaiEscopo(page, s); await vaiAba(page, 'EXEC');
+        await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+        const onde = `${largura} ${rec ? 'recolhido' : 'aberto'} ${tema} ${s.onde}`;
+        const m = await page.evaluate(() => {
+          const gs = [...document.querySelectorAll('#exGauges .gCard:not(.off)')], filas = {};
+          gs.forEach(g => { const t = Math.round(g.getBoundingClientRect().top); (filas[t] = filas[t] || []).push(g); });
+          return {rola: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+            corte: [...document.querySelectorAll('#exGauges .gSelo, #exGauges .gDia, #exGauges .gFalta, #exGauges .gFalta small')]
+              .filter(e => e.getClientRects().length && e.scrollWidth > e.clientWidth + 0.5).map(e => e.className),
+            fila: Object.values(filas).map(f => { const mr = f.map(g => g.querySelector('.gMR').getBoundingClientRect().top - g.getBoundingClientRect().top),
+              h = f.map(g => g.getBoundingClientRect().height); const d = Math.max(Math.max(...mr) - Math.min(...mr), Math.max(...h) - Math.min(...h));
+              return d <= 0.5 ? d : d + ' ' + f.map(g => g.dataset.k + ' ' + ['.gTit', '.gPct', '.gFalta', '.gDia'].map(s => Math.round(g.querySelector(s).getBoundingClientRect().height)).join('/')).join(', '); })};
+        });
+        assert.equal(m.rola, false, `${onde}: rolagem lateral`);
+        assert.deepEqual(m.corte, [], `${onde}: texto cortado`);
+        const num = d => typeof d === 'number' ? d : parseFloat(d);
+        if(velho){
+          await vaiEscopo(velho.page, s); await vaiAba(velho.page, 'EXEC');
+          await velho.page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+          const v = await velho.page.evaluate(medeFila);
+          assert.equal(v.length, m.fila.length, `${onde}: fileiras`);
+          m.fila.forEach((d, i) => assert.ok(num(d) <= v[i] + 0.5, `${onde}: fileira ${i + 1} desalinhada (${d}) e antes ${v[i]}`));
+          v.forEach((d, i) => { if(d > 0.5) antes.push(`${onde} fileira ${i + 1}: ${d.toFixed(1)} px antes e ${num(m.fila[i]).toFixed(1)} px agora`); });
+        } else assert.ok(m.fila.every(d => num(d) <= 0.5), `${onde}: cartões da fileira alinhados (${m.fila.join('; ')})`);
+      }
+      assert.deepEqual([...erros, ...(velho ? velho.erros : [])], []);
+      await ctx.close(); if(velho) await velho.ctx.close();
+    }
+    for(const l of antes) console.log(`# desalinhamento que já existia na main: ${l}`);
   });
 });

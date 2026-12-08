@@ -27,7 +27,10 @@ const CV_INV = require('./caderno_vendedor_invariantes.js');
 const MAPA_INV = require('./mapa_invariantes.js');
 /* (e, desde o Mapa por unidade, 07/12/2026, sem os blocos por unidade que ele trocou, nos dois lados: MAPA_INV.TIRA_UN) */
 const execHtml = page => page.evaluate(src => { const c = document.getElementById('exec').cloneNode(true);
-  const pr = c.querySelector('#exPrio'); if(pr) pr.remove(); return (0, eval)(src)(c).innerHTML.replace(/>\s+</g, '><'); }, MAPA_INV.TIRA_UN);
+  const pr = c.querySelector('#exPrio'); if(pr) pr.remove(); return (0, eval)(src)(c).innerHTML.replace(/>\s+</g, '><'); }, MAPA_INV.TIRA_UN)
+  /* (e, desde a Dif da meta do dia, 07/12/2026, KO, com o rodapé e a linha do faltam do medidor como marcador, nos dois
+     lados: desfazDif; a conta das duas linhas é conferida à parte) */
+  .then(require('./executiva_invariantes.js').desfazDif);
 
 /* Números escolhidos para quebrar a ordem do arredondamento (R-QLD-15), na 1ª rota da SV.G2.1 do sintético:
    volume (1 casa) meta 1,25 e real 2,00 -> Dif certa 0,8 e a errada (arredondar antes) 0,7; cobertura (inteiro)
@@ -8817,18 +8820,18 @@ describe('Parte AE — zebra das coberturas, Evolução hachurada, rótulo da bu
     await ctx.close();
   });
 
-  test('medidor: "faltam X para a meta" = Meta - (Real + online); "meta batida · +X" com Real + online >= Meta; sem online, Meta - Real; sem meta, sem a linha; fechamento', async () => {
+  test('medidor: "faltam X para a meta" = Meta - (Real + online); selo "META BATIDA!" + "+X acima da meta" com Real + online >= Meta (KO, 07/12/2026); sem online, Meta - Real; sem meta, sem a linha; fechamento', async () => {
     const f0 = v => Math.round(v).toLocaleString('pt-BR');
     const le = page => page.$$eval('#exGauges .gCard', gs => gs.map(g => { const f = g.querySelector('.gFalta');
       return {k: g.dataset.k, off: g.classList.contains('off'), meta: Number(g.dataset.meta), real: Number(g.dataset.real),
         online: g.dataset.online, pct: (g.querySelector('.gPct') || {}).textContent || null,
         arco: (g.querySelector('.gSvg .vl') || {getAttribute: () => null}).getAttribute('stroke-dasharray'),
-        dia: (g.querySelector('.gDia') || {}).textContent || null,
+        dia: (g.querySelector('.gDia') || {}).textContent || null, diaTit: (g.querySelector('.gDia') || {getAttribute: () => null}).getAttribute('title'),
         txt: f && f.textContent, ok: !!(f && f.classList.contains('ok')), cor: f && getComputedStyle(f).color,
         peso: f && getComputedStyle(f).fontWeight, fs: f && getComputedStyle(f).fontSize,
         ordem: f ? [...g.children].map(c => c.className.baseVal != null ? 'svg' : c.className) : []}; }));
     // texto esperado pela base (Real + online, ou só o Real)
-    const esperado = (g, base) => base >= g.meta ? `meta batida · +${f0(base - g.meta)}` : `faltam ${f0(g.meta - base)} para a meta`;
+    const esperado = (g, base) => base >= g.meta ? `META BATIDA!+${f0(base - g.meta)} acima da meta` : `faltam ${f0(g.meta - base)} para a meta`;
     // põe o online de hoje da categoria k (total `v`) na 1ª rota da G1, zerando as outras
     const poeOnline = (page, k, v) => page.evaluate(([k, v]) => { const rs = rotasDe('G1', '');
       ONLINE.volume = ONLINE.volume || {};
@@ -8868,28 +8871,29 @@ describe('Parte AE — zebra das coberturas, Evolução hachurada, rótulo da bu
         assert.equal(g.pct, `${pc.toLocaleString('pt-BR', {minimumFractionDigits: 1, maximumFractionDigits: 1})}%Real + Online`, `${nome} ${g.k}: % com o online`);
         assert.equal(g.arco, `${Math.max(0, Math.min(100, pc)).toFixed(2)} 100`, `${nome} ${g.k}: arco com o online`);
         assert.ok(Math.abs(Number(g.online) - onl) < 1e-9, `${nome} ${g.k}: data-online`);
-        if(/online/.test(g.dia || '')) assert.equal(g.dia.replace(/^.* · online /, ''), f0(onl), `${nome} ${g.k}: online da meta do dia`);
+        // o rodapé mostra a dif da meta do dia (KO, 07/12/2026); o online por extenso fica no title dele
+        if(/ · dif /.test(g.dia || '')) assert.equal(g.diaTit.replace(/^.* · online /, ''), f0(onl), `${nome} ${g.k}: online no title do rodapé`);
         assert.equal(g.txt, esperado(g, g.real + onl), `${nome} ${g.k}`);
       }
       if(!fech){
         assert.equal(gs.find(x => x.k === a.k).txt, `faltam ${f0((a.meta - a.real) / 2)} para a meta`, 'online que não fecha: faltam menor');
         assert.ok((a.meta - a.real) / 2 < a.meta - a.real);
-        assert.equal(gs.find(x => x.k === b.k).txt, 'meta batida · +7', 'online que fecha: meta batida · +X');
+        assert.equal(gs.find(x => x.k === b.k).txt, 'META BATIDA!+7 acima da meta', 'online que fecha: selo META BATIDA! e +X');
         assert.equal(gs.find(x => x.k === b.k).ok, true);
       }
-      // sem online.json: data-online vazio e Meta - Real (a linha da meta do dia continua "online 0", como antes)
+      // sem online.json: data-online vazio e Meta - Real (a linha da meta do dia diz "sem online", nunca uma dif com online 0)
       await page.evaluate(() => { ONLINE = null; render(); });
       gs = await le(page);
       for(const g of gs.filter(x => !x.off)){
         assert.equal(g.online, '', `${nome} ${g.k}: sem online.json`);
         assert.equal(g.txt, `faltam ${f0(g.meta - g.real)} para a meta`, `${nome} ${g.k}: sem online.json`);
-        if(/online/.test(g.dia || '')) assert.match(g.dia, / · online 0$/);
+        if(/online/.test(g.dia || '')) assert.match(g.dia, / · sem online$/);
       }
       await ritmo(page, 'G1', await page.evaluate(() => rotasDe('G1', '')), 1.25);
       await page.evaluate(() => render());
       gs = await le(page);
       for(const g of gs.filter(x => !x.off)){
-        assert.equal(g.txt, `meta batida · +${f0(g.real - g.meta)}`, `${nome} ${g.k}`);
+        assert.equal(g.txt, `META BATIDA!+${f0(g.real - g.meta)} acima da meta`, `${nome} ${g.k}`);
         assert.deepEqual([g.ok, g.cor], [true, 'rgb(20, 107, 79)']);
       }
       assert.deepEqual(erros, []);
@@ -10479,9 +10483,14 @@ const MAPA_CSS = (() => { const css = fs.readFileSync(path.join(FRONT, 'css', 'a
 const AG_CSS = (() => { const css = fs.readFileSync(path.join(FRONT, 'css', 'app.css'), 'utf-8');
   const i = css.indexOf('/* Agenda de hoje por unidade'), j = css.indexOf('/* fim da Agenda de hoje por unidade */');
   return i >= 0 && j > i ? css.slice(i, j) : ''; })();
+/* e para a Dif da meta do dia e o selo META BATIDA! do medidor (07/12/2026, KO): do comentário "Dif da meta do dia e selo META
+   BATIDA! do medidor" ao "fim da dif da meta do dia" (.gDia.ok/.no, .gSelo, .gBat, que o CSS de antes não tem) */
+const DIF_CSS = (() => { const css = fs.readFileSync(path.join(FRONT, 'css', 'app.css'), 'utf-8');
+  const i = css.indexOf('/* ---------- Dif da meta do dia e selo META BATIDA! do medidor'), j = css.indexOf('/* fim da dif da meta do dia */');
+  return i >= 0 && j > i ? css.slice(i, j) : ''; })();
 const CSS_PRE_PC = (() => {
   try { return execSync(`git show ${REF_PRE_PC}:frontend/css/app.css`, {cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore']}).toString() + '\n' + QUADRO_MED_CSS
-    + '\n' + PRIO_CSS + '\n' + MAPA_CSS + '\n' + AG_CSS; }
+    + '\n' + PRIO_CSS + '\n' + MAPA_CSS + '\n' + AG_CSS + '\n' + DIF_CSS; }
   catch(e){ return null; }
 })();
 // variáveis de :root e do escopo .wrap / .wrap .ind em cada faixa (antes -> 90% -> 85%)
@@ -10725,7 +10734,8 @@ describe('Parte AL — "sem meta do dia" em dia não útil', {skip: pular}, () =
       assert.equal(r.card.cls, 'obox nd', 'caixa do card neutra');
       assert.ok(r.casc.length > 0);
       for(const l of r.casc) assert.deepEqual([l.cls, l.rot], ['cOn nd', rot], 'caixa Online da cascata');
-      assert.ok(r.ex.gDia.startsWith(`${rot} · online `), `medidor: ${r.ex.gDia}`);
+      // desde 07/12/2026 (KO) o rodapé em dia não útil é só o rótulo, sem o online (que está na caixa Online do quadro)
+      assert.equal(r.ex.gDia, rot, `medidor: ${r.ex.gDia}`);
       assert.equal(r.ex.texto, `Refrigerantes: hoje não é dia útil${dia ? ` (${dia})` : ''}; não há meta do dia. Online de hoje: ` +
         `${r.card.num}.`, 'texto da Executiva');
       assert.ok(r.gav.length > 0);
@@ -10742,8 +10752,8 @@ describe('Parte AL — "sem meta do dia" em dia não útil', {skip: pular}, () =
       assert.equal(u.card.rot, 'Meta batida!');
       assert.equal(u.card.cls, 'obox ok');
       const sem = x => ({...x, card: {...x.card, rot: '', cls: ''}, casc: x.casc.map(l => ({...l, rot: '', cls: ''})),
-        ex: {...x.ex, gDia: x.ex.gDia.replace(/^.* · online /, ''), texto: ''}, gav: x.gav.map(l => ({falt: l.falt}))});
-      assert.deepEqual(sem(r), sem({...u, ex: {...u.ex, gDia: `x · online ${r.ex.gDia.replace(/^.* · online /, '')}`}}));
+        ex: {...x.ex, gDia: '', texto: ''}, gav: x.gav.map(l => ({falt: l.falt}))});
+      assert.deepEqual(sem(r), sem(u));
       assert.equal(u.ex.gDia, 'meta do dia batida');
       // as invariantes da Executiva, da cascata e da gaveta da categoria
       await confereExecutiva(page, dados);
@@ -10838,7 +10848,8 @@ const somaMed = (page, k) => page.evaluate(k => rotasAtuais().reduce((a, r) => {
   return a; }, {meta: 0, real: 0, neg: 0, onl: 0}), k);
 const pctBr = v => `${Math.abs(v).toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}%`;
 // HTML dos medidores sem o .gDia (o rótulo do PR #51, que já difere em dia não útil) e sem o data-tend novo
-const medSemDia = page => page.innerHTML('#exGauges').then(h => h.replace(/<div class="gDia">[^<]*<\/div>/g, '').replace(/ data-tend="[^"]*"/g, ''));
+// (desde 07/12/2026, KO, o rodapé tem classe e marcação: DIA_MED do executiva_invariantes.js)
+const medSemDia = page => page.innerHTML('#exGauges').then(h => h.replace(require('./executiva_invariantes.js').DIA_MED, '').replace(/ data-tend="[^"]*"/g, ''));
 
 describe('Parte AM — medidor da Executiva com o online em dia não útil', {skip: pular}, () => {
   test('(a) meio do mês (Neg Restante > 0): arco e % sobre Real + online ("real + online"), Tendência = Real + online + Neg Restante, desvio sobre ela; Meta | Real no faturado', async () => {
@@ -11158,7 +11169,9 @@ describe('Parte AN — medidor com Real + Online e coluna "Real + Online" na gav
   test('desfazMed no HTML de antes só tira o font-size do encaixa() nos números do quadro', async () => {
     const {page, ctx} = await abre('vol5', {entrar: {perfil: 'gc', gc: 'G1'}, aba: null, largura: 1440, troca: FRONT_PRE_MEDRO || {}});
     const h = await execHtml(page);
-    assert.equal(desfazMed(h), h.replace(/(<b data-fit="" data-fit-min="9") style="font-size: [^"]*"/g, '$1'), 'Executiva de antes: só o font-size do quadro');
+    // (desde 07/12/2026, KO, a desfazMed também põe o rodapé e a linha do faltam do medidor como marcador: desfazDif)
+    assert.equal(desfazMed(h), require('./executiva_invariantes.js').desfazDif(h.replace(/(<b data-fit="" data-fit-min="9") style="font-size: [^"]*"/g, '$1')),
+      'Executiva de antes: só o font-size do quadro (e o rodapé e o faltam, nos dois lados)');
     await abreCat(page, 'VOL REFRIGERANTES');
     const d = await page.innerHTML('#drw');
     assert.equal(desfazMed(d), d, 'no-op na gaveta de antes');
@@ -15053,8 +15066,9 @@ describe('Parte AW — Prioridades de hoje em caixas (Back Office e Executiva)',
       await novo.ctx.close(); await velho.ctx.close();
     }
     // Back Office: o Resumo inteiro fora do bloco "Prioridades de hoje" e, dentro dele, o mesmo conteúdo
+    // (os medidores do Resumo são os da Executiva: o rodapé e o faltam deles mudaram em 07/12/2026, KO; desfazDif nos dois lados)
     const semPrio = page => page.evaluate(() => { const c = document.getElementById('bosCorpo').cloneNode(true);
-      const b = c.querySelector('#bosPrioridades'); b.innerHTML = ''; return c.innerHTML; });
+      const b = c.querySelector('#bosPrioridades'); b.innerHTML = ''; return c.innerHTML; }).then(require('./executiva_invariantes.js').desfazDif);
     const agenda = page => page.evaluate(() => { const a = document.querySelector('#bosPrioridades .bosAgenda'); return a ? a.outerHTML : ''; });
     const conteudo = page => page.evaluate(() => [...document.querySelectorAll('#bosPrioridades .prCx, #bosPrioridades .bosPrio')]
       .map(c => ({id: c.dataset.prio, n: c.dataset.n, tit: (c.querySelector('.prTit, .bosPrioTx b') || {}).textContent,
@@ -15525,6 +15539,232 @@ describe('Parte AY — Agenda de hoje no desenho do Mapa (Executiva)', {skip: pu
           }
           assert.deepEqual(erros, [], onde);
           await ctx.close();
+        }
+      }
+    });
+  }
+});
+
+/* ---------- Parte AZ — medidor da Executiva: Dif da meta do dia no rodapé e "META BATIDA!" em destaque (KO, 07/12/2026) ----------
+   O rodapé (.gDia) não repete mais o online (está na caixa Online do quadro): mostra "meta do dia X · dif ±Y", Y = online −
+   meta do dia (crus, arredondada só no fim, R-QLD-15; "+"/"−", "0" sem sinal), verde (.ok) com online >= meta do dia e
+   vermelho (.no) abaixo; o online por extenso no title e num .sr-only. Meta do dia <= 0 = "meta do dia batida" (R-UI-11), verde;
+   sem online.json = "· sem online", neutro; dia não útil = só o rótulo, neutro; meta do dia nula = "—"; fechamento sem a linha.
+   A linha do faltam, com a meta do mês batida (base = Real + online; sem online e no fechamento, o Real), vira o selo
+   "META BATIDA!" (.gSelo) com "+X acima da meta" pequeno embaixo; abaixo da meta, como antes. Nenhum número novo. */
+const EX_INV_AZ = require('./executiva_invariantes.js');
+const REF_PRE_DIF = 'a385ce6';
+const FRONT_PRE_DIF = (() => {
+  try {
+    const arq = f => execSync(`git show ${REF_PRE_DIF}:frontend/${f}`, {cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore']}).toString();
+    return Object.fromEntries(['index.html', 'css/app.css', 'js/app.js'].map(f => { const t = arq(f); return ['/' + f, () => t]; }));
+  } catch(e) { return null; }
+})();
+// o medidor de cada categoria: rodapé (texto visível, cor, title, .sr-only), linha do faltam e o selo
+const LE_AZ = () => [...document.querySelectorAll('#exGauges .gCard')].map(g => {
+  const d = g.querySelector('.gDia'), f = g.querySelector('.gFalta'), s = g.querySelector('.gSelo');
+  const vis = d ? (() => { const c = d.cloneNode(true); c.querySelectorAll('.sr-only').forEach(x => x.remove()); return c.textContent; })() : null;
+  return {k: g.dataset.k, off: g.classList.contains('off'), dia: vis, cor: d ? (d.classList.contains('ok') ? 'ok' : d.classList.contains('no') ? 'no' : '') : null,
+    tit: d ? d.getAttribute('title') : null, sr: d && d.querySelector('.sr-only') ? d.querySelector('.sr-only').textContent : null,
+    corTxt: d ? getComputedStyle(d).color : null, falta: f ? f.textContent : null, selo: s ? s.textContent : null,
+    seloCs: s ? (cs => [cs.fontWeight, cs.color, cs.backgroundColor, cs.fontSize])(getComputedStyle(s)) : null,
+    bloco: getComputedStyle(document.querySelector('#exGauges')).getPropertyValue('--fs-ex-bloco').trim(),
+    online: (g.querySelectorAll('.gMR b')[2] || {}).textContent || null};
+});
+// recontagem independente (nós do payload e online.json das rotas do escopo): meta, real, meta do dia e online por categoria
+const somaAZ = page => page.evaluate(ks => Object.fromEntries(ks.map(k => [k, rotasAtuais().reduce((a, r) => {
+  const b = nodo('', r).indicators[k];
+  if(ONLINE){ a.onl = (a.onl || 0) + ((((ONLINE.volume || {})[r] || {})[k]) || 0); }
+  if(b && !b.unavailable){ a.meta += b.meta || 0; a.real += b.real || 0; if(b.metaDia != null) a.md = (a.md || 0) + b.metaDia; }
+  return a; }, {meta: 0, real: 0, md: null, onl: null})])), VOL_AA);
+const f0AZ = v => Math.round(v).toLocaleString('pt-BR');
+const difAZ = v => { const r = Math.round(v); return `${r > 0 ? '+' : r < 0 ? '−' : ''}${f0AZ(Math.abs(r))}`; };
+// põe o online de hoje da categoria k (total v) na 1ª rota do escopo, zerando as outras
+const poeOnlineAZ = (page, k, v) => page.evaluate(([k, v]) => { const rs = rotasAtuais(); ONLINE.volume = ONLINE.volume || {};
+  rs.forEach((r, i) => { ONLINE.volume[r] = {...(ONLINE.volume[r] || {}), [k]: i ? 0 : v}; }); render(); }, [k, v]);
+// meta do mês batida numa categoria: Real = Meta x fator nas rotas do escopo
+const bateAZ = (page, k, fator) => page.evaluate(([k, fator]) => { for(const r of rotasAtuais()){ const b = nodo('', r).indicators[k];
+  if(b && !b.unavailable && b.meta != null){ b.real = b.meta * fator; if(b.tendencia != null) b.tendencia = b.meta * fator; } } render(); }, [k, fator]);
+const VERDE_AZ = 'rgb(20, 107, 79)', VERM_AZ = 'rgb(198, 40, 40)';
+
+describe('Parte AZ — medidor: Dif da meta do dia e selo META BATIDA!', {skip: pular}, () => {
+  test('(a) dia útil com online: dif = online − meta do dia (recontagem), cor pelo sinal; online = meta do dia → "dif 0" verde; title e leitor de tela com o online', async () => {
+    const {page, ctx, erros} = await abre('vol5', {entrar: {perfil: 'gc', gc: 'G1'}, aba: 'EXEC', largura: 1440});
+    const k = 'VOL REFRIGERANTES';
+    let s = await somaAZ(page), n = 0;
+    for(const g of (await page.evaluate(LE_AZ)).filter(x => !x.off)){
+      const p = s[g.k];
+      if(!(p.md > 1e-9)) continue;
+      n++;
+      assert.equal(g.dia, `meta do dia ${f0AZ(p.md)} · dif ${difAZ(p.onl - p.md)}`, `${g.k}: rodapé`);
+      assert.equal(g.cor, p.onl >= p.md ? 'ok' : 'no', `${g.k}: cor`);
+      assert.equal(g.corTxt, p.onl >= p.md ? VERDE_AZ : VERM_AZ, `${g.k}: cor computada`);
+      assert.equal(g.tit, `meta do dia ${f0AZ(p.md)} · online ${f0AZ(p.onl)}`, `${g.k}: title`);
+      assert.equal(g.sr, ` (online ${f0AZ(p.onl)})`, `${g.k}: leitor de tela`);
+      assert.equal(g.online, f0AZ(p.onl), `${g.k}: a caixa Online do quadro continua com o online`);
+    }
+    assert.ok(n >= 3, `${n} medidores com meta do dia`);
+    const md = s[k].md;
+    for(const [onl, txt, cor] of [[md, 'dif 0', 'ok'], [md - 10, 'dif −10', 'no'], [md + 5.4, 'dif +5', 'ok'], [md - 0.3, 'dif 0', 'no'],
+                                  [md + 1234.6, 'dif +1.235', 'ok']]){
+      await poeOnlineAZ(page, k, onl);
+      const g = (await page.evaluate(LE_AZ)).find(x => x.k === k);
+      assert.equal(g.dia, `meta do dia ${f0AZ(md)} · ${txt}`, `online ${onl}`);
+      assert.equal(g.cor, cor, `online ${onl}: cor pelo valor cru`);
+    }
+    await EX_INV_AZ.confereExecutiva(page, 'vol5 G1');
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(b) meta do dia <= 0 = "meta do dia batida" verde; sem online.json = "· sem online" neutro; meta do dia nula = "—"', async () => {
+    const {page, ctx, erros} = await abre('util0', {entrar: {perfil: 'gc', gc: 'G1'}, aba: 'EXEC', largura: 1440});
+    let gs = (await page.evaluate(LE_AZ)).filter(x => !x.off);
+    assert.ok(gs.length >= 3);
+    for(const g of gs){
+      assert.deepEqual([g.dia, g.cor, g.corTxt], ['meta do dia batida', 'ok', VERDE_AZ], g.k);
+      assert.ok(/^meta do dia 0 · online [\d.]+$/.test(g.tit), `${g.k}: title "${g.tit}"`);
+    }
+    await page.evaluate(() => { ONLINE = null; render(); });
+    gs = (await page.evaluate(LE_AZ)).filter(x => !x.off);
+    for(const g of gs) assert.deepEqual([g.dia, g.cor, g.tit], ['meta do dia batida', 'ok', null], `${g.k}: sem online`);
+    await ctx.close();
+    const v = await abre('vol5', {entrar: {perfil: 'gc', gc: 'G1'}, aba: 'EXEC', largura: 1440});
+    await v.page.evaluate(() => { ONLINE = null; render(); });
+    const s = await somaAZ(v.page);
+    gs = (await v.page.evaluate(LE_AZ)).filter(x => !x.off && s[x.k].md > 1e-9);
+    assert.ok(gs.length >= 3);
+    for(const g of gs){
+      assert.deepEqual([g.dia, g.cor, g.tit, g.sr], [`meta do dia ${f0AZ(s[g.k].md)} · sem online`, '', null, null], `${g.k}: sem online.json`);
+      assert.ok(!/dif/.test(g.dia), `${g.k}: nunca uma dif com online 0`);
+    }
+    await EX_INV_AZ.confereExecutiva(v.page, 'vol5 G1 sem online.json');
+    // meta do dia nula (o SAP sem a linha de hoje): "meta do dia —", como antes
+    await v.page.evaluate(() => { for(const r of rotasAtuais()){ const b = nodo('', r).indicators['VOL STILL']; if(b) b.metaDia = null; } render(); });
+    const st = (await v.page.evaluate(LE_AZ)).find(x => x.k === 'VOL STILL');
+    assert.deepEqual([st.dia, st.cor], ['meta do dia —', '']);
+    assert.deepEqual([...erros, ...v.erros], []);
+    await v.ctx.close();
+  });
+
+  test('(c) dia não útil (sab): só o rótulo, neutro, sem o online; fechamento (vol5fech): sem a linha', async () => {
+    const {page, ctx, erros} = await abre('sab', {entrar: {perfil: 'gc', gc: 'G1'}, aba: 'EXEC', largura: 1440});
+    const rot = await page.evaluate(() => rotuloSemMetaDia());
+    assert.equal(rot, 'sem meta do dia · sábado');
+    for(const g of (await page.evaluate(LE_AZ)).filter(x => !x.off)) assert.deepEqual([g.dia, g.cor, g.tit, g.sr], [rot, '', null, null], g.k);
+    await EX_INV_AZ.confereExecutiva(page, 'sab G1');
+    await ctx.close();
+    const f = await abre('vol5fech', {entrar: {perfil: 'gc', gc: 'G1'}, aba: 'EXEC', largura: 1440});
+    for(const g of (await f.page.evaluate(LE_AZ)).filter(x => !x.off)) assert.equal(g.dia, null, `${g.k}: sem rodapé no fechamento`);
+    assert.deepEqual([...erros, ...f.erros], []);
+    await f.ctx.close();
+  });
+
+  test('(d) meta do mês batida: selo "META BATIDA!" + "+X acima da meta" (com online, sem online.json e no fechamento); abaixo da meta, o "faltam" de sempre', async () => {
+    for(const dados of ['vol5', 'vol5fech']){
+      const fech = dados === 'vol5fech';
+      const {page, ctx, erros} = await abre(dados, {entrar: {perfil: 'gc', gc: 'G1'}, aba: 'EXEC', largura: 1440});
+      const k = 'VOL REFRIGERANTES';
+      await bateAZ(page, k, 1.1);
+      for(const semOn of fech ? [false] : [false, true]){
+        if(semOn) await page.evaluate(() => { ONLINE = null; render(); });
+        const s = await somaAZ(page), gs = await page.evaluate(LE_AZ);
+        for(const g of gs.filter(x => !x.off)){
+          const p = s[g.k], base = p.real + (fech || p.onl == null ? 0 : p.onl), onde = `${dados}${semOn ? ' sem online.json' : ''} ${g.k}`;
+          if(base >= p.meta){
+            assert.equal(g.selo, 'META BATIDA!', `${onde}: selo`);
+            assert.equal(g.falta, `META BATIDA!+${f0AZ(base - p.meta)} acima da meta`, `${onde}: +X`);
+            // destaque: um passo abaixo do % (--fs-ex-bloco), 800, verde sobre o verde claro (contraste AA: #146b4f sobre #e9f4ef)
+            assert.deepEqual(g.seloCs.slice(0, 3), ['800', VERDE_AZ, 'rgb(233, 244, 239)'], `${onde}: estilo do selo`);
+            assert.equal(g.seloCs[3], g.bloco, `${onde}: tamanho do selo`);
+          } else {
+            assert.equal(g.selo, null, `${onde}: sem selo abaixo da meta`);
+            assert.equal(g.falta, `faltam ${f0AZ(p.meta - base)} para a meta`, `${onde}: faltam`);
+          }
+        }
+        assert.equal(gs.find(x => x.k === k).selo, 'META BATIDA!', `${dados}: a categoria batida tem o selo`);
+        await EX_INV_AZ.confereExecutiva(page, `${dados} G1 batida${semOn ? ' sem online' : ''}`);
+      }
+      assert.deepEqual(erros, []);
+      await ctx.close();
+    }
+  });
+
+  test(`(e) antes x depois (main ${REF_PRE_DIF}, mesmo payload): #exec igual fora da .gDia e da .gFalta; abas, cascata, gaveta da categoria e Resumo iguais`,
+    {skip: !FRONT_PRE_DIF && `sem o commit ${REF_PRE_DIF}`}, async () => {
+    let n = 0;
+    for(const [dados, entrar] of [['vol5', 'dir'], ['vol5', {perfil: 'gc', gc: 'G1'}], ['grupo', {perfil: 'gc', gc: 'IT+MO'}],
+                                  ['vol5', {perfil: 'sv', gc: 'G2', sv: '1'}], ['sab', {perfil: 'gc', gc: 'G1'}], ['util0', {perfil: 'gc', gc: 'G1'}],
+                                  ['vol5fech', {perfil: 'gc', gc: 'G1'}]]){
+      const onde = `${dados} ${JSON.stringify(entrar)}`;
+      const [novo, velho] = [await abre(dados, {entrar, aba: 'EXEC', largura: 1440}),
+                             await abre(dados, {entrar, aba: 'EXEC', largura: 1440, troca: FRONT_PRE_DIF})];
+      const h = p => execHtml(p).then(EX_INV_AZ.desfazDif);
+      const [hn, hv] = [await h(novo.page), await h(velho.page)];
+      assert.equal(hn, hv, `${onde}: Executiva fora do rodapé e do faltam`);
+      n++;
+      // a gaveta da categoria (tocar num medidor) igual, coluna Online e dica inclusive
+      for(const k of await novo.page.$$eval('#exGauges .gCard[role="button"]', gs => gs.map(g => g.dataset.k))){
+        const gav = async p => { await abreCat(p, k); const x = await p.innerHTML('#drw'); await p.keyboard.press('Escape'); return x; };
+        assert.equal(await gav(novo.page), await gav(velho.page), `${onde} ${k}: gaveta da categoria`);
+      }
+      for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
+        if(await novo.page.isHidden(`.tab[data-g="${aba}"]`)) continue;
+        for(const {page} of [novo, velho]) await filtra(page, {aba});
+        assert.deepEqual(await novo.page.evaluate(CABECALHO), await velho.page.evaluate(CABECALHO), `${onde} ${aba}: cabeçalho`);
+        assert.equal(await novo.page.innerHTML('#lista'), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
+        const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
+        if(k){
+          for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
+          assert.equal(await novo.page.innerHTML('#drw'), await velho.page.innerHTML('#drw'), `${onde} ${aba} ${k}: cascata`);
+          for(const {page} of [novo, velho]) await page.keyboard.press('Escape');
+        }
+      }
+      if(await novo.page.isVisible('#btnResumo')){
+        for(const {page} of [novo, velho]) await page.click('#btnResumo');
+        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+      }
+      assert.deepEqual([...novo.erros, ...velho.erros], [], onde);
+      for(const {ctx} of [novo, velho]) await ctx.close();
+    }
+    assert.equal(n, 7);
+  });
+
+  for(const largura of [360, 390, 1000, 1200, 1440]){
+    test(`(f) ${largura} px, painel aberto e recolhido, dois fundos: sem rolagem lateral, selo e dif inteiros, cartões da fileira com a mesma altura e o quadro na mesma linha`, async () => {
+      for(const rec of largura >= 1000 ? [false, true] : [false]){
+        for(const fundo of ['preta', 'branca']){
+          for(const [dados, entrar] of [['grande', 'dir'], ['vol5', {perfil: 'gc', gc: 'G1'}]]){
+            const onde = `${largura} ${rec ? 'recolhido' : 'aberto'} ${fundo} ${dados} ${JSON.stringify(entrar)}`;
+            const {page, ctx, erros} = await abre(dados, {entrar, aba: 'EXEC', largura, altura: 900,
+              armazenado: {drotas_entrada: fundo, ...(rec ? {drotas_lado: 'recolhido'} : {})}});
+            // uma categoria com a meta do mês batida e as outras não: o selo convive com o "faltam" na mesma fileira
+            await bateAZ(page, 'VOL STILL', 1.3);
+            await page.evaluate(() => document.fonts.ready);
+            await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+            assert.ok(await semRolagemLateral(page), `${onde}: rolagem lateral`);
+            const m = await page.evaluate(() => {
+              const gs = [...document.querySelectorAll('#exGauges .gCard:not(.off)')];
+              const corte = [...document.querySelectorAll('#exGauges .gSelo, #exGauges .gDia, #exGauges .gFalta, #exGauges .gFalta small')]
+                .filter(e => e.getClientRects().length && e.scrollWidth > e.clientWidth + 0.5).map(e => e.className + ':' + e.textContent);
+              const filas = {};
+              gs.forEach(g => { const t = Math.round(g.getBoundingClientRect().top); (filas[t] = filas[t] || []).push(g); });
+              const dif = Object.values(filas).map(f => {
+                const hs = f.map(g => g.getBoundingClientRect().height), mr = f.map(g => g.querySelector('.gMR').getBoundingClientRect().top - g.getBoundingClientRect().top);
+                return {h: Math.max(...hs) - Math.min(...hs), mr: Math.max(...mr) - Math.min(...mr), n: f.length,
+                  partes: f.map(g => g.dataset.k + ' ' + ['.gTit', '.gPct', '.gFalta'].map(s => Math.round(g.querySelector(s).getBoundingClientRect().height)).join('/'))};
+              });
+              return {corte, dif, selo: document.querySelectorAll('#exGauges .gSelo').length};
+            });
+            assert.ok(m.selo >= 1, `${onde}: selo na tela`);
+            assert.deepEqual(m.corte, [], `${onde}: texto cortado`);
+            for(const d of m.dif){
+              assert.ok(d.h <= 0.5, `${onde}: alturas da fileira (${d.h})`);
+              assert.ok(d.mr <= 0.5, `${onde}: quadro Meta | Real | Online na mesma linha (${d.mr}; ${d.partes.join(', ')})`);
+            }
+            assert.deepEqual(erros, [], onde);
+            await ctx.close();
+          }
         }
       }
     });

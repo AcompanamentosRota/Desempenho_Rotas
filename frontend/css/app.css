@@ -387,6 +387,22 @@ select{flex:1 1 0;min-width:0;background:var(--escuro-1);color:#fff;border:1px s
 .pill.neg{background:var(--rosa);color:var(--vermelho2)} .pill.pos{background:var(--menta);color:var(--verdeE)}
 .gDia{font-size:var(--fs-ex-mini);color:var(--txt-apoio);margin-top:6px;line-height:1.35}
 .gDia.gSem{margin:30px 0}
+/* ---------- Dif da meta do dia e selo META BATIDA! do medidor (KO, 07/12/2026; os testes que comparam com o CSS de fronts
+   antigos acrescentam este trecho ao CSS deles: não tirar este comentário nem o "fim da dif da meta do dia" abaixo) ---------- */
+/* rodapé: verde com online >= meta do dia (ou meta do dia batida), vermelho abaixo; a dif em negrito */
+.gDia.ok{color:var(--verdeE)} .gDia.no{color:var(--vermelho2)}
+.gDia.ok b,.gDia.no b{font-weight:800}
+/* meta do mês batida: selo em pílula (um passo abaixo do .gPct na escala --fs-ex-*) e "+X acima da meta" pequeno embaixo; com
+   um selo no bloco, todo .gFalta reserva a altura dele, para o quadro Meta | Real | Online ficar na mesma linha nos cinco */
+.gFalta.gBat{display:flex;flex-direction:column;align-items:center;gap:2px}
+.gSelo{display:block;width:fit-content;max-width:100%;box-sizing:border-box;margin:0 auto;padding:3px 10px;border-radius:999px;
+  background:var(--menta);color:var(--verdeE);font-size:var(--fs-ex-bloco);font-weight:800;line-height:1.15;letter-spacing:.02em;
+  white-space:nowrap;overflow:hidden}
+.gFalta.gBat small{display:block;max-width:100%;font-size:var(--fs-ex-mini);font-weight:700;color:var(--verdeE);white-space:nowrap;
+  overflow:hidden}
+.gauges:has(.gBat) .gFalta{min-height:calc(var(--fs-ex-bloco)*1.15 + 8px + var(--fs-ex-mini)*1.25);box-sizing:border-box}
+.gauges:has(.gBat) .gFalta:not(.gBat){display:flex;align-items:center;justify-content:center}
+/* fim da dif da meta do dia */
 /* Tendência x Meta: barras divergentes a partir do eixo (vermelho à esquerda, verde à direita); total destacado */
 .exChips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 0 10px;padding-bottom:2px}
 .exChips::-webkit-scrollbar{display:none}

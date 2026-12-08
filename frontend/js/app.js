@@ -848,7 +848,7 @@ function escolheCat(k, caixa){
 /* Medidores: meia-lua com (Real + online de hoje) / Meta (até 100%) e, no centro, esse % com 1 casa ("Real + Online"; decisão
    da Karen, 10/11/2026, em qualquer dia; sem online, fechamento ou sem online.json, Real / Meta e "real"); "faltam X para a
    meta" (X = Meta - (Real + online de hoje), como a Diferença dos cards e o Faltam da gaveta; sem online, Meta - Real) ou, com
-   Real + online >= Meta, "meta batida · +X" (X = Real + online - Meta); Meta | Real | Online (o Real faturado e o online de
+   Real + online >= Meta, o selo "META BATIDA!" com "+X acima da meta" (X = Real + online - Meta; KO, 07/12/2026); Meta | Real | Online (o Real faturado e o online de
    hoje separados, "—" sem online; três caixas lado a lado em qualquer largura, com data-fit-min 7 nos três números: no dado
    real a fonte nunca desce abaixo de 8 px — "5.949.999", o maior número de hoje, cabe em 8 px na caixa mais estreita, de
    42 px —, e o 7 é piso de segurança para um número de 10 caracteres); Tendência e o desvio com 2 casas (↓ rosa abaixo de 0, ↑ verde a partir de 0, pelo valor
@@ -869,9 +869,19 @@ function pintaMedidores(rotas, ind, k){
        como no dia útil. Dia útil e fechamento: a Tendência e o desvio de sempre. O arco e o % contam o online em qualquer dia. */
     const sdu = semDiaUtil() && ro != null, tend = sdu ? base + (b.negRestante || 0) : b.tendencia;
     const v = Math.max(0, Math.min(100, base/b.meta*100)), d = sdu ? tend / b.meta - 1 : desvioVol(b), on = c===k;
-    const dia = fech ? '' : `<div class="gDia">${b.metaDia==null ? 'meta do dia —' : semDiaUtil() ? `${rotuloSemMetaDia()} · online ${fmt0(onl || 0)}`
-      : metaBatida(b.metaDia) ? 'meta do dia batida'
-      : `meta do dia ${fmt0(b.metaDia)} · online ${fmt0(onl || 0)}`}</div>`;
+    /* rodapé (KO, 07/12/2026): a diferença contra a meta do dia no lugar do "· online Y" (o online já está na caixa Online).
+       dif = online − meta do dia, crus, arredondada só no fim (R-QLD-15); "+"/"−" e "0" sem sinal; cor pelo valor cru: verde
+       com online >= meta do dia, vermelho abaixo. Meta do dia <= 0 = "meta do dia batida" (R-UI-11), verde; sem online.json,
+       "· sem online" (nunca uma dif com online 0); dia não útil, só o rótulo, sem o online; metaDia nula, "—"; fechamento, sem
+       a linha. O title (e o texto só para leitor de tela) dizem o online por extenso. */
+    const mdTxt = b.metaDia==null ? '' : fmt0(b.metaDia), onTit = onl == null ? '' : ` title="meta do dia ${mdTxt} · online ${fmt0(onl)}"`;
+    const dCru = onl == null || b.metaDia == null ? null : onl - b.metaDia, dR = dCru == null ? 0 : Math.round(dCru);
+    const dia = fech ? '' : b.metaDia==null ? '<div class="gDia">meta do dia —</div>'
+      : semDiaUtil() ? `<div class="gDia">${rotuloSemMetaDia()}</div>`
+      : metaBatida(b.metaDia) ? `<div class="gDia ok"${onTit}>meta do dia batida</div>`
+      : onl == null ? `<div class="gDia">meta do dia ${mdTxt} · sem online</div>`
+      : `<div class="gDia ${dCru >= 0 ? 'ok' : 'no'}"${onTit}>meta do dia ${mdTxt} · dif <b>${dR > 0 ? '+' : dR < 0 ? '−' : ''}${fmt0(Math.abs(dR))}</b>`+
+        `<span class="sr-only"> (online ${fmt0(onl)})</span></div>`;
     const dif = b.real - b.meta;
     return `<div class="gCard${on ? ' sel' : ''}" role="button" tabindex="0" aria-pressed="${on}" data-k="${esc(c)}" data-desvio="${d}"`+
       ` data-meta="${b.meta}" data-real="${b.real}" data-online="${onl == null ? '' : onl}" data-pct="${base / b.meta}" data-tend="${tend == null ? '' : tend}">`+
@@ -880,7 +890,9 @@ function pintaMedidores(rotas, ind, k){
       `<path class="vl" d="M10 60 A50 50 0 0 1 110 60" style="stroke:${COR_CAT[c] || 'var(--cinza-escuro)'}" pathLength="100"`+
       ` stroke-dasharray="${v.toFixed(2)} 100"/></svg>`+
       `<div class="gPct">${pctBR(base / b.meta * 100, 1)}%<small>${ro != null ? 'Real + Online' : 'real'}</small></div>`+
-      (base >= b.meta ? `<div class="gFalta ok">meta batida · +${fmt0(base - b.meta)}</div>`
+      /* meta do mês batida (KO, 07/12/2026): selo "META BATIDA!" em destaque e, pequeno, "+X acima da meta" */
+      (base >= b.meta ? `<div class="gFalta ok gBat"><span class="gSelo" data-fit="" data-fit-min="9">META BATIDA!</span>`+
+                        `<small data-fit="" data-fit-min="7">+${fmt0(base - b.meta)} acima da meta</small></div>`
                       : `<div class="gFalta">faltam ${fmt0(b.meta - base)} para a meta</div>`)+
       `<div class="gMR"><div><small>Meta</small><b data-fit="" data-fit-min="7">${fmt0(b.meta)}</b></div>`+
       `<div><small>Real</small><b data-fit="" data-fit-min="7">${fmt0(b.real)}</b></div>`+

@@ -38,7 +38,14 @@ const LE_EXEC = () => {
     texto: (document.getElementById('exDiaTxt') || {}).textContent || '',
     kpi: {base: t('exNBase'), sem: t('exNSem'), vis: t('exNVis'), cat: t('exNCat'), cob: t('exXCat')},
     gauges: [...document.querySelectorAll('#exGauges .gCard')].map(g => ({k: g.dataset.k,
-      dia: (g.querySelector('.gDia') || {}).textContent || '', falta: (g.querySelector('.gFalta') || {}).textContent || null,
+      /* rodapé (KO, 07/12/2026): o texto VISÍVEL (sem o .sr-only, que repete o online para leitor de tela), a cor (ok/no) e o
+         title (o online por extenso); a linha do faltam com o selo "META BATIDA!" (.gSelo) e o "+X acima da meta" */
+      dia: (() => { const d = g.querySelector('.gDia'); if(!d) return ''; const c = d.cloneNode(true);
+        c.querySelectorAll('.sr-only').forEach(x => x.remove()); return c.textContent; })(),
+      diaCor: (g.querySelector('.gDia.ok') && 'ok') || (g.querySelector('.gDia.no') && 'no') || '',
+      diaTit: (g.querySelector('.gDia') || {getAttribute: () => null}).getAttribute('title'),
+      diaSr: (g.querySelector('.gDia .sr-only') || {}).textContent || null,
+      falta: (g.querySelector('.gFalta') || {}).textContent || null, selo: (g.querySelector('.gFalta .gSelo') || {}).textContent || null,
       faltaOk: !!g.querySelector('.gFalta.ok'), meta: Number(g.dataset.meta), real: Number(g.dataset.real),
       online: g.dataset.online == null || g.dataset.online === '' ? null : Number(g.dataset.online),
       // arco, % (e o rótulo pequeno), Tendência mostrada e os data-tend/data-desvio (medidor com o online em dia não útil)
@@ -64,7 +71,7 @@ const LE_EXEC = () => {
       const onl = P.FECHAMENTO || !ONLINE ? null
         : rotasAtuais().reduce((s, r) => s + ((((ONLINE.volume || {})[r] || {})[c]) || 0), 0);
       return [c, b && !b.unavailable && b.meta > 0 ? {meta: b.meta, real: b.real, onl, neg: b.negRestante, tend: b.tendencia,
-        pctReal: b.pctReal} : null]; })),
+        pctReal: b.pctReal, md: b.metaDia} : null]; })),
     semDiaM: !P.FECHAMENTO && P.DIA_HOJE === P.DIA_ONTEM,
     /* desde 07/12/2026 os números do antigo "Tendência x Meta", do "Sem compra" e das "Coberturas" por unidade vivem no Mapa
        por unidade (#exMapaTab; só no modo nível do "Abrir por") e na tabela nova de Coberturas por unidade (#exCob): a linha
@@ -149,13 +156,18 @@ async function confereExecutiva(page, onde){
     assert.equal(card.meta, `Meta ${p.meta}`, `${onde} ${k}: Meta do card`);
     assert.equal(txt, `${d >= 0 ? '+' : '−'}${br1(Math.abs(d * 100))}%`, `${onde} ${k}: desvio na tela`);
     const g = ex.gauges.find(x => x.k === k);
-    if(/online/.test(g.dia)) assert.equal(g.dia, `${card.onRot} · online ${card.on}`, `${onde} ${k}: medidor x caixa Online`);
+    // rodapé (KO, 07/12/2026): "meta do dia X · dif ±Y" com a meta do dia da caixa Online do card e o online dela no title
+    if(/ · dif /.test(g.dia)){
+      assert.ok(g.dia.startsWith(`${card.onRot} · dif `), `${onde} ${k}: medidor "${g.dia}" x caixa Online "${card.onRot}"`);
+      assert.equal(g.diaTit, `${card.onRot} · online ${card.on}`, `${onde} ${k}: title do rodapé x caixa Online`);
+    }
     // dia útil: meta do dia batida = "Meta batida!" nos dois; dia não útil (DIA_HOJE = DIA_ONTEM fora do fechamento):
     // "sem meta do dia · sábado|domingo|feriado" nos dois, nunca "Meta batida!" nem "meta do dia batida"
     if(ex.semDia && !/—/.test(g.dia)){
       const rot = rotuloSemMetaDiaDe(ex.diaSem);
       assert.equal(card.onRot, rot, `${onde} ${k}: caixa Online em dia não útil`);
-      assert.ok(g.dia.startsWith(`${rot} · online `), `${onde} ${k}: medidor em dia não útil "${g.dia}"`);
+      assert.equal(g.dia, rot, `${onde} ${k}: medidor em dia não útil, só o rótulo, sem o online`);
+      assert.equal(g.diaCor, '', `${onde} ${k}: medidor em dia não útil, cor neutra`);
       assert.ok(!/batida/.test(g.dia), `${onde} ${k}: sem "meta do dia batida" em dia não útil`);
     }
     if(/batida/.test(g.dia)) assert.equal(card.onRot, 'Meta batida!', `${onde} ${k}: meta do dia batida`);
@@ -177,8 +189,10 @@ async function confereExecutiva(page, onde){
     assert.equal(g.real, p.real, `${onde} ${g.k}: Real do medidor`);
     assert.equal(g.online, p.onl, `${onde} ${g.k}: online do medidor x online.json`);
     const base = p.onl == null ? p.real : p.real + p.onl, bat = base >= p.meta;
-    assert.equal(g.falta, bat ? `meta batida · +${f0(base - p.meta)}` : `faltam ${f0(p.meta - base)} para a meta`,
+    // meta do mês batida (KO, 07/12/2026): o selo "META BATIDA!" e, embaixo, "+X acima da meta"
+    assert.equal(g.falta, bat ? `META BATIDA!+${f0(base - p.meta)} acima da meta` : `faltam ${f0(p.meta - base)} para a meta`,
       `${onde} ${g.k}: linha "faltam" do medidor`);
+    assert.equal(g.selo, bat ? 'META BATIDA!' : null, `${onde} ${g.k}: selo META BATIDA!`);
     assert.equal(g.faltaOk, bat, `${onde} ${g.k}: cor da linha "faltam"`);
     // arco e % (decisão da Karen, 10/11/2026): em QUALQUER dia sobre Real + online de hoje (sem online, fechamento ou sem
     // online.json, o Real), o % com 1 casa em pt-BR e "Real + Online" / "real"; data-pct = base / Meta exato. Tendência: dia útil
@@ -207,10 +221,28 @@ async function confereExecutiva(page, onde){
     } else assert.equal(g.tend, null, `${onde} ${g.k}: sem data-tend no fechamento`);
     // o online do medidor = o da linha da meta do dia dele = o da caixa Online do card de Volume
     if(p.onl != null){
-      if(/online/.test(g.dia)) assert.equal(g.dia.replace(/^.* · online /, ''), f0(p.onl), `${onde} ${g.k}: online da meta do dia`);
       const card = V.cards[g.k];
       if(card && !card.off) assert.equal(card.on, f0(p.onl), `${onde} ${g.k}: online do medidor x caixa Online do card`);
+      // o online do quadro do medidor = o recontado = o da caixa Online do card (era lido também no "· online Y" do rodapé)
+      assert.equal(g.mr[2][1], f0(p.onl), `${onde} ${g.k}: online do quadro do medidor`);
     }
+    /* rodapé (KO, 07/12/2026): a dif = online − meta do dia (crus, arredondada só no fim), cor pelo sinal do valor cru; meta
+       do dia <= 0 = "meta do dia batida" verde; sem online = "· sem online"; dia não útil = o rótulo (acima); nula = "—" */
+    if(!ex.fech){
+      const md = p.md, rotD = md == null ? 'meta do dia —' : ex.semDiaM ? null : md <= 1e-9 ? 'meta do dia batida'
+        : p.onl == null ? `meta do dia ${f0(md)} · sem online` : null;
+      if(ex.semDiaM && md != null) assert.equal(g.dia, rotuloSemMetaDiaDe(ex.diaSem), `${onde} ${g.k}: rodapé em dia não útil`);
+      else if(rotD){
+        assert.equal(g.dia, rotD, `${onde} ${g.k}: rodapé`);
+        assert.equal(g.diaCor, /batida/.test(rotD) ? 'ok' : '', `${onde} ${g.k}: cor do rodapé`);
+      } else {
+        const dr = Math.round(p.onl - md);
+        assert.equal(g.dia, `meta do dia ${f0(md)} · dif ${dr > 0 ? '+' : dr < 0 ? '−' : ''}${f0(Math.abs(dr))}`, `${onde} ${g.k}: dif da meta do dia`);
+        assert.equal(g.diaCor, p.onl >= md ? 'ok' : 'no', `${onde} ${g.k}: cor da dif da meta do dia`);
+        assert.equal(g.diaTit, `meta do dia ${f0(md)} · online ${f0(p.onl)}`, `${onde} ${g.k}: title do rodapé`);
+        assert.equal(g.diaSr, ` (online ${f0(p.onl)})`, `${onde} ${g.k}: online para leitor de tela`);
+      }
+    } else assert.equal(g.dia, '', `${onde} ${g.k}: sem rodapé no fechamento`);
     // o "faltam" = o Faltam da linha de total da gaveta da categoria (no modo de abertura padrão, pelo nível)
     if(await page.evaluate(() => modoAbrir() === 'nivel')){
       const ct = await page.evaluate(k => { abreCategoria(k); const td = document.querySelector('#dCorpo .ctTot .ctFalt');
@@ -281,10 +313,25 @@ const DIA_NAO_UTIL_HTML = /sem meta do dia(?! do SAP)|hoje não é dia útil/;
 /* os três números do quadro: o font-size do encaixa() sai e o data-fit-min volta ao "9" de antes de 12/11/2026 (hoje "7").
    Só esta forma de `<b>` existe no quadro; o resto do front não a usa (ver o comentário acima). */
 const B_QUADRO = /<b data-fit="" data-fit-min="[789]"(?: style="font-size: [^"]*")?>/g;
+/* Dif da meta do dia e selo "META BATIDA!" do medidor (KO, 07/12/2026): o rodapé .gDia (fora o "sem meta neste escopo" do
+   medidor sem meta) e a linha .gFalta mudaram de texto, classe e marcação de propósito; nos DOIS lados viram um marcador
+   neutro (desfazDif, chamada no fim da desfazMed, então todo antes x depois que já passava por ela a aplica). A conta das duas
+   linhas é conferida à parte (confereExecutiva, acima, e a Parte AZ do front.test.js). */
+const DIA_MED = /<div class="gDia(?! gSem)[^"]*"[^>]*>(?:(?!<\/div>)[\s\S])*<\/div>/g;
+const FALTA_MED = /<div class="gFalta[^"]*">(?:(?!<\/div>)[\s\S])*<\/div>/g;
+const desfazDif = x => {
+  if(Array.isArray(x)) return x.map(desfazDif);
+  if(x && typeof x === 'object') return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, desfazDif(v)]));
+  if(typeof x !== 'string') return x;
+  return x.replace(DIA_MED, '<div class="gDia">·</div>').replace(FALTA_MED, '<div class="gFalta">·</div>');
+};
 const desfazMed = x => {
   if(Array.isArray(x)) return x.map(desfazMed);
   if(x && typeof x === 'object') return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, desfazMed(v)]));
   if(typeof x !== 'string') return x;
+  return desfazDif(desfazMed1(x));
+};
+const desfazMed1 = x => {
   const sdu = DIA_NAO_UTIL_HTML.test(x);
   return x.replace(B_QUADRO, '<b data-fit="" data-fit-min="9">').split(/(?=<div class="gCard)/).map(c => {
     const tag = c.match(/^<div class="gCard[^>]*? data-pct="[^"]*"[^>]*>/);
@@ -315,4 +362,4 @@ const desfazFalta = x => {
   return desfazMed(x).replace(/ data-online="[^"]*"/g, '').replace(/ data-tend="[^"]*"/g, '').replace(/<div class="gFalta( ok)?">[^<]*<\/div>/g, '<div class="gFalta">·</div>');
 };
 
-module.exports = {confereExecutiva, LE_EXEC, LE_ABA, desfazFalta, desfazMed, B_QUADRO, MIN_QUADRO};
+module.exports = {confereExecutiva, LE_EXEC, LE_ABA, desfazFalta, desfazMed, desfazDif, DIA_MED, FALTA_MED, B_QUADRO, MIN_QUADRO};
