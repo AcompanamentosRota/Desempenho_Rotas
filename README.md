@@ -2485,6 +2485,68 @@ Regras:
 
 Só contagens, totais e códigos de rota e gerência: nunca nomes nem códigos de clientes.
 
+### Fechamentos dos meses anteriores (`fechamentos.json`; seção E18)
+
+Etapa A (08/12/2026; `backend/gerador/fechamentos.py`): o fechamento dos **3 meses anteriores** ao de hoje (M-1, M-2,
+M-3), **só volume** (os 5 macros), num **arquivo à parte**, `frontend/data/fechamentos.json`, gravado pelo
+`gerar.py` ao lado do `payload.json`. **Nenhuma tela lê ainda** (a tela vem na Etapa B) e **o `payload.json` e o
+`online.json` não mudam em nada** (provado byte a byte nos testes, com o Datasphere simulado).
+
+**Por que um arquivo novo e outra regra.** A `MES_ANTERIOR` (mês anterior até o mesmo dia útil) e a `MES_ANT_CHEIO`
+(mês anterior inteiro) somam o Real pela rota **ATUAL do cliente** (`CD_ROTA_Clien`) e pela gerência do painel de
+hoje, só nas rotas do payload de hoje. É o certo para comparar com o mês corrente, mas não é o que o Flash de Vendas
+mostra: o Flash soma pela **gerência da META** (`DS_GERENCIA_COM_Chave_Meta_SAP`) e pela **rota da META**
+(`CD_ROTA_Chave_Meta_SAP`) daquele mês (R-FNT-14). Em 08/12/2026 a `MES_ANT_CHEIO` de Novembro/26 ficava até 14 cx
+longe do Flash em Refrigerantes (G2 −14,4, AP −9,1, PA +6,1, SL +2,8, UR +2,1): cliente que mudou de rota em dezembro
+leva o Real de novembro para a rota nova.
+
+**Regra do Real (a do Flash)**: `FX_VOL_PADRAO_FAT` com `NF_STATUS_Nota_Fiscal` em `M.STATUS_NF_REAL` (R-VOL-09), por
+gerência da meta x rota da meta x agrupador; venda sem chave de meta fora (`fontes.sem_rota_da_meta`, R-ESC-11);
+rota da meta EV* na rota oculta `<GC>-EV` da gerência da meta; gerência da meta fora das 16 = fora (vai para o log e
+para a E18). Entram **todas as rotas da meta do mês, inclusive as extintas**.
+**Meta** = `META_VOLUME` da rota da meta do mês (maior valor por rota); sem ela, Σ `META_NEG`; sem nenhuma e com
+Real, 0 (R-VOL-13); a oculta das EV* com meta 0; sem nada = `null`.
+**Supervisão e gerência da rota** = as da chave de meta DAQUELE mês (`DS_SUPERVISAO_Chave_Meta_SAP`,
+`DS_GERENCIA_COM_Chave_Meta_SAP`); rota com venda em mais de uma gerência da meta fica na da maior parte do Real (a
+E18 lista essas rotas; o `GC` soma cada linha pela gerência dela, então continua igual ao Flash).
+
+Forma:
+
+    {"GERADO_EM": "AAAA-MM-DDTHH:MM",
+     "MESES": [{"ANOMES": "202611", "MES_LABEL": "Novembro/26", "TOTAL_DIAS_UTEIS": 19,
+                "CONSULTADO_EM": "AAAA-MM-DDTHH:MM", "IND": [os 5 macros],
+                "GC": {"AN": [[meta, real] | null x 5], ..., "BAND": [...]},
+                "ROTAS": {rota: [[meta, real] | null x 5]},
+                "SV_DA_ROTA": {rota: sv}, "GC_DA_ROTA": {rota: gc}}, M-2, M-3]}
+
+`IND` é tabela de índice (só acrescentar no fim). As coberturas entram depois, em PR próprio, com chaves próprias no
+mesmo mês (`IND_COB`, `GC_COB`, `ROTAS_COB`), sem mexer nas de volume.
+
+**Frequência e falha**: M-1 é consultado a cada rodada (o Flash muda com acertos e retornos até o fechamento oficial,
+dias 09-12); M-2 e M-3 uma vez por dia (o mês publicado com `CONSULTADO_EM` de hoje é reaproveitado como está). Três
+consultas por mês (Real, `META_VOLUME`, `META_NEG`) em threads DAEMON, em paralelo com as do mês, com limite próprio
+`M.FECHAMENTOS_LIMITE_S` (90 s). Falha, estouro, valor negativo ou não finito = o mês fica com o conteúdo publicado
+(ou fora, se não houver) + aviso; nunca derruba a rodada e nunca mexe no payload. Rodada `--so-online` e `--rota`
+não consultam nada. `gerar.py` grava `fechamentos_s` e `fechamentos_espera_s` no log e no `GITHUB_OUTPUT`.
+
+**Fechamento do mês (R-MES-08)**: o M-1 é o mês que está fechando; o `gerar.py` compara o Real de cada gerência x
+macro do arquivo com o do payload e põe no log as diferenças acima de 0,5 cx (esperadas: o payload soma pela rota do
+cliente e pela gerência do painel, o arquivo pela da meta).
+
+**Validação** (`validacao.validar_fechamentos`): só AVISA (mês ausente, Real da BAND 0, Real de M-1 da BAND caiu mais
+de 1% contra o publicado do mesmo mês); erro só com NaN/inf, e aí só o arquivo deixa de ser gravado.
+
+**Conferência (E18 do `conferir_tendencia.py`)**: com rede, antes da seção 9, por mês: Meta e Real por gerência e
+BAND nos 5 macros, linhas e tempo de cada consulta, o que fica fora (sem rota da meta, gerência fora do painel), as
+rotas EV*, rotas com venda em mais de uma gerência da meta, gerência da meta x gerência do painel de hoje, rotas
+extintas e, no M-1, Refrigerantes pela rota do cliente (a regra da `MES_ANT_CHEIO`) x pela rota da meta. **Aceite
+contra o Flash**: `backend/conferencia/sac/flash_mes_AAAAMM_AAAA-MM-DD.csv` (`;`, `GC;Categoria;Real`, 1ª linha `#` =
+fonte e horário; categoria = Refrigerantes, Cervejas, Still, Água Mineral ou Dest+Art+Cnd, pelo rótulo ou pelo agrupador; `BAND`
+aceito), tolerância 0,5 cx por gerência x categoria; sem o arquivo: "sem Flash para este mês nesta data". Grava
+`e18_fechamentos.json` ao lado do relatório. Sem rede, sobre o arquivo gravado: `--e18 DIR/fechamentos.json` (e junto
+da `--e11`, então o workflow "Conferir tendência" já a traz): forma, Σ rotas = GC, o arquivo x a consulta direta, o
+aceite contra o Flash, tamanho e tempo do log. Só totais, contagens e códigos de rota.
+
 ### Itens da planilha de segmentação (`CADERNO_ITENS`; seção E15)
 
 Caderno de Vendas, Frente 2 (27/11/2026; R-BO-08, R-BO-11, R-BO-12; PN-77). A planilha de segmentação pede itens

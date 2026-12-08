@@ -153,6 +153,14 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   todos os macros e a sobreposição era de 1 par na BAND inteira (G3, 1,0 cx no online x 8,1 na nota) — o pedido
   faturado SAI da linha 'WF Online' e não há dupla contagem. Testes: `test_online_dia.py` e a Parte E17 do
   `test_conferir.py`.
+- E18 do conferir (fechamentos dos meses anteriores, `frontend/data/fechamentos.json`; com rede, antes da seção 9; a
+  parte do arquivo por `--e18 DIR/fechamentos.json`, sem rede, que também roda junto da `--e11`): por M-1..M-3, Meta e
+  Real por gerência e BAND nos 5 macros pela regra do Flash, linhas e tempo das 3 consultas, o que fica fora, EV*,
+  rotas em mais de uma gerência da meta, gerência da meta x painel de hoje, extintas; no M-1, Refrigerantes pela rota do
+  cliente (`MES_ANT_CHEIO`) x pela da meta. Aceite contra `backend/conferencia/sac/flash_mes_AAAAMM_AAAA-MM-DD.csv`
+  (`;`, `GC;Categoria;Real`, 1ª linha `#`; tolerância 0,5 cx; sem o arquivo: "sem Flash para este mês nesta data").
+  Grava `e18_fechamentos.json` (`ARQ_E18`). O CSV de 08/12/2026 (Refrigerantes de Novembro/26, digitado pela Karen)
+  tem a BAND 2 cx acima da soma das 16: fica como ela digitou. Testes: `test_fechamentos.py`.
 - Front local: `cd frontend && python -m http.server 8765`.
 - **Versão do código e aviso de versão nova** (README, "Versão do código e aviso de versão nova"): versão = hash de 12
   caracteres de `frontend/` sem `frontend/data/**` e sem `frontend/tests/**` (`.github/scripts/versao-front.sh`; nunca o
@@ -721,6 +729,20 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   de 22, DATA_ONTEM = 03/12): saem 2.584,2 cx de Refrigerantes da BAND (4%), Água Mineral 3.797,6 (7%), Still 412,3
   (10%), Dest+Art+Cnd 251,9 (23%), Cervejas 6,8 (1%); DI 42% do Refri, GU 27%, PA 15%. Testes:
   `backend/tests/test_online_dia.py` (19). Conferência: seção E17 do `conferir_tendencia.py` (abaixo).
+- **Fechamentos dos meses anteriores (Etapa A, 08/12/2026; `gerador/fechamentos.py`; README, "Fechamentos dos meses
+  anteriores")**: ARQUIVO À PARTE `frontend/data/fechamentos.json` (fora do payload; nenhuma tela lê ainda; payload e
+  online byte a byte). M-1, M-2 e M-3, só os 5 macros. **Regra do Flash (R-FNT-14), diferente de propósito da
+  `MES_ANTERIOR`/`MES_ANT_CHEIO`** (que vão pela rota ATUAL do cliente): Real (`FX_VOL_PADRAO_FAT`, `M.STATUS_NF_REAL`)
+  pela gerência da META (`M.COL_GC_META` = `DS_GERENCIA_COM_Chave_Meta_SAP`) e rota da META, sem chave de meta fora,
+  EV* na oculta `<GC>-EV`, gerência fora das 16 fora; todas as rotas da meta do mês (extintas também); SV/GC da chave
+  de meta daquele mês (`M.COL_SV_META`). Meta = META_VOLUME, senão ΣMETA_NEG, senão 0 com Real; `null` sem nada.
+  Forma `{GERADO_EM, MESES: [{ANOMES, MES_LABEL, TOTAL_DIAS_UTEIS, CONSULTADO_EM, IND, GC, ROTAS, SV_DA_ROTA,
+  GC_DA_ROTA}]}`; coberturas depois com chaves próprias (`IND_COB`...), sem mexer nas de volume. M-1 a cada rodada,
+  M-2/M-3 uma vez por dia (reaproveita o publicado com `CONSULTADO_EM` de hoje). Threads DAEMON, limite
+  `M.FECHAMENTOS_LIMITE_S` (90 s); falha/estouro/negativo/não finito = o mês publicado fica (ou sai) + aviso, nunca
+  derruba a rodada. Sem consulta na `--so-online` e na `--rota`. `validacao.validar_fechamentos` só avisa (mês ausente,
+  BAND 0, queda > 1% do M-1); NaN/inf = o arquivo não é gravado. No fechamento, o log compara o M-1 com o Real do
+  payload (gerência x macro, > 0,5 cx). O `atualizar-dados.yml` faz `git add` do arquivo quando ele existe.
 - **Online na janela de recarga** (`online.manter_publicado`): dia útil, 07:00-18:45, consulta sem nenhum cliente online
   e `online.json` publicado do mesmo dia com dados -> o publicado fica (não grava o vazio), aviso no log, e o payload da
   rodada calcula os revertidos com o online publicado (`online.do_publicado`). Fora disso, grava como sempre.

@@ -275,6 +275,29 @@ CHAVE_MES_ANTERIOR = "MES_ANTERIOR"
 INDICADORES_MES_ANTERIOR = list(INDICADORES_VOLUME)
 MES_ANTERIOR_LIMITE_S = 60
 
+# Fechamentos dos meses anteriores (Etapa A, 08/12/2026; gerador/fechamentos.py; README "Fechamentos dos meses
+# anteriores"): ARQUIVO À PARTE (frontend/data/fechamentos.json), fora do payload.json. Os 3 meses anteriores ao de
+# HOJE (M-1, M-2, M-3), só os 5 macros de volume nesta etapa, com o Real pela regra do Flash de Vendas: gerência da
+# META (COL_GC_META) e rota da META (ColMeta.META_ROTA), venda sem chave de meta fora, EV* na rota oculta.
+# M-1 é consultado a cada rodada (acertos e retornos de NF até o fechamento oficial do Flash, dias 09-12 do mês
+# seguinte); M-2 e M-3 uma vez por dia (o publicado consultado HOJE é reaproveitado). Threads daemon com limite
+# próprio; falhou ou demorou = o mês fica com o publicado (ou fora) e a rodada segue, sem tocar no payload.
+ARQ_FECHAMENTOS = "fechamentos.json"
+# gerência e supervisão da chave de meta DAQUELE mês (ANOMES_REF_Chave_Meta_SAP), do lado da meta do modelo de vendas:
+# o Flash soma o Real do mês pela gerência da META (R-FNT-14; conferido em 27/10 e 08/12/2026). Fora da ColMeta de
+# propósito (como COL_DIGITALIZADO_B2B): só o fechamentos.py as lê no gerador; a conferência tem as mesmas como
+# COL_GC_COMERCIAL_META e COL_SV_META.
+COL_GC_META = "DS_GERENCIA_COM_Chave_Meta_SAP"   # 'Gc. G2' (não agrupada: IT e MO separadas)
+COL_SV_META = "DS_SUPERVISAO_Chave_Meta_SAP"     # 'Sv. G2. 1'
+
+FECHAMENTOS_MESES = 3
+INDICADORES_FECHAMENTOS = list(INDICADORES_VOLUME)
+# 90 s, como CADERNO_LIMITE_S: 3 consultas por mês, 9 no máximo (M-2/M-3 só na 1ª rodada do dia), em paralelo com as
+# do mês; a maior delas (Real da BAND inteira por rota da meta) é do tamanho da MES_ANT_CHEIO de volume
+FECHAMENTOS_LIMITE_S = 90
+# queda do Real de M-1 da BAND contra o publicado (mesmo ANOMES) que vira aviso na validação (só aviso)
+FECHAMENTOS_QUEDA_AVISO = 0.01
+
 # Caderno de Vendas (Frente 2, 19/11/2026; gerador/caderno.py): duas chaves OPCIONAIS no fim do payload, depois da
 # MES_ANTERIOR. Nenhuma tela lê ainda (o front as ignora, como já ignora negHoje).
 #   PRE_VENDA     volume faturado e clientes cobertos no ÚLTIMO DIA COM FATURAMENTO antes de hoje (decisão da

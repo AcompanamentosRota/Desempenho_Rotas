@@ -15,6 +15,11 @@ e o online.json leva fechamentoMes; com --so-online o rótulo sai do payload já
 Janela de recarga do Datasphere: em dia útil, das 07:00 às 18:45, consulta sem nenhum cliente online com o
 online.json publicado do mesmo dia com dados -> o publicado fica (não grava o vazio) e vai um aviso para o log.
 
+Fechamentos dos meses anteriores (frontend/data/fechamentos.json, gerador/fechamentos.py): M-1, M-2 e M-3, só os 5
+macros de volume, com o Real pela regra do Flash (gerência e rota da META). Consultas em threads daemon junto com as
+do mês; M-2/M-3 reaproveitados do publicado se já consultados hoje. Falha = o mês fica com o publicado e a rodada
+segue: nunca muda o payload.json nem o online.json. Não roda com --so-online nem com --rota.
+
 Fora da janela de execução (padrão 07:00-18:59, horário de Brasília) termina sem fazer nada,
 a não ser com --forcar. Códigos de saída: 0 ok / nada a fazer, 1 erro de execução,
 2 dados reprovados na validação (nada é gravado).
@@ -31,7 +36,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from gerador import calendario, fontes, saida, validacao  # noqa: E402
+from gerador import calendario, fechamentos, fontes, saida, validacao  # noqa: E402
 from gerador.consulta import Consulta  # noqa: E402
 from gerador.online import do_publicado, manter_publicado, montar_online  # noqa: E402
 from gerador.payload import montar_payload, online_ks_tt  # noqa: E402
@@ -89,6 +94,16 @@ def main() -> int:
     from gerador import mapeamento
     mapeamento.OBJ_META = cfg.objeto
 
+    # fechamentos dos meses anteriores: começam antes das consultas do mês (threads daemon, limite próprio) e só são
+    # lidos no fim; nada do payload nem do online depende deles
+    fech_publicado = saida.ler(destino / mapeamento.ARQ_FECHAMENTOS)
+    carga_fech = None
+    if not (args.so_online or args.rota):
+        try:
+            carga_fech = fechamentos.iniciar(cons, agora, fech_publicado)
+        except Exception as erro:  # noqa: BLE001
+            log.warning("%s: não iniciou (%s); a rodada segue sem ele.", mapeamento.ARQ_FECHAMENTOS, erro)
+
     try:
         f = fontes.carregar(cons, agora, rota=args.rota, so_online=args.so_online, fechamento=args.fechamento)
     except Exception as erro:  # noqa: BLE001
@@ -128,6 +143,26 @@ def main() -> int:
         log.error("Nada foi gravado; o site continua com a versão anterior.")
         _github_output(mudou="false")
         return 2
+
+    if carga_fech is not None:
+        espera = relogio.monotonic()
+        fech, avisos_fech = carga_fech.resultado()
+        e_f, a_f = validacao.validar_fechamentos(fech, fech_publicado,
+                                                 [d.strftime("%Y%m") for d in fechamentos.meses(agora.date())])
+        for a in avisos_fech + a_f + [f"{x} (fechamentos.json não gravado; a rodada segue)" for x in e_f]:
+            log.warning("Aviso: %s", a)
+        # no fechamento do mês, o M-1 é o mês que está fechando: o Real dele pela regra do Flash ao lado do payload
+        for mes in (fech or {}).get("MESES") or []:
+            for g, k, a, b, d in fechamentos.compara_payload(mes, payload or {}):
+                if abs(d) > 0.5:
+                    log.info("%s x payload em fechamento (%s): %s %s arquivo %.1f, payload %.1f, dif %+.1f",
+                             mapeamento.ARQ_FECHAMENTOS, mes.get("MES_LABEL"), g, mapeamento.LABELS[k], a, b, d)
+        fech_s, fech_espera = carga_fech.segundos, relogio.monotonic() - espera
+        log.info("%s: consultas em %.1f s; espera depois das do mês %.1f s.", mapeamento.ARQ_FECHAMENTOS, fech_s,
+                 fech_espera)
+        _github_output(fechamentos_s=f"{fech_s:.1f}", fechamentos_espera_s=f"{fech_espera:.1f}")
+        if fech is not None and not e_f:
+            arquivos[mapeamento.ARQ_FECHAMENTOS] = fech
 
     for nome, obj in arquivos.items():
         tamanho = len(saida.serializar(obj))
