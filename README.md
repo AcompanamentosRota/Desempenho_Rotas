@@ -2547,6 +2547,18 @@ aceito), tolerância 0,5 cx por gerência x categoria; sem o arquivo: "sem Flash
 da `--e11`, então o workflow "Conferir tendência" já a traz): forma, Σ rotas = GC, o arquivo x a consulta direta, o
 aceite contra o Flash, tamanho e tempo do log. Só totais, contagens e códigos de rota.
 
+**Aceite de Outubro/26 com dado real** (08/12/2026, mês já fechado; `flash_mes_202610_2026-12-08.csv`, tela das 15:52):
+a regra bate em **14 das 16 gerências** dentro de 0,5 cx em Refrigerantes (maior resíduo 0,4 cx); BAND 7.097.628,7
+contra 7.107.580 da tela (a tela tem 9 cx a mais que a soma das 16 dela). A exclusão da venda **sem rota da meta** está
+confirmada: os 188.423,6 cx que ficam fora são 99,7% `Venda Franquia Sem Icms St`, todos com
+`DS_GERENCIA_COM_Chave_Meta_SAP` `'--'` e gerência comercial `Gc. Me` (fora do painel); somados, a BAND iria a
+7.286.052,3 e as 16 quebrariam. Ficam em aberto **G1 (+564,7 cx)** e **G2 (+9.397,4 cx)**, onde a tela mostra mais que a
+fonte: medidos e descartados `NF_STATUS` (só 'Acertado' nas duas; 'Em Aberto' aparece só na AT, 40.385,6 cx, e a AT
+bate, o que confirma `M.STATUS_NF_REAL`), `DS_COD_OPER_Nota_Fiscal` (100% `Venda`), o filtro de pedidos online (não tira
+nenhuma caixa de Refri em 202610), `ANOMES` x `DATA_MOVIMENTO` (idênticos), devolução/valor negativo (nenhuma linha
+negativa) e NF cancelada (225.386,1 cx no mês, todas sem rota da meta e em todas as gerências; em Novembro/26 a G2 tem
+21.705,6 cx cancelados e bate). Decisão da Karen pendente: a regra não muda sem ela.
+
 ### Itens da planilha de segmentação (`CADERNO_ITENS`; seção E15)
 
 Caderno de Vendas, Frente 2 (27/11/2026; R-BO-08, R-BO-11, R-BO-12; PN-77). A planilha de segmentação pede itens
