@@ -1770,6 +1770,7 @@ body.boAtivo{padding-left:0}
 .bosMRit{display:flex;flex-direction:column;gap:2px;margin:10px 0 4px;padding:8px 10px;border-radius:9px;background:var(--escuro-2);
   border:1px solid var(--escuro-borda2);font-size:11px;color:var(--escuro-txt)}
 .bosMRitP{font-size:15px;color:#fff}
+.bosMVelho{color:#ff7a8c;font-weight:700}   /* online de outro dia: o aviso da tag no lugar da hora */
 .bosMSec{display:flex;flex-direction:column;gap:2px;margin-top:10px}
 .bosMSecT{font-size:9.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--topo-sub);padding:0 10px 2px}
 .bosMIt{font:inherit;display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;text-align:left;cursor:pointer;

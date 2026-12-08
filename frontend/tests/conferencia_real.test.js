@@ -101,12 +101,17 @@ async function abre(largura = 1440, tema, troca = {}){
   const erros = [];
   page.on('pageerror', e => erros.push(String(e)));
   page.on('console', m => { if(m.type() === 'error') erros.push(m.text()); });
-  await page.route('https://painel.test/**', rota => {
+  await page.route('https://painel.test/**', async rota => {
     const url = new URL(rota.request().url());
     const arq = url.pathname === '/data/payload.json' ? PAYLOAD : url.pathname === '/data/online.json' ? ONLINE
       : path.join(FRONT, url.pathname);
     if(!troca[url.pathname] && !fs.existsSync(arq)) return rota.fulfill({status: 404, body: ''});
     let body = troca[url.pathname] ? troca[url.pathname]() : fs.readFileSync(arq);
+    // online de outro dia não conta (README, "Online de outro dia"): os blocos antigos conferem o online como "de hoje",
+    // então a data do updatedAt vira o dia de trabalho da página (a hora fica); ONLINE_CRU=1 serve o arquivo como está
+    const dia = url.pathname === '/data/online.json' && !process.env.ONLINE_CRU
+      ? await page.evaluate(() => typeof diaTrabalho === 'function' ? diaTrabalho() : '').catch(() => '') : '';
+    if(dia) body = String(body).replace(/("updatedAt":")\d{4}-\d\d-\d\d(T)/, `$1${dia}$2`);
     // senha da Diretoria: hashes de teste; e todas as gerências liberadas na entrada (senha_teste.js)
     if(url.pathname === '/js/config.js') body = trocaHashBo(trocaNomes(trocaLiberadas(trocaHash(body))));
     rota.fulfill({status: 200, contentType: TIPOS[path.extname(arq)] || 'application/octet-stream', body});

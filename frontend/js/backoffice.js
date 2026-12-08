@@ -327,7 +327,7 @@ const BO = (()=>{
       ['Nível', (NIVEIS.find(n => n[0]===ST.nivel) || [])[1]],
       ['Dia útil', `${P.DIA_ONTEM}/${P.TOTAL_DIAS_UTEIS}`],
       ['Data do payload', P.DATA_ONTEM || ''],
-      ['Online atualizado em', (ONLINE && ONLINE.updatedAt) || ''],
+      ['Online atualizado em', onlineAtualizadoEm()],
       ['Mês de referência', P.MES_LABEL || ''],
     ];
   }

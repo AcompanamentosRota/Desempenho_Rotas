@@ -708,6 +708,18 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
 - **Online na janela de recarga** (`online.manter_publicado`): dia útil, 07:00-18:45, consulta sem nenhum cliente online
   e `online.json` publicado do mesmo dia com dados -> o publicado fica (não grava o vazio), aviso no log, e o payload da
   rodada calcula os revertidos com o online publicado (`online.do_publicado`). Fora disso, grava como sempre.
+- **Online de outro dia = sem online** (decisão da Karen, 03/12/2026; README, "Online de outro dia"; só front): o
+  `online.json` baixado fica em `ONLINE_BRUTO` (só a tag o lê) e `aplicaOnline()` põe em `ONLINE` o arquivo se
+  `onlineValido` (dia de trabalho do `updatedAt`, lido da STRING com a virada de `SESSAO_VIRADA_HORA` por
+  `diaTrabalhoDe`, = `diaTrabalho()` de hoje; sem `updatedAt` não vale) e `null` senão: o painel segue o caminho de
+  sempre sem `online.json`, sem caminho novo. Recalculado em `puxaOnline`, no `visibilitychange` e no tique de 1 min da
+  tag (`confereOnline`, `render()` só se mudou): expira na virada das 05:00 e volta com o arquivo de hoje sem recarregar.
+  Tag (`statusAtualizado().velho`): "Online de dd/mm hh:mm · sem atualização hoje" (curta "Online dd/mm hh:mm"), também
+  no rodapé, no Resumo, no menu do Back Office para staff (`.bosMVelho`) e nos metadados dos Excel (`onlineAtualizadoEm`).
+  Fechamento com online de outro dia: quadro Online "—" e o aviso. **Nos testes** o `abre()` serve o `online.json` com a
+  DATA do `updatedAt` trocada pelo dia de trabalho do relógio da página (`hojeNoOnline`, a hora fica), para os testes
+  antigos (online sintético de 13/10) continuarem com o online valendo; `{onlineCru: true}` serve o arquivo como está.
+  Testes: Parte BA.
 - **Desempenho GDM e tag de geladeira** (busca de cliente): payload `COMODATO_CLIENTE {rota:{pv:[meta, faturado GDM,
   situação, nº geladeiras]}}` + online `gdmCliente`. Meta = `META_EQPTO` das geladeiras Total Ko; faturado = Vol Real
   (mesmo NF_STATUS) em Refrigerantes, Água Mineral, Sucos, Ades, Powerade (`M.AGRUPADORES_GDM`, única soma entre

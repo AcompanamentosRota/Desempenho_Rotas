@@ -861,6 +861,33 @@ do payload, sem nenhuma função do front); com dado real, o bloco "Back Office 
 `0e09f32`: Tabela em HTML e Excel, Caderno GC/SV e do vendedor, Executiva e cards; 360 a 1440 px com o menu aberto e
 recolhido).
 
+### Online de outro dia (03/12/2026; só front)
+
+Em 03/12/2026 as rodadas de dados falharam desde cedo e o `online.json` publicado ficou com `updatedAt` = 02/12 16:00: o
+painel pintava a tag de vermelho, mas continuava SOMANDO o online de ontem em cards, cascata e medidores. Decisão da
+Karen: **online cujo dia de trabalho não é o de hoje é tratado como "sem online"**.
+
+- **Regra única** (`app.js`, `onlineValido`): o online vale se o **dia de trabalho** do `updatedAt` for o dia de
+  trabalho de hoje (`diaTrabalho()`: America/Sao_Paulo com a virada de `CONFIG.SESSAO_VIRADA_HORA`, 05:00, a mesma do
+  acesso guardado). O `updatedAt` já vem em Brasília e é lido da string (nunca `new Date(updatedAt)`); a virada vale
+  para os dois lados (`diaTrabalhoDe`: um arquivo das 03:00 de hoje é do dia de trabalho de ontem). Sem `updatedAt` =
+  não vale. Ex.: 04:59 com o online de ontem 18:00 = ainda vale; 05:01 = não vale; sábado com o de sexta = não vale.
+- **Um ponto só**: o arquivo baixado fica em `ONLINE_BRUTO` e `aplicaOnline()` põe em `ONLINE` o arquivo que vale ou
+  `null`. Com `null`, o painel inteiro segue o caminho que já seguia sem `online.json` (Real sem online, Dif sem
+  online, "—"/"sem online", medidores com "real", riscados, revertidos e a Agenda sem o online). Nenhum caminho novo.
+- **Aviso**: a tag do horário (mesmo lugar e estilo, vermelha) diz "Online de dd/mm hh:mm · sem atualização hoje"
+  (celular: "Online dd/mm hh:mm"); o mesmo texto no rodapé, na tag do Resumo de vendas, no menu do Back Office para
+  staff (no lugar de "· online hh:mm") e no "Online atualizado em" dos metadados dos dois Excel do Back Office.
+- **Volta e expira sozinho**: `puxaOnline` (a cada 5 min, ao voltar para a aba e no ↻), o `visibilitychange` e o tique
+  de 1 min da tag (`atualizarStatusTag` → `confereOnline`) recalculam a validade; mudou = `render()`. Um `online.json`
+  de hoje volta a contar sem recarregar; a página aberta que passa das 05:00 com o online de ontem deixa de contar em
+  até 1 minuto, sem arquivo novo (de madrugada os pedidos de ontem viram nota e entram no Real: somar o online de
+  ontem contaria o mesmo pedido duas vezes).
+- **Fechamento**: nada muda com o online do dia (só o quadro Online, R-MES-08); se for de outro dia, o quadro mostra
+  "—" e a tag o aviso no lugar de "Fechamento <mês>".
+- Painel de Ritmo e Caderno continuam sem online; o `online.json` e o gerador não mudam. Testes: Parte BA do
+  `front.test.js`.
+
 ### Telas
 
 - **Gerência**: filtros de supervisão e rota (a gerência é a da entrada; num grupo, também o seletor Total / uma
