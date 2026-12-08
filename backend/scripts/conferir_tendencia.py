@@ -86,6 +86,8 @@ from gerador.mes_anterior import (  # noqa: E402, F401
     consulta_volume, corte_do_dia, corte_mes_anterior, dias_uteis_do_mes, filtro_ate, linhas_do_mes,
     meta_volume_por_rota, real_por_rota)
 from gerador import caderno, saida  # noqa: E402
+from gerador import fechamentos as fech  # noqa: E402
+from gerador.mes_anterior import _paralelo  # noqa: E402
 from gerador import mapeamento as M  # noqa: E402
 from gerador.consulta import Consulta, e, eq, ou  # noqa: E402
 from gerador.payload import _mais_comum  # noqa: E402
@@ -4224,6 +4226,335 @@ def _etapa_e17(rel: Relatorio, nome: str, fn) -> None:
         print(traceback.format_exc(), file=sys.stderr)
 
 
+# ------------------------------------------------------------------ E18: fechamentos dos meses anteriores
+# Etapa A de 08/12/2026 (gerador/fechamentos.py, arquivo fechamentos.json; README "Fechamentos dos meses anteriores").
+# Com rede (antes da seção 9): para M-1, M-2 e M-3, as três consultas do gerador com linhas e tempo, Meta e Real por
+# gerência e BAND nos 5 macros pela regra do Flash, o que fica fora, as rotas com mais de uma gerência da meta, a
+# gerência da meta x a do painel de hoje, M-1 pela rota ATUAL do cliente (a regra da MES_ANT_CHEIO) x pela regra do
+# Flash e o aceite contra o Flash digitado (CSV opcional). Grava ARQ_E18. Do arquivo gravado (`--e18 FECHAMENTOS` ou
+# junto da `--e11`, sem rede): o arquivo x a consulta direta, tamanho, reaproveitamento, o aceite contra o Flash e, no
+# fechamento do mês, M-1 x o Real do payload. Só totais, contagens e códigos de rota e de gerência.
+ARQ_E18 = "e18_fechamentos.json"
+TOL_E18 = 0.5               # caixas por gerência x categoria contra o Flash (R-FNT-14)
+E18_MAX_ROTAS = 40
+COLUNAS_FLASH = ["GC", "Categoria", "Real"]
+GCS_E18 = [*M.GC_NOMES, fech.BAND]
+
+
+def arquivo_flash(anomes: str, hoje: date, pasta: Path = PASTA_SAC) -> Path:
+    return pasta / f"flash_mes_{anomes}_{hoje:%Y-%m-%d}.csv"
+
+
+def _macro_flash(txt: str) -> str | None:
+    """'Refrigerantes', 'Água Mineral', 'VOL STILL'... -> chave do macro (None se não for um dos 5)."""
+    n = normalizar(txt)
+    for k in fech.VOL:
+        if n in (normalizar(k), normalizar(M.LABELS[k]), normalizar(M.AGRUPADORES_VOLUME[k])):
+            return k
+    return None
+
+
+def ler_flash_mes(caminho: Path) -> tuple[str, dict[tuple[str, str], float]]:
+    """(comentário, {(sigla ou BAND, macro): Real}) do CSV do Flash do mês (`;`, cabeçalho GC;Categoria;Real, 1ª
+    linha `#` = fonte e horário; números como na tela: '5.982.171,0' ou '5982171.0')."""
+    bruto = caminho.read_bytes()
+    try:
+        texto = bruto.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        texto = bruto.decode("cp1252")
+    comentario, cabecalho, dados = "", False, {}
+    for n, linha in enumerate(texto.splitlines(), 1):
+        linha = linha.strip()
+        if not linha or linha.startswith("#"):
+            comentario = comentario or linha.lstrip("#").strip()
+            continue
+        campos = [c.strip() for c in linha.split(";")]
+        onde = f"{caminho.name}, linha {n}"
+        if not cabecalho:
+            if [normalizar(c) for c in campos] != [normalizar(c) for c in COLUNAS_FLASH]:
+                raise ErroTelaSac(f"{onde}: o cabeçalho tem de ser {';'.join(COLUNAS_FLASH)} (veio: {linha})")
+            cabecalho = True
+            continue
+        if len(campos) != len(COLUNAS_FLASH):
+            raise ErroTelaSac(f"{onde}: {len(campos)} colunas; o esperado são {len(COLUNAS_FLASH)}")
+        gc = fech.BAND if normalizar(campos[0]) == fech.BAND else M.codigo_gc(campos[0])
+        if gc not in GCS_E18:
+            raise ErroTelaSac(f"{onde}: gerência {campos[0]!r} não é BAND nem uma das siglas do painel")
+        k = _macro_flash(campos[1])
+        if k is None:
+            raise ErroTelaSac(f"{onde}: categoria {campos[1]!r} não é um dos 5 macros de volume")
+        if (gc, k) in dados:
+            raise ErroTelaSac(f"{onde}: {gc} x {campos[1]} repetido")
+        v = _numero_sac(campos[2], onde)
+        if v is not None:
+            dados[(gc, k)] = v
+    if not dados:
+        raise ErroTelaSac(f"{caminho.name}: nenhuma linha")
+    return comentario, dados
+
+
+def aceite_flash(gc_mes: dict, ind: list[str], flash: dict[tuple[str, str], float],
+                 tol: float = TOL_E18) -> tuple[list[list], int, int]:
+    """Linhas (gerência, categoria, arquivo, Flash, dif, OK/DIVERGE) na ordem do painel, nº de OK e de células."""
+    linhas, ok = [], 0
+    for g in GCS_E18:
+        for i, k in enumerate(ind):
+            if (g, k) not in flash:
+                continue
+            par = (gc_mes.get(g) or [None] * len(ind))[i]
+            nosso = par[1] if par else 0.0
+            d = round(nosso - flash[(g, k)], 1)
+            bate = abs(d) <= tol
+            ok += bate
+            linhas.append([g, M.LABELS[k], _n(nosso), _n(flash[(g, k)]), _sinal(d, 1), "OK" if bate else "**DIVERGE**"])
+    return linhas, ok, len(linhas)
+
+
+def _secao_aceite_flash(rel: Relatorio, mes: dict, hoje: date, pasta_sac: Path, rotulo: str) -> dict | None:
+    arq = arquivo_flash(mes["ANOMES"], hoje, pasta_sac)
+    if not arq.exists():
+        rel.p(f"Aceite contra o Flash ({rotulo}): sem Flash para este mês nesta data (`{arq.name}`).")
+        return None
+    try:
+        com, flash = ler_flash_mes(arq)
+    except ErroTelaSac as erro:
+        rel.p(f"**Flash de {mes['MES_LABEL']} ilegível:** {erro}")
+        return None
+    linhas, ok, n = aceite_flash(mes["GC"], mes["IND"], flash)
+    rel.p(f"Aceite contra o Flash ({rotulo}; `{arq.name}`: {com or 'sem comentário'}), tolerância {TOL_E18} cx por "
+          f"gerência x categoria: **{'OK' if ok == n else 'DIVERGE'} — {ok} de {n} células**.")
+    rel.tabela(["gerência", "categoria", "Real (regra do Flash)", "Flash", "dif", "aceite"], linhas)
+    return {"arquivo": arq.name, "ok": ok, "celulas": n,
+            "diverge": [l[:2] + [l[4]] for l in linhas if l[5] != "OK"]}
+
+
+def _tabela_meses_gc(rel: Relatorio, mes: dict) -> None:
+    cab = ["gerência"] + [f"{M.LABELS[k]} {c}" for k in mes["IND"] for c in ("Meta", "Real")]
+    linhas = []
+    for g in GCS_E18:
+        vals = mes["GC"].get(g)
+        if vals is None:
+            continue
+        linhas.append([f"**{g}**" if g == fech.BAND else g]
+                      + [x for par in vals for x in ((_n(par[0]), _n(par[1])) if par else (None, None))])
+    rel.tabela(cab, linhas)
+
+
+def _real_cliente_gc(cons: Consulta, anomes: str, estado: dict) -> dict[str, dict[str, float]]:
+    """M-1 pela regra da MES_ANT_CHEIO: rota ATUAL do cliente, gerência do painel de hoje, EV* pela gerência
+    comercial do cliente (só com rota da meta); rotas que não estão no painel de hoje ficam fora."""
+    linhas = consulta_volume(cons, anomes, estado["gcs"])
+    real, ev = real_por_rota(linhas)
+    gc_rota = estado["gc_da_rota"]
+    out: dict = defaultdict(lambda: defaultdict(float))
+    for r, ks in real.items():
+        g = gc_rota.get(r)
+        if g:
+            for k, v in ks.items():
+                out[g][k] += v
+                out[fech.BAND][k] += v
+    for g, ks in ev.items():
+        if g in set(gc_rota.values()):
+            for k, v in ks.items():
+                out[g][k] += v
+                out[fech.BAND][k] += v
+    return out
+
+
+def fechamentos_conferencia(rel: Relatorio, cons: Consulta, estado: dict, hoje: date, pasta_sac: Path = PASTA_SAC):
+    """E18 com rede: as consultas do gerador para M-1, M-2 e M-3 e o que elas mostram."""
+    rel.p("Regra do Real (a do Flash, R-FNT-14): soma pela gerência da META (`" + M.COL_GC_META + "`) e pela rota da "
+          "META (`" + CM.META_ROTA + "`), `FX_VOL_PADRAO_FAT` com os NF_STATUS do Vol Real, venda sem chave de meta "
+          "fora e rota da meta EV* na rota oculta da gerência da meta. Meta = META_VOLUME da rota da meta do mês (sem "
+          "ela, Σ META_NEG; sem nenhuma e com Real, 0). Todas as rotas da meta do mês, inclusive as extintas. "
+          f"Consulta às {calmod.agora():%d/%m/%Y %H:%M} (Brasília): os números do mês anterior mudam até o fechamento "
+          "oficial do Flash (dias 09-12).")
+    anexo: dict = {"hoje": hoje.isoformat(), "consultado_em": f"{calmod.agora():%Y-%m-%dT%H:%M}", "meses": []}
+    rel.anexos[ARQ_E18] = anexo
+    if M.COL_GC_META not in set(cons.colunas(M.OBJ_META)):
+        rel.p(f"\n**`{M.COL_GC_META}` fora do $metadata de {M.OBJ_META}: a E18 não pode ser calculada** (o gerador "
+              "fica sem os meses e mantém o fechamentos.json publicado).")
+        return
+    gc_painel = estado.get("gc_da_rota") or {}
+    for i, ref in enumerate(fech.meses(hoje)):
+        am, lab = ref.strftime("%Y%m"), calmod.rotulo_mes(ref)
+        rel.h3(f"E18{'abc'[i]}. {lab} (M-{i + 1})")
+        tempos, res = {}, {}
+
+        def mede(nome, fn):
+            t0 = time.monotonic()
+            res[nome] = fn()
+            tempos[nome] = time.monotonic() - t0
+        try:
+            ma_paralelo = {n: (lambda n=n, fn=fn: mede(n, fn)) for n, fn in (
+                ("real", lambda: fech.consulta_real(cons, am)), ("meta", lambda: fech.consulta_meta(cons, am)),
+                ("neg", lambda: fech.consulta_neg(cons, am)))}
+            t0 = time.monotonic()
+            _paralelo(ma_paralelo)
+            total_s = time.monotonic() - t0
+            linhas_cal = estado.get("linhas_cal") or []
+            mes = fech.montar_mes(ref, len(dias_uteis_do_mes(linhas_cal, ref)[0]), anexo["consultado_em"],
+                                  res["real"], res["meta"][0], res["meta"][1], res["neg"])
+        except Exception as erro:  # noqa: BLE001
+            rel.p(f"**FALHA nas consultas de {lab}:** `{type(erro).__name__}: {erro}` (o gerador mantém o publicado)")
+            continue
+        d = mes.dados
+        rel.p(f"Consultas (em paralelo, {total_s:.1f} s): Real {len(res['real'])} linhas em {tempos['real']:.1f} s; "
+              f"META_VOLUME {len(res['meta'][0])} rotas em {tempos['meta']:.1f} s; META_NEG {len(res['neg'])} rotas em "
+              f"{tempos['neg']:.1f} s. Dias úteis: {d['TOTAL_DIAS_UTEIS']}. Rotas no arquivo: {len(d['ROTAS'])} "
+              f"(ocultas das EV*: {sum(r.endswith('-EV') for r in d['ROTAS'])}); gerências: "
+              f"{len([g for g in d['GC'] if g != fech.BAND])}.\n")
+        _tabela_meses_gc(rel, d)
+        rf = mes.real
+        fora = [[mot, *[_n(ks.get(k)) for k in fech.VOL]] for mot, ks in sorted(rf.fora.items())]
+        rel.p("\nO que fica fora do Real (todos os NF_STATUS do Vol Real):")
+        rel.tabela(["motivo", *[M.LABELS[k] for k in fech.VOL]], fora or [["nada", *[None] * len(fech.VOL)]])
+        if rf.fora_gc:
+            rel.p("Gerência da meta fora do painel (código: Real dos 5 macros): "
+                  + "; ".join(f"{c} {_n(v)}" for c, v in sorted(rf.fora_gc.items())))
+        if rf.ev:
+            rel.p("Rotas da meta EV* (na oculta da gerência da meta; Real dos 5 macros): "
+                  + "; ".join(f"{g}: " + ", ".join(f"{r} {_n(v)}" for r, v in sorted(rs.items()))
+                              for g, rs in sorted(rf.ev.items())))
+        if mes.ev_com_meta:
+            rel.p("Meta em rota EV* que fica fora (a oculta tem meta 0): "
+                  + ", ".join(f"{r} {_n(v)}" for r, v in sorted(mes.ev_com_meta.items())))
+        rel.p(f"\nRotas da meta com venda em MAIS DE UMA gerência da meta no mês: **{len(mes.divergencias)}**"
+              + (" — o GC soma cada venda na gerência da linha (o Flash) e a rota fica na de mais volume; a diferença "
+                 "entre Σ rotas da gerência e o GC é a coluna 'outras': "
+                 + "; ".join(f"{x.rota} ({x.gc}; " + ", ".join(f"{g} {_n(v)}" for g, v in x.outras.items()) + ")"
+                             for x in mes.divergencias[:E18_MAX_ROTAS]) if mes.divergencias else "."))
+        if mes.estrutura_de_hoje:
+            rel.p("Rotas sem gerência da meta no mês (fora do GC): " + _rotas_txt(mes.estrutura_de_hoje))
+        mudou = sorted(((r, g, gc_painel[r]) for r, g in d["GC_DA_ROTA"].items()
+                        if r in gc_painel and g and g != gc_painel[r]), key=lambda x: x[0])
+        extintas = sorted(r for r in d["ROTAS"] if r not in gc_painel and not r.endswith("-EV"))
+        rel.p(f"Gerência da meta em {lab} x gerência no painel de hoje: {len(mudou)} rota(s) diferente(s)"
+              + (": " + ", ".join(f"{r} ({g} -> {h})" for r, g, h in mudou[:E18_MAX_ROTAS]) if mudou else "")
+              + f". Rotas do mês que não estão no painel de hoje (extintas, balcão e outras): {len(extintas)}"
+              + (f" ({_rotas_txt(extintas)})" if extintas else "") + ".")
+        item = {"anomes": am, "mes_label": lab, "segundos": round(total_s, 1),
+                "tempos": {k: round(v, 1) for k, v in tempos.items()},
+                "linhas_real": len(res["real"]), "rotas": len(d["ROTAS"]), "GC": d["GC"],
+                "divergencias": [[x.rota, x.gc, x.outras] for x in mes.divergencias],
+                "fora": {m: {k: round(v, 1) for k, v in ks.items()} for m, ks in rf.fora.items()},
+                "gc_mudou": [list(x) for x in mudou], "extintas": len(extintas)}
+        if i == 0:
+            try:
+                t0 = time.monotonic()
+                cli = _real_cliente_gc(cons, am, estado)
+                s_cli = time.monotonic() - t0
+                k = K_REFRI
+                rel.p(f"\n{lab} em Refrigerantes: pela rota ATUAL do cliente (a regra da MES_ANT_CHEIO, rotas do painel "
+                      f"de hoje; {s_cli:.1f} s) x pela gerência e rota da META (a regra do Flash, deste arquivo):")
+                linhas = []
+                for g in GCS_E18:
+                    par = (d["GC"].get(g) or [None] * 5)[fech.VOL.index(k)]
+                    if par is None and not cli.get(g, {}).get(k):
+                        continue
+                    a, b = cli.get(g, {}).get(k, 0.0), par[1] if par else 0.0
+                    linhas.append([g, _n(a), _n(b), _sinal(round(a - b, 1), 1)])
+                rel.tabela(["gerência", "rota do cliente (MES_ANT_CHEIO)", "rota da meta (Flash)", "cliente − meta"],
+                           linhas)
+                item["refri_cliente"] = {g: round(v.get(k, 0.0), 1) for g, v in cli.items()}
+            except Exception as erro:  # noqa: BLE001
+                rel.p(f"(comparação pela rota do cliente falhou: `{type(erro).__name__}: {erro}`)")
+        aceite = _secao_aceite_flash(rel, d, hoje, pasta_sac, "consulta direta")
+        if aceite:
+            item["aceite"] = aceite
+        anexo["meses"].append(item)
+
+
+def _tempo_do_log(pasta_logs: Path) -> list[str]:
+    """As linhas 'fechamentos.json: consultas em ...' e 'Arquivos atualizados' do log do gerar.py mais recente."""
+    logs = sorted(pasta_logs.glob("gerar_*.log"), key=lambda p: p.stat().st_mtime) if pasta_logs.exists() else []
+    if not logs:
+        return []
+    out = [l.split(" | ")[-1].strip() for l in logs[-1].read_text(encoding="utf-8", errors="replace").splitlines()
+           if "fechamentos.json: consultas em" in l or "Arquivos atualizados" in l or "fechamentos.json: 0" in l
+           or "fechamentos.json x payload" in l]
+    return out[-8:]
+
+
+def secao_fechamentos_arquivo(rel: Relatorio, arq: dict | None, tamanho: int | None, ref: dict | None,
+                              payload: dict | None, pasta_sac: Path = PASTA_SAC,
+                              linhas_log: list[str] | None = None) -> None:
+    """E18 do arquivo gravado (sem rede)."""
+    if not arq:
+        rel.p("**fechamentos.json não foi gravado** (consultas falharam, validação ou rodada reprovada; ver o log).")
+        return
+    rel.p(f"fechamentos.json: {tamanho / 1024:.1f} KB · GERADO_EM {arq.get('GERADO_EM')} · meses: "
+          + ", ".join(f"{m.get('MES_LABEL')} (consultado em {m.get('CONSULTADO_EM')}, {len(m.get('ROTAS') or {})} rotas)"
+                      for m in arq.get("MESES") or []))
+    for l in linhas_log or []:
+        rel.p(f"- log do gerar.py: `{l}`")
+    dir_ = {x["anomes"]: x for x in (ref or {}).get("meses") or []}
+    try:
+        hoje = date.fromisoformat(str(arq.get("GERADO_EM"))[:10])
+    except ValueError:
+        hoje = None
+    for mes in arq.get("MESES") or []:
+        rel.h3(f"E18 (arquivo). {mes.get('MES_LABEL')}")
+        x = dir_.get(mes.get("ANOMES"))
+        if x:
+            difs = []
+            for g in GCS_E18:
+                for i, k in enumerate(mes["IND"]):
+                    a = (mes["GC"].get(g) or [None] * 5)[i]
+                    b = (x["GC"].get(g) or [None] * 5)[i]
+                    if (a is None) != (b is None) or (a and (abs(a[0] - b[0]) > 0.05 or abs(a[1] - b[1]) > 0.05)):
+                        difs.append([g, M.LABELS[k], *(_n(a[j]) if a else None for j in (0, 1)),
+                                     *(_n(b[j]) if b else None for j in (0, 1))])
+            rel.p(f"Arquivo x consulta direta da E18 (feita antes do gerar.py; o Real pode ter mudado entre as duas): "
+                  f"**{len(difs)}** gerência x macro diferentes.")
+            if difs:
+                rel.tabela(["gerência", "macro", "Meta arquivo", "Real arquivo", "Meta E18", "Real E18"],
+                           difs[:E18_MAX_ROTAS])
+        else:
+            rel.p("Sem a consulta direta da E18 para este mês (parte com rede não rodou ou falhou).")
+        soma_ok = True
+        for i in range(len(mes["IND"])):
+            for g in [g for g in mes["GC"] if g != fech.BAND]:
+                rs = [v[i] for r, v in mes["ROTAS"].items() if mes["GC_DA_ROTA"].get(r) == g and v[i]]
+                par = mes["GC"][g][i]
+                if par and rs and abs(sum(p[0] for p in rs) - par[0]) > 0.05 * len(rs) + 0.05:
+                    soma_ok = False
+        rel.p(f"Σ meta das rotas por GC_DA_ROTA = meta do GC (arredondamento de 1 casa por rota): "
+              f"{'sim' if soma_ok else '**não**'}.")
+        if hoje:
+            _secao_aceite_flash(rel, mes, hoje, pasta_sac, "arquivo gravado")
+        cmp = fech.compara_payload(mes, payload or {})
+        if cmp:
+            fora = [c for c in cmp if abs(c[4]) > 0.5]
+            rel.p(f"\nPayload em fechamento de {mes.get('MES_LABEL')}: Real do arquivo (regra do Flash) x Real do payload "
+                  f"(rota do cliente e rotas do painel): {len(fora)} de {len(cmp)} gerência x macro com |dif| > 0,5 cx.")
+            rel.tabela(["gerência", "macro", "arquivo", "payload", "arquivo − payload"],
+                       [[g, M.LABELS[k], _n(a), _n(b), _sinal(d_, 1)] for g, k, a, b, d_ in cmp
+                        if g == fech.BAND or abs(d_) > 0.5])
+
+
+def main_e18(caminho: Path, pasta: Path, payload: Path | None = None, pasta_sac: Path = PASTA_SAC,
+             pasta_logs: Path | None = None) -> int:
+    """Acrescenta a E18 do arquivo gravado ao relatório da pasta, antes da seção 9 (se houver)."""
+    arq = json.loads(caminho.read_text(encoding="utf-8")) if caminho.exists() else None
+    tam = caminho.stat().st_size if caminho.exists() else None
+    ref_arq = pasta / ARQ_E18
+    ref = json.loads(ref_arq.read_text(encoding="utf-8")) if ref_arq.exists() else None
+    pay = json.loads(payload.read_text(encoding="utf-8")) if payload and payload.exists() else None
+    rel = Relatorio()
+    rel.h(f"E18 (arquivo). {M.ARQ_FECHAMENTOS} gravado pelo gerar.py")
+    secao_fechamentos_arquivo(rel, arq, tam, ref, pay, pasta_sac,
+                              _tempo_do_log(pasta_logs) if pasta_logs else [])
+    pasta.mkdir(parents=True, exist_ok=True)
+    destino = pasta / "relatorio_tendencia.md"
+    novo = "\n".join(rel.linhas) + "\n"
+    atual = destino.read_text(encoding="utf-8") if destino.exists() else ""
+    marca = "\n## 9. Tempo das consultas"
+    i = atual.find(marca)
+    destino.write_text(atual[:i] + novo + atual[i:] if i >= 0 else atual + novo, encoding="utf-8")
+    return 0
+
+
 def conferir(cons: Consulta, hoje: date, rotas_extra: list[str] | None = None,
              simulado: bool = False, pasta_sac: Path = PASTA_SAC,
              payload_base: Path | None = PAYLOAD_PUBLICADO,
@@ -4976,6 +5307,10 @@ def conferir(cons: Consulta, hoje: date, rotas_extra: list[str] | None = None,
             rel.p(f"(rodada anterior da E17 ilegível: `{type(erro).__name__}`)")
     etapa("E17 online por data", lambda: online_por_data(rel, cons, estado, anomes_hoje, hoje))
 
+    # E18. fechamentos dos meses anteriores (M-1, M-2, M-3; arquivo fechamentos.json; aceite contra o Flash) --------
+    rel.h(f"E18. Fechamentos dos meses anteriores ({M.ARQ_FECHAMENTOS}, regra do Flash)")
+    etapa("E18 fechamentos", lambda: fechamentos_conferencia(rel, cons, estado, hoje, pasta_sac))
+
     # 9. tempos --------------------------------------------------------------------------
     total = time.monotonic() - inicio
     rel.h("9. Tempo das consultas")
@@ -5034,8 +5369,12 @@ def main() -> int:
                          "relatório. Com --e11 e sem --e16, roda sobre o mesmo payload")
     ap.add_argument("--e16-tempo", type=float,
                     help="segundos das consultas por cliente no gerar.py (caderno_clientes_s)")
+    ap.add_argument("--e18", type=Path, metavar="FECHAMENTOS",
+                    help=f"a E18 do {M.ARQ_FECHAMENTOS} gravado (sem rede), inserida antes da seção 9; usa o {ARQ_E18} "
+                         "da pasta do relatório e o payload.json ao lado. Com --e11 e sem --e18, roda sobre o "
+                         f"{M.ARQ_FECHAMENTOS} ao lado do payload")
     args = ap.parse_args()
-    if args.e9 or args.e11 or args.e12 or args.e13 or args.e15 or args.e16:
+    if args.e9 or args.e11 or args.e12 or args.e13 or args.e15 or args.e16 or args.e18:
         if args.e9:
             main_e9(args.e9, args.saida, args.e9_duracao)
         if args.e11:
@@ -5049,6 +5388,9 @@ def main() -> int:
             main_e15(args.e15 or args.e11, args.saida, args.e15_tempo)
         if args.e16 or args.e11:
             main_e16(args.e16 or args.e11, args.saida, args.e16_tempo)
+        if args.e18 or args.e11:
+            arq18 = args.e18 or args.e11.parent / M.ARQ_FECHAMENTOS
+            main_e18(arq18, args.saida, arq18.parent / "payload.json", pasta_logs=PASTA_SAIDA / "logs")
         return 0
     configurar_log("conferir")
     cfg = carregar_config()

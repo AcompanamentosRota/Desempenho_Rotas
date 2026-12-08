@@ -579,3 +579,52 @@ def validar_online(novo: dict) -> tuple[list[str], list[str]]:
     if not erros and not novo["clientes"] and not novo["volume"]:
         avisos.append("nenhuma venda online hoje até agora")
     return erros, avisos
+
+
+# ------------------------------------------------------------------ fechamentos.json (gerador/fechamentos.py)
+def _numeros(obj) -> list[float]:
+    if isinstance(obj, bool):
+        return []
+    if isinstance(obj, (int, float)):
+        return [obj]
+    if isinstance(obj, dict):
+        return [x for v in obj.values() for x in _numeros(v)]
+    if isinstance(obj, (list, tuple)):
+        return [x for v in obj for x in _numeros(v)]
+    return []
+
+
+def _real_band(mes: dict) -> dict[str, float | None]:
+    band = (mes.get("GC") or {}).get("BAND") or []
+    return {k: (par[1] if par else None) for k, par in zip(mes.get("IND") or [], band)}
+
+
+def validar_fechamentos(novo: dict | None, anterior: dict | None, meses_esperados: list[str]) -> tuple[list[str], list[str]]:
+    """Confere o fechamentos.json. Erro só NaN/inf (o arquivo não é gravado; a rodada e o payload seguem). Avisos:
+    mês esperado ausente, Real da BAND 0 num macro e Real de M-1 da BAND que caiu mais de M.FECHAMENTOS_QUEDA_AVISO
+    contra o publicado do MESMO mês. `meses_esperados` = ANOMES de M-1, M-2 e M-3, nessa ordem."""
+    erros, avisos = [], []
+    if novo is None:
+        return erros, ["fechamentos.json: nenhum mês nesta rodada (o publicado fica como está)"]
+    if any(not math.isfinite(x) for x in _numeros(novo)):
+        erros.append("fechamentos.json: valor NaN ou infinito")
+        return erros, avisos
+    meses = {m.get("ANOMES"): m for m in novo.get("MESES") or []}
+    faltam = [a for a in meses_esperados if a not in meses]
+    if faltam:
+        avisos.append(f"fechamentos.json: mês ausente: {', '.join(faltam)}")
+    for a, mes in meses.items():
+        for k, v in _real_band(mes).items():
+            if not v:
+                avisos.append(f"fechamentos.json: {mes.get('MES_LABEL')} com Real da BAND 0 em {M.LABELS.get(k, k)}")
+    if meses_esperados and anterior:
+        m1 = meses_esperados[0]
+        ant = {m.get("ANOMES"): m for m in anterior.get("MESES") or [] if isinstance(m, dict)}.get(m1)
+        if ant and m1 in meses:
+            novo_b, ant_b = _real_band(meses[m1]), _real_band(ant)
+            for k, v in novo_b.items():
+                a = ant_b.get(k)
+                if a and v is not None and v < a * (1 - M.FECHAMENTOS_QUEDA_AVISO):
+                    avisos.append(f"fechamentos.json: Real de {meses[m1].get('MES_LABEL')} na BAND caiu em "
+                                  f"{M.LABELS.get(k, k)}: {a:.1f} -> {v:.1f} ({(v / a - 1) * 100:.1f}%)")
+    return erros, avisos
