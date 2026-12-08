@@ -6,7 +6,7 @@ let DATA,LABELS,GROUPS,CLIENT_ROSTER,CLIENTES_HOJE,OPORTUNIDADES_DIA,VISITAS_DIA
 const KSTT_SEG = new Set(['LANCHONETE','RESTAURANTE','BOTECO','PADARIAS']);
 
 // aba ativa: 'EXEC' (visão executiva: aba Diretoria, Gerencial ou Supervisão, pelo perfil) | 'VOLUME' | 'ICS_GC' | 'NOVOS_NEG' | 'INCENTIVO'; ao entrar, Executiva (Rota: Volume)
-let ONLINE = null, aba='EXEC';
+let ONLINE = null, ONLINE_BRUTO = null, aba='EXEC';   // ONLINE = o online que VALE (do dia de trabalho de hoje; senão null); ONLINE_BRUTO = o arquivo como veio, só para a tag
 let filtroCards = 'todos';     // filtro rápido dos cards da aba: 'todos' | 'abaixo' | 'ritmo' (ver filtraCards)
 
 /* ---------- utilitários ---------- */
@@ -94,13 +94,50 @@ function agoraSP(){
 }
 const minutos = hhmm => { const [h,m] = hhmm.split(':').map(Number); return h*60+m; };
 
+/* ---------- online de outro dia (decisão da Karen, 03/12/2026; README, "Online de outro dia") ----------
+   O online só VALE se o dia de trabalho do updatedAt for o dia de trabalho de hoje (diaTrabalho: Brasília, virada às
+   CONFIG.SESSAO_VIRADA_HORA, a mesma da sessão). O updatedAt já vem em Brasília: lido da string, nunca new Date(updatedAt);
+   o Date.UTC abaixo é só aritmética de calendário (tira as horas da virada da própria string). Sem updatedAt = não vale.
+   Quando não vale, ONLINE = null: o painel inteiro segue o caminho de sempre sem online.json (um ponto só, aplicaOnline);
+   o arquivo bruto fica em ONLINE_BRUTO só para a tag ("Online de dd/mm hh:mm · sem atualização hoje"). */
+function diaTrabalhoDe(upd){
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(upd || ''));
+  if(!m) return null;
+  const t = Date.UTC(+m[1], +m[2]-1, +m[3], +m[4], +m[5]) - CONFIG.SESSAO_VIRADA_HORA*3600*1000;
+  return new Date(t).toISOString().slice(0, 10);
+}
+const onlineValido = o => !!(o && o.updatedAt) && diaTrabalhoDe(o.updatedAt) === diaTrabalho();
+// recalcula o ONLINE a partir do bruto; true se mudou (o painel precisa redesenhar)
+function aplicaOnline(){
+  const v = onlineValido(ONLINE_BRUTO) ? ONLINE_BRUTO : null;
+  if(v === ONLINE) return false;
+  ONLINE = v;
+  return true;
+}
+// virou o dia de trabalho com o online de ontem (ou chegou o de hoje): redesenha sem esperar arquivo novo
+function confereOnline(){
+  if(aplicaOnline() && P) render();
+}
+// texto para os metadados dos Excel: o updatedAt do online que vale; o aviso se o arquivo é de outro dia; '' sem arquivo
+function onlineAtualizadoEm(){
+  if(ONLINE && ONLINE.updatedAt) return ONLINE.updatedAt;
+  const st = statusAtualizado();
+  return st && st.velho ? st.texto : '';
+}
+
 function statusAtualizado(){
-  if(!ONLINE || !ONLINE.updatedAt) return null;
-  // Fechamento do mês: online.json traz 'fechamentoMes' e o dia não terá venda nova.
-  if(ONLINE.fechamentoMes) return {cor:'fechamento', texto:`Fechamento ${ONLINE.fechamentoMes}`};
-  const [dataStr, horaStr] = ONLINE.updatedAt.split('T');
+  const O = ONLINE_BRUTO;
+  if(!O || !O.updatedAt) return null;
+  const [dataStr, horaStr] = String(O.updatedAt).split('T');
   const hhmm = (horaStr||'').slice(0,5);
   const [anoU, mesU, diaU] = dataStr.split('-').map(Number);
+  // online de outro dia de trabalho: não entra nos números (ONLINE = null) e a tag avisa, também no fechamento
+  if(!onlineValido(O)){
+    const dd=String(diaU).padStart(2,'0'), mm=String(mesU).padStart(2,'0');
+    return {cor:'vermelho', velho:true, texto:`Online de ${dd}/${mm} ${hhmm} · sem atualização hoje`, curto:`Online ${dd}/${mm} ${hhmm}`};
+  }
+  // Fechamento do mês: online.json traz 'fechamentoMes' e o dia não terá venda nova.
+  if(O.fechamentoMes) return {cor:'fechamento', texto:`Fechamento ${O.fechamentoMes}`};
 
   const ag = agoraSP();
   const mesmoDia = (anoU===ag.ano && mesU===ag.mes && diaU===ag.dia);
@@ -123,8 +160,8 @@ function claseTag(st){
 /* conteúdo da etiqueta: o texto inteiro (painel lateral do PC) e o curto do topo do celular ("20/10 18:58", só a data e
    a hora da última atualização; no fechamento, o mesmo texto); o inteiro também fica no title */
 function textoTag(st){
-  const upd = ONLINE && ONLINE.updatedAt ? ONLINE.updatedAt.split('T') : null;
-  const curto = st.cor==='fechamento' || !upd ? st.texto
+  const upd = ONLINE_BRUTO && ONLINE_BRUTO.updatedAt ? ONLINE_BRUTO.updatedAt.split('T') : null;
+  const curto = st.curto ? st.curto : st.cor==='fechamento' || !upd ? st.texto
     : `${upd[0].slice(8,10)}/${upd[0].slice(5,7)} ${(upd[1]||'').slice(0,5)}`;
   return `<span class="pt"></span><span class="tLongo">${esc(st.texto)}</span><span class="tCurto">${esc(curto)}</span>`;
 }
@@ -136,6 +173,7 @@ function tagAtualizado(){
 
 // reavalia a tag e o rodapé a cada minuto, sem re-renderizar o painel inteiro
 function atualizarStatusTag(){
+  confereOnline();       // página aberta que passou da virada (05:00) com o online de ontem: deixa de contar
   const st = statusAtualizado();
   const tagEl = document.getElementById('tagUpdEl');
   if(tagEl){
@@ -2809,7 +2847,7 @@ function confereAcesso(){
   if(a.perfil==='bo') sel = {...sel, gc:a.gc, sv:'', rota:''};
   return true;
 }
-document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible') confereDia(); });
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible'){ confereDia(); confereOnline(); } });
 
 // escolha feita (senha da Diretoria ou a última etapa da caixa): grava o acesso do dia e abre o painel
 function entraCom(escolha){
@@ -3330,7 +3368,8 @@ async function puxaOnline(){
   confereDia();      // virou o dia de trabalho com o painel aberto: volta para a entrada
   confereVersao();   // em paralelo; não atrasa o online
   try{
-    ONLINE = await buscaJson(CONFIG.ONLINE_URL);
+    ONLINE_BRUTO = await buscaJson(CONFIG.ONLINE_URL);
+    aplicaOnline();    // só o online do dia de trabalho de hoje entra nos números
     render();
-  }catch(e){ console.warn('online.json indisponível', e); }
+  }catch(e){ console.warn('online.json indisponível', e); confereOnline(); }
 }

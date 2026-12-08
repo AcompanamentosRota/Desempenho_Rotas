@@ -740,13 +740,15 @@ const BOS = (()=>{
     $$('bo').classList.toggle('bosRecolhido', !!S.recolhido);
     const dia = P.FECHAMENTO ? `Fechamento ${P.MES_LABEL}` : `Dia útil <b>${P.DIA_HOJE}</b> de <b>${P.TOTAL_DIAS_UTEIS}</b> · ${esc(mesCurto())}`;
     const ate = dataCurtaIso(P.DATA_ONTEM), hh = horaOnline();
+    // online de outro dia de trabalho: o aviso da tag no lugar da hora (o ONLINE não vale, a hora sai vazia)
+    const stO = statusAtualizado(), velho = stO && stO.velho ? stO.texto : '';
     el.innerHTML = `<div class="bosMTopo"><div class="bosMarca">Comercial Bandeirantes</div>` +
       `<button type="button" class="bosRecolhe" id="bosRecolhe" aria-expanded="${!S.recolhido}" ` +
       `title="${S.recolhido ? 'Abrir o menu' : 'Recolher o menu'}">${S.recolhido ? '»' : '«'}</button></div>` +
       `<div class="bosMCorpo"><div class="bosMTit">Back Office</div><div class="bosMSub">Desempenho de Rotas · GC.${esc(S.gc)}</div>` +
       `<div class="bosMRit" id="bosMRit"><span>Ritmo esperado <b class="bosMRitP">${P.PACE_ONTEM_PCT}%</b></span>` +
       `<span id="bosMDia">${dia}</span><span id="bosMAte">${ate ? `Dados até ${ate}` : 'Dados do payload'}` +
-      `${hh ? ` · online ${hh}` : ''}</span></div>` +
+      `${velho ? ` · <span class="bosMVelho">${esc(velho)}</span>` : hh ? ` · online ${hh}` : ''}</span></div>` +
       (CTX ? `<label class="bosMFil"><span>Gerência</span><select id="bosGcMenu" title="Vale para todas as páginas; ` +
         `as visões agrupadas valem só na Tabela por categoria">${CTX.opcoes}</select></label>` : '') +
       secs.map(s => `<div class="bosMSec"><div class="bosMSecT">${esc(s)}</div>` + ts.filter(t => t.sec===s).map(t => {
@@ -869,7 +871,7 @@ const BOS = (()=>{
       ['Dia de visita', S.dia], ['Canal', S.canal || 'todos'], ['Key Account', S.ka || 'todas']];
     return [['Campo', 'Valor', ''], ['Arquivo', tudo ? 'Completo (todas as telas)' : (tela(ABA) || {}).rot, ''],
       ['Escopo', comSel(() => escopo().cod), ''], ...fil.map(f => [...f, '']),
-      ['Data do payload (dados até)', P.DATA_ONTEM || '', ''], ['Online atualizado em', (ONLINE && ONLINE.updatedAt) || '', ''],
+      ['Data do payload (dados até)', P.DATA_ONTEM || '', ''], ['Online atualizado em', onlineAtualizadoEm(), ''],
       ['Mês de referência', P.MES_LABEL || '', ''], ['Dia útil', `${P.DIA_HOJE}/${P.TOTAL_DIAS_UTEIS}`, ''],
       ['Fechamento', P.FECHAMENTO ? 'sim' : 'não', ''], ['Ritmo esperado %', P.PACE_ONTEM_PCT, ''], ['', '', ''],
       ['Aba', 'Coluna', 'Regra'], ...abas.flatMap(a => a.regras.map(r => [a.nome, r[0], r[1]])),

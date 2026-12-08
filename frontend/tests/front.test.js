@@ -425,8 +425,21 @@ const TIPOS = {'.html':'text/html', '.js':'text/javascript', '.css':'text/css', 
    aba depois de entrar (padrão ICS GC, a aba inicial de antes da Executiva; null = fica na aba inicial do perfil);
    `liberadas` = CONFIG.GC_LIBERADAS servido (padrão null = todas; 'config' = a do config.js; ver trocaLiberadas);
    `nomes` = CONFIG.DIRETORIA_NOMES servido (padrão {} = só "Diretoria"; NOMES_TESTE = os nomes fictícios das senhas de teste). */
+/* Online de outro dia (Parte BA): o front só conta o online do dia de trabalho de hoje. O online sintético é de 13/10
+   (03/11 no fechamento) e a maioria dos testes roda com o relógio real, então o abre() serve o online.json com a DATA do
+   updatedAt trocada pelo dia de trabalho do relógio da PÁGINA (diaTrabalho(), a mesma conta do front; a hora fica) — os
+   testes antigos continuam com o online valendo, como antes. onlineCru: true = o arquivo como está (Parte BA). */
+const diaDaPagina = page => page.evaluate(() => {
+  if(typeof diaTrabalho === 'function') return diaTrabalho();
+  const m = {};
+  new Intl.DateTimeFormat('en-US', {timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit'})
+    .formatToParts(new Date(Date.now() - 5*3600*1000)).forEach(p => m[p.type] = p.value);
+  return `${m.year}-${m.month}-${m.day}`;
+});
+const hojeNoOnline = (texto, dia) => !dia ? texto
+  : String(texto).replace(/("updatedAt":")\d{4}-\d\d-\d\d(T)/, `$1${dia}$2`);
 async function abre(nome, {armazenado = {}, largura = 1200, altura = 1000, entrar = 'gc', busca = '', fuso, antes,
-                           troca = {}, toque = false, aba = 'ICS_GC', liberadas = null, nomes = {}} = {}){
+                           troca = {}, toque = false, aba = 'ICS_GC', liberadas = null, nomes = {}, onlineCru = false} = {}){
   // toque = tela de toque (page.tap; os ponteiros chegam como pointerType 'touch')
   const ctx = await browser.newContext({viewport: {width: largura, height: altura}, ...(fuso ? {timezoneId: fuso} : {}),
                                         ...(toque ? {hasTouch: true} : {})});
@@ -436,13 +449,15 @@ async function abre(nome, {armazenado = {}, largura = 1200, altura = 1000, entra
   page.on('console', m => { if(m.type() === 'error') erros.push(m.text()); });
   // https: contexto seguro, como o GitHub Pages (a senha da Diretoria usa crypto.subtle, que o http não tem)
   troca = comMoldePreMapa(troca);
-  await page.route('https://painel.test/**', rota => {
+  await page.route('https://painel.test/**', async rota => {
     const url = new URL(rota.request().url());
     let arq = url.pathname.startsWith('/data/') ? path.join(DADOS[fonte.nome], url.pathname.slice(6))
                                                  : path.join(FRONT, url.pathname);
     if(!fs.existsSync(arq)) return rota.fulfill({status: 404, body: ''});
     // `troca` = {'/js/config.js': texto => texto alterado} (ex.: CONFIG.INCENTIVO_ATIVO = false)
     let corpo = troca[url.pathname] ? troca[url.pathname](fs.readFileSync(arq, 'utf-8')) : fs.readFileSync(arq);
+    if(url.pathname === '/data/online.json' && !onlineCru)
+      corpo = hojeNoOnline(corpo, await diaDaPagina(page).catch(() => null));
     // senhas (Diretoria e Back Office): o config.js servido leva os hashes das senhas de teste (senha_teste.js), nunca
     // as reais; e as gerências liberadas na entrada de `liberadas`
     if(url.pathname === '/js/config.js') corpo = trocaHashBo(trocaNomes(trocaLiberadas(trocaHash(corpo), liberadas), nomes));
@@ -15767,6 +15782,187 @@ describe('Parte AZ — medidor: Dif da meta do dia e selo META BATIDA!', {skip: 
           }
         }
       }
+    });
+  }
+});
+
+/* ---------- Parte BA — Online de outro dia não entra nos números (decisão da Karen, 03/12/2026) ----------
+   README, "Online de outro dia". O online só vale se o dia de trabalho do updatedAt (lido da string, virada às 05:00 de
+   Brasília) for o dia de trabalho de hoje; senão ONLINE = null e o painel segue o caminho de sempre sem online.json, com
+   a tag "Online de dd/mm hh:mm · sem atualização hoje". Aqui o online é servido CRU (onlineCru: o abre() não troca a
+   data) e o relógio da página é fixo/simulado.
+   (a) online de outro dia: cards, Executiva e cascata = os do mesmo front sem online.json (arquivo ilegível = ausente);
+   (b) online de hoje: tudo idêntico ao front da main de antes (REF_PRE_ONLDIA) com o mesmo payload e online;
+   (c) relógio: 04:59 com o de ontem 18:00 vale; 05:01 não; página aberta às 04:50 deixa de valer depois das 05:00 sem
+       arquivo novo; sábado com o de sexta não vale; Back Office para staff com o aviso no lugar da hora;
+   (d) volta sozinho quando chega o online de hoje (puxaOnline), sem recarregar;
+   (e) fechamento com online de outro dia: quadro Online "—" e o aviso;
+   (f) 360/390/1000/1440 px: tag longa/curta, sem rolagem lateral nem erro no console. */
+const REF_PRE_ONLDIA = '25aa7d6';
+const FRONT_PRE_ONLDIA = (() => { try {
+  const m = {};
+  for(const f of ['index.html', 'js/app.js', 'js/backoffice.js', 'js/backoffice_staff.js', 'css/app.css'])
+  { const t = execSync(`git show ${REF_PRE_ONLDIA}:frontend/${f}`, {cwd: RAIZ, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore']});
+    m['/' + f] = () => t; }
+  return m;
+} catch(e){ return null; } })();
+const SP = (dia, hhmm) => new Date(`${dia}T${hhmm}:00-03:00`);           // hora de Brasília (sem horário de verão)
+const comUpd = upd => t => String(t).replace(/("updatedAt":")[^"]*"/, `$1${upd}"`);
+const SEM_ARQ = () => 'online ilegível';                                  // r.json() falha = o caminho sem online.json
+describe('Parte BA — Online de outro dia não entra nos números', {skip: pular}, () => {
+  const estadoOnl = page => page.evaluate(() => ({vale: ONLINE !== null, bruto: !!ONLINE_BRUTO,
+    tag: (document.getElementById('tagUpdEl') || {}).title || '', rod: (document.getElementById('rodapeStatus') || {}).textContent}));
+  // o que tem número: cards da aba, Executiva (os medidores e tudo o mais) e a cascata do 1º card
+  async function numeros(page){
+    const out = {};
+    await vaiAba(page, 'EXEC'); out.exec = await page.$eval('#exec', e => e.innerHTML);
+    for(const a of ['VOLUME', 'ICS_GC', 'NOVOS_NEG']){
+      await vaiAba(page, a); out[a] = await page.$eval('#lista', e => e.innerHTML);
+      await page.evaluate(() => abreIndicador(document.querySelector('#lista .ind[data-k]').dataset.k));
+      out[a + ':casc'] = await page.$eval('#dCorpo', e => e.innerHTML);
+      await page.evaluate(() => fecha());
+    }
+    return out;
+  }
+
+  test('(a) online de outro dia = o painel sem online.json (cards, Executiva, cascata), com o aviso na tag', async () => {
+    for(const entrar of [{perfil: 'gc', gc: 'G1'}, 'dir']){
+      const antes = fixo(SP('2026-10-14', '10:00'));
+      const v = await abre('normal', {entrar, aba: null, onlineCru: true, antes});
+      const s = await abre('normal', {entrar, aba: null, onlineCru: true, antes, troca: {'/data/online.json': SEM_ARQ}});
+      const ev = await estadoOnl(v.page), es = await estadoOnl(s.page);
+      assert.deepEqual([ev.vale, ev.bruto, es.vale, es.bruto], [false, true, false, false]);
+      assert.equal(ev.tag, 'Online de 13/10 10:30 · sem atualização hoje');
+      assert.equal(ev.rod, ev.tag, 'rodapé com o mesmo aviso');
+      assert.equal(await v.page.$eval('#tagUpdEl', e => e.className), 'tagUpd encerrado', 'vermelha, mesmo estilo');
+      const nv = await numeros(v.page), ns = await numeros(s.page);
+      for(const k in ns) assert.equal(nv[k], ns[k], `${JSON.stringify(entrar)} ${k}: igual ao painel sem online.json`);
+      assert.ok(/sem online|—/.test(nv.VOLUME), 'os cards seguem o caminho sem online');
+      assert.deepEqual([...v.erros, ...s.erros], []);
+      await v.ctx.close(); await s.ctx.close();
+    }
+  });
+
+  test('(b) online de hoje: tudo idêntico ao front da main de antes', {skip: !FRONT_PRE_ONLDIA && `sem o commit ${REF_PRE_ONLDIA}`}, async () => {
+    for(const entrar of [{perfil: 'gc', gc: 'G1'}, 'dir']){
+      const antes = fixo(SP('2026-10-13', '10:00'));
+      const d = await abre('normal', {entrar, aba: null, onlineCru: true, antes});
+      const m = await abre('normal', {entrar, aba: null, onlineCru: true, antes, troca: FRONT_PRE_ONLDIA});
+      assert.equal((await estadoOnl(d.page)).vale, true);
+      const nd = await numeros(d.page), nm = await numeros(m.page);
+      for(const k in nm) assert.equal(nd[k], nm[k], `${JSON.stringify(entrar)} ${k}`);
+      for(const id of ['sub', 'rodape']) assert.equal(await d.page.$eval('#' + id, e => e.innerHTML), await m.page.$eval('#' + id, e => e.innerHTML), id);
+      assert.deepEqual([...d.erros, ...m.erros], []);
+      await d.ctx.close(); await m.ctx.close();
+    }
+  });
+
+  test('(c) virada das 05:00: 04:59 vale, 05:01 não; aberta às 04:50 deixa de valer sem arquivo novo; sábado com o de sexta não vale', async () => {
+    const ontem18 = {'/data/online.json': comUpd('2026-10-13T18:00:00')};
+    for(const [hh, vale] of [['04:59', true], ['05:01', false]]){
+      const {page, ctx, erros} = await abre('normal', {entrar: {perfil: 'gc', gc: 'G1'}, onlineCru: true, troca: ontem18,
+        antes: fixo(SP('2026-10-14', hh))});
+      const e = await estadoOnl(page);
+      assert.equal(e.vale, vale, `${hh}`);
+      assert.equal(e.tag, vale ? 'Última atualização em 13/10 18:00' : 'Online de 13/10 18:00 · sem atualização hoje', hh);
+      assert.deepEqual(erros, []);
+      await ctx.close();
+    }
+    // aberta às 04:50 pelo link do Resumo (não lê o acesso guardado, então a virada não volta para a entrada)
+    const {page, ctx, erros} = await abre('normal', {entrar: null, busca: '?resumo=vol&modo=gc&gc=G1', onlineCru: true, troca: ontem18,
+      antes: p => p.clock.install({time: SP('2026-10-14', '04:50')})});
+    assert.equal((await estadoOnl(page)).vale, true, '04:50: ainda vale');
+    const cards = () => page.$eval('#lista', e => e.innerHTML);
+    await vaiAba(page, 'VOLUME');
+    const c0 = await cards();
+    await page.evaluate(() => { window.__marca = 1; });
+    await page.route('https://painel.test/data/online.json', r => r.abort());    // nenhum arquivo novo chega
+    await page.clock.runFor('12:00');                                               // 05:02
+    const e = await estadoOnl(page);
+    assert.deepEqual([e.vale, e.bruto], [false, true], '05:02: deixou de valer');
+    assert.equal(e.tag, 'Online de 13/10 18:00 · sem atualização hoje');
+    assert.equal(await page.evaluate(() => window.__marca), 1, 'sem recarregar');
+    assert.notEqual(await cards(), c0, 'os cards foram redesenhados sem o online');
+    assert.deepEqual(erros.filter(x => !/online\.json|Failed to load|net::ERR/.test(x)), []);
+    await ctx.close();
+    // sábado 17/10 com o online de sexta 16/10 18:00
+    const sab = await abre('normal', {entrar: {perfil: 'gc', gc: 'G1'}, onlineCru: true,
+      troca: {'/data/online.json': comUpd('2026-10-16T18:00:00')}, antes: fixo(SP('2026-10-17', '10:00'))});
+    assert.deepEqual(Object.values(await estadoOnl(sab.page)).slice(0, 3), [false, true, 'Online de 16/10 18:00 · sem atualização hoje']);
+    assert.deepEqual(sab.erros, []);
+    await sab.ctx.close();
+  });
+
+  test('(c) Back Office para staff: o aviso no lugar da hora do online', async () => {
+    for(const [dia, velho] of [['2026-10-13', false], ['2026-10-14', true]]){
+      const {page, ctx, erros} = await abre('normal', {entrar: {perfil: 'bo', gc: 'G1', tela: null}, aba: null,
+        onlineCru: true, largura: 1440, antes: fixo(SP(dia, '10:00'))});
+      const ate = await page.$eval('#bosMAte', e => e.textContent);
+      if(velho){
+        assert.equal(await page.$eval('#bosMAte .bosMVelho', e => e.textContent), 'Online de 13/10 10:30 · sem atualização hoje');
+        assert.ok(!/online 10:30/.test(ate), ate);
+        assert.equal(await page.evaluate(() => onlineAtualizadoEm()), 'Online de 13/10 10:30 · sem atualização hoje', 'metadados do Excel');
+      } else {
+        assert.ok(/ · online 10:30$/.test(ate), ate);
+        assert.equal(await page.$('#bosMAte .bosMVelho'), null);
+        assert.equal(await page.evaluate(() => onlineAtualizadoEm()), await page.evaluate(() => ONLINE.updatedAt));
+      }
+      assert.deepEqual(erros, []);
+      await ctx.close();
+    }
+  });
+
+  test('(d) volta sozinho quando chega o online de hoje, sem recarregar', async () => {
+    const atual = {upd: '2026-10-13T10:30:00'};
+    const {page, ctx, erros} = await abre('normal', {entrar: {perfil: 'gc', gc: 'G1'}, aba: 'VOLUME', onlineCru: true,
+      troca: {'/data/online.json': t => comUpd(atual.upd)(t)}, antes: fixo(SP('2026-10-14', '10:00'))});
+    const sem = await page.$eval('#lista', e => e.innerHTML);
+    assert.equal((await estadoOnl(page)).vale, false);
+    await page.evaluate(() => { window.__marca = 1; });
+    atual.upd = '2026-10-14T09:45:00';
+    await page.evaluate(() => puxaOnline());
+    const e = await estadoOnl(page);
+    assert.deepEqual([e.vale, e.tag], [true, 'Online 09:45']);
+    assert.notEqual(await page.$eval('#lista', x => x.innerHTML), sem, 'os cards voltam a contar o online');
+    assert.equal(await page.evaluate(() => window.__marca), 1, 'sem recarregar');
+    // o mesmo que abrir com o online de hoje
+    const ref = await abre('normal', {entrar: {perfil: 'gc', gc: 'G1'}, aba: 'VOLUME', onlineCru: true,
+      troca: {'/data/online.json': comUpd('2026-10-14T09:45:00')}, antes: fixo(SP('2026-10-14', '10:00'))});
+    assert.equal(await page.$eval('#lista', x => x.innerHTML), await ref.page.$eval('#lista', x => x.innerHTML));
+    assert.deepEqual([...erros, ...ref.erros], []);
+    await ctx.close(); await ref.ctx.close();
+  });
+
+  test('(e) fechamento com online de outro dia: quadro Online "—" e o aviso (com o de hoje, "Fechamento <mês>")', async () => {
+    for(const [dia, velho] of [['2026-11-03', false], ['2026-11-04', true]]){
+      const {page, ctx, erros} = await abre('incfech', {entrar: {perfil: 'gc', gc: 'G1'}, aba: 'ICS_GC', onlineCru: true,
+        antes: fixo(SP(dia, '10:00'))});
+      const e = await estadoOnl(page);
+      const nums = await page.$$eval('#lista .ind[data-k]:not([data-k="VENDAZERO"]) .obox b', els => els.map(x => x.textContent));
+      assert.ok(nums.length > 0);
+      if(velho){
+        assert.equal(e.vale, false);
+        assert.equal(e.tag, 'Online de 03/11 10:30 · sem atualização hoje');
+        assert.deepEqual([...new Set(nums)], ['—'], 'quadro Online "—"');
+      } else {
+        assert.equal(e.vale, true);
+        assert.ok(/^Fechamento /.test(e.tag), e.tag);
+        assert.ok(nums.some(n => n !== '—'), 'o online de hoje no quadro');
+      }
+      assert.deepEqual(erros, []);
+      await ctx.close();
+    }
+  });
+
+  for(const largura of [360, 390, 1000, 1440]){
+    test(`(f) ${largura} px: tag com o aviso (curta no celular), sem rolagem lateral nem erro`, async () => {
+      const {page, ctx, erros} = await abre('normal', {entrar: {perfil: 'gc', gc: 'G1'}, aba: null, largura, altura: 844,
+        onlineCru: true, antes: fixo(SP('2026-10-14', '10:00'))});
+      const vis = await page.$$eval('#tagUpdEl > span:not(.pt)', els => els.filter(e => e.getClientRects().length > 0).map(e => e.textContent));
+      assert.deepEqual(vis, [largura < 1000 ? 'Online 13/10 10:30' : 'Online de 13/10 10:30 · sem atualização hoje']);
+      for(const a of ['EXEC', 'VOLUME', 'ICS_GC']){ await vaiAba(page, a); assert.ok(await semRolagemLateral(page), `${a}`); }
+      assert.deepEqual(erros, []);
+      await ctx.close();
     });
   }
 });
