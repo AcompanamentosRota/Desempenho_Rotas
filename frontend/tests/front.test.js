@@ -14399,6 +14399,374 @@ describe('Parte AV — Caderno do vendedor: frente e verso no navegador', {skip:
 });
 
 /* =====================================================================
+   Parte BA — Caderno: impressão por gerência em dois botões, seletor de páginas e "Imprimir" (KO, 07/12/2026).
+   "Caderno GC e SV" (o cadernoCompleto, só frente) e "Caderno das rotas" (o caderno do vendedor de todas as rotas com
+   página da gerência, frente e verso), cada um com o seletor de páginas e as saídas "Exportar PDF" e "Imprimir". Os
+   testes não geram PDF de verdade: um jsPDF e um html2canvas de mentira guardam o HTML de cada página fotografada, que
+   é comparado com o CAD.htmlPagina / CV.paginaHtml de hoje (a folha byte a byte). Variante 'cvverso' (rotas de 1, 20,
+   21, 60 e 61 clientes: rotas com nº ímpar de folhas e verso em branco), 'incfech' (fechamento) e 'sab' (dia não útil).
+   ===================================================================== */
+describe('Parte BA — Caderno: impressão por gerência, seletor de páginas e "Imprimir"', {skip: pular}, () => {
+  const TROCA_CV = {'/js/caderno_planilha_cv.js': CV_INV.planilhaCvTeste};
+  const escolhe = async (page, campo, valor) => {
+    if(campo === 'cadGc' && await page.$('#bosGcMenu')) await page.selectOption('#bosGcMenu', 'gc:' + valor);
+    else await page.selectOption('#' + campo, valor);
+    await page.waitForFunction(([c, v]) => document.getElementById(c).value === v, [campo, valor]);
+  };
+  async function abreBa(nome, op = {}){
+    const r = await abre(nome, {entrar: 'bo', ...op, troca: {...TROCA_CV, ...(op.troca || {})}});
+    await r.page.click('#boAba-caderno');
+    await r.page.waitForFunction(() => !document.getElementById('cad').hidden &&
+      document.getElementById('cadFolhas').innerHTML !== '');
+    return r;
+  }
+  // bibliotecas de mentira: cada página fotografada guarda o HTML do palco; o jsPDF guarda páginas, propriedades e o
+  // Duplex pedido; o arquivo vai para o window.__nomes no lugar de baixar
+  const FALSAS = () => {
+    window.__html = [];
+    window.html2canvas = async el => { window.__html.push(el.outerHTML);
+      return {width: 1, height: 1, toDataURL: () => 'data:image/jpeg;base64,AA'}; };
+    window.jspdf = {jsPDF: function(op){
+      this.op = op; this.pgs = []; this.imgs = 0; this.props = null; this.vp = null; this.auto = false;
+      this.addPage = (f, o) => this.pgs.push([f, o]);
+      this.addImage = () => { this.imgs++; };
+      this.setProperties = p => { this.props = p; };
+      this.viewerPreferences = v => { this.vp = v; };
+      this.autoPrint = () => { this.auto = true; };
+      // um blob que o iframe carrega no navegador de teste (o headless não tem o leitor de PDF)
+      this.output = () => { window.__pdf = {op: this.op, pgs: this.pgs, imgs: this.imgs, props: this.props, vp: this.vp,
+        auto: this.auto, html: window.__html.slice()};
+        return new Blob([`<p>pdf ${this.auto ? 'auto' : 'normal'}</p>`], {type: 'text/html'}); };
+    }};
+    window.__nomes = [];
+    RS.salvaPdf = async (blob, nome) => { window.__nomes.push(nome); return 'salvo'; };
+  };
+  // a página fotografada, sem o "Folha X de Y" (o folio conta o arquivo que sai) -> a folha em si
+  const semFolio = h => h.replace(/<div class="cadFolio">Folha \d+ de \d+<\/div>/, '');
+  const espera = page => page.waitForFunction(() => !document.querySelector('#cadImpGcSv[aria-busy], #cadImpRotas[aria-busy]')
+    && window.__pdf);
+  const abreSel = async (page, t) => {
+    await page.click(t === 'rotas' ? '#cadImpRotas' : '#cadImpGcSv');
+    await page.waitForFunction(() => !document.getElementById('cadSel').hidden);
+  };
+  const totalSel = page => page.evaluate(() => +document.getElementById('cadSelTotal').dataset.paginas);
+
+  test('(1) os dois botões em qualquer nível da tela, com a gerência escolhida; os de antes continuam', async () => {
+    const {page, ctx, erros} = await abreBa('cvverso');
+    await escolhe(page, 'cadGc', 'G2');
+    for(const nivel of ['gc', 'sv', 'cv']){
+      await escolhe(page, 'cadNivel', nivel);
+      const r = await page.evaluate(() => ['cadImpGcSv', 'cadImpRotas'].map(id => {
+        const b = document.getElementById(id); return [b.hidden, b.disabled, b.textContent, !!b.offsetParent];
+      }));
+      assert.deepEqual(r, [[false, false, 'Caderno GC e SV', true], [false, false, 'Caderno das rotas', true]], nivel);
+      // os de antes: #cadPdf fora do nível Vendedor, o do vendedor (com o escopo) dentro
+      assert.deepEqual(await page.evaluate(() => [document.getElementById('cadPdf').hidden,
+        document.getElementById('cadCvAcoes').hidden]), [nivel === 'cv', nivel !== 'cv'], nivel);
+    }
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(2) Caderno GC e SV: seletor por folha e por supervisão, tudo marcado = o PDF de hoje, só frente', async () => {
+    const {page, ctx, erros} = await abreBa('cvverso');
+    await escolhe(page, 'cadGc', 'G2');
+    await page.evaluate(FALSAS);
+    await abreSel(page, 'gcsv');
+    const P_ = payloadCad('cvverso');
+    const svs = CAD_INV.svsComFolha(P_, 'G2');
+    const sel = await page.evaluate(() => ({
+      dialogo: document.querySelector('#cadSel [role="dialog"]').getAttribute('aria-modal'),
+      tit: document.getElementById('cadSelTit').textContent, foco: document.activeElement.id,
+      grupos: [...document.querySelectorAll('#cadSelLista .cadSelGrupo')].map(g => g.dataset.g),
+      itens: [...document.querySelectorAll('#cadSelLista input[value]')].map(x => [x.value, x.checked]),
+      nota: document.getElementById('cadSelNota').textContent, n: CAD.paginas().pags.length,
+      total: document.getElementById('cadSelTotal').textContent}));
+    assert.equal(sel.dialogo, 'true');
+    assert.equal(sel.tit, 'Caderno GC e SV · GC.G2');
+    assert.equal(sel.foco, 'cadSelTodas', 'o foco entra na caixa');
+    assert.deepEqual(sel.grupos, ['GC.G2', ...svs], 'a gerência e cada supervisão com folha, na ordem do PDF');
+    assert.equal(sel.itens.length, sel.n, 'uma caixa por folha');
+    assert.ok(sel.itens.every(x => x[1]), 'abre com tudo marcado');
+    assert.equal(sel.total, `${sel.n} de ${sel.n} páginas marcadas`);
+    assert.match(sel.nota, /só frente/);
+    // exportar com tudo marcado = as mesmas páginas, na mesma ordem, do PDF de hoje (cada folha byte a byte)
+    await page.click('#cadSelPdf');
+    await espera(page);
+    const r = await page.evaluate(() => ({pdf: window.__pdf, nomes: window.__nomes, hoje: (() => {
+      const {pags} = CAD.paginas(); return pags.map((pg, i) => CAD.htmlPagina(pg, i + 1, pags.length)); })(),
+      foco: document.activeElement.id, aberto: !document.getElementById('cadSel').hidden}));
+    assert.equal(r.aberto, false, 'a caixa fecha ao gerar');
+    assert.equal(r.foco, 'cadImpGcSv', 'o foco volta ao botão');
+    assert.deepEqual(r.pdf.html, r.hoje, 'as páginas = as do PDF de hoje (folio incluído)');
+    assert.equal(r.pdf.imgs, sel.n);
+    assert.equal(r.pdf.op.orientation, 'portrait');
+    assert.deepEqual(r.pdf.vp, {Duplex: 'Simplex'}, 'só frente');
+    assert.equal(r.nomes[0], `Caderno_Vendas_G2_${P_.DATA_ONTEM.replace(/-/g, '')}_GC_SV.pdf`);
+    assert.match(r.pdf.props.title, /^Caderno de Vendas · G2 · dia útil /);
+    // seleção parcial: desmarcar uma supervisão tira exatamente as folhas dela, e o resto sai na ordem
+    await abreSel(page, 'gcsv');
+    const sv = svs[0];
+    await page.click(`#cadSelLista .cadSelGrupo[data-g="${sv}"] legend input`);
+    const parcial = await page.evaluate(sv => {
+      const {pags} = CAD.paginas(), fica = pags.filter(p => p.sv !== sv);
+      return {esperado: fica.map(p => [p.sv, p.tipo, p.folha.parte]), n: fica.length,
+        folhas: fica.map(pg => CAD.htmlPagina(pg, 1, 1))};
+    }, sv);
+    assert.equal(await totalSel(page), parcial.n);
+    // a caixa do grupo meio marcada quando só parte das folhas está marcada
+    await page.click(`#cadSelLista .cadSelGrupo[data-g="${sv}"] li:first-child input`);
+    assert.equal(await page.evaluate(sv => document.querySelector(`#cadSelLista .cadSelGrupo[data-g="${sv}"] legend input`)
+      .indeterminate, sv), true, 'meio marcada');
+    await page.click(`#cadSelLista .cadSelGrupo[data-g="${sv}"] li:first-child input`);
+    await page.evaluate(() => { window.__pdf = null; window.__html = []; });
+    await page.click('#cadSelPdf');
+    await espera(page);
+    const r2 = await page.evaluate(() => window.__pdf.html);
+    assert.equal(r2.length, parcial.n, 'sem as folhas da supervisão desmarcada');
+    assert.deepEqual(r2.map(semFolioJs), parcial.folhas.map(semFolioJs), 'as outras folhas, byte a byte e na ordem');
+    assert.deepEqual(r2.map(h => (/Folha (\d+) de (\d+)/.exec(h) || []).slice(1).join('/')),
+      r2.map((_, i) => `${i + 1}/${parcial.n}`), 'Folha X de Y do arquivo que sai');
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+  const semFolioJs = semFolio;
+
+  test('(3) Caderno das rotas: tudo marcado = o PDF de hoje de todas as rotas da gerência, rotas em página ímpar', async () => {
+    const {page, ctx, erros} = await abreBa('cvverso');
+    const tabela = [];
+    for(const gc of ['G2', 'AT']){
+      await escolhe(page, 'cadGc', gc);
+      await page.evaluate(FALSAS);
+      await abreSel(page, 'rotas');
+      const s = await page.evaluate(gc => {
+        const hoje = CV.paginas(P, 'gc', {gc, sv: '', rota: ''});
+        const rotas = cadCvEscopoPdf(P, 'gc', gc, '', '').map(x => x.rota);
+        // o HTML como o navegador o serializa (o outerHTML do palco: <rect/> vira <rect></rect>)
+        const ser = h => { const t = document.createElement('div'); t.innerHTML = h; return t.firstElementChild.outerHTML; };
+        return {n: hoje.length, rotas, html: hoje.map((f, i) => ser(CV.paginaHtml(f, i + 1, hoje.length))),
+          vazios: hoje.filter(f => f.vazio).length, rotasHoje: hoje.map(f => f.rota),
+          itens: [...document.querySelectorAll('#cadSelLista input[value]')].map(x => [x.value, x.checked]),
+          small: [...document.querySelectorAll('#cadSelLista li small')].map(x => x.textContent),
+          total: document.getElementById('cadSelTotal').textContent,
+          nota: document.getElementById('cadSelNota').textContent};
+      }, gc);
+      assert.deepEqual(s.itens.map(x => x[0]), s.rotas, `${gc}: uma caixa por rota, na ordem da tela (supervisão -> rota)`);
+      assert.ok(s.itens.every(x => x[1]), `${gc}: tudo marcado`);
+      assert.equal(s.total, `${s.n} de ${s.n} páginas marcadas · ${s.rotas.length} de ${s.rotas.length} rotas`);
+      assert.match(s.nota, /frente e verso \(borda longa\)/);
+      assert.ok(s.small.some(t => /com verso em branco/.test(t)) === s.vazios > 0, `${gc}: o aviso do verso em branco`);
+      await page.click('#cadSelPdf');
+      await espera(page);
+      const r = await page.evaluate(() => ({pdf: window.__pdf, nomes: window.__nomes}));
+      assert.deepEqual(r.pdf.html, s.html, `${gc}: = a concatenação das rotas de hoje, byte a byte`);
+      assert.equal(r.pdf.op.orientation, 'landscape');
+      assert.deepEqual(r.pdf.vp, {Duplex: 'DuplexFlipLongEdge'}, 'frente e verso, borda longa');
+      const P_ = payloadCad('cvverso'), d = (P_.CADERNO_CLIENTES || {}).DATA;
+      assert.equal(r.nomes[0], `Caderno_Vendedor_${gc}_${d ? d.replace(/-/g, '') : ''}_rotas.pdf`.replace('__', '_'));
+      assert.equal(s.n % 2, 0, `${gc}: total de páginas PAR`);
+      const ini = {}; s.rotasHoje.forEach((x, i) => { if(!(x in ini)) ini[x] = i + 1; });
+      assert.ok(Object.values(ini).every(i => i % 2 === 1), `${gc}: cada rota começa em página ímpar`);
+      tabela.push([gc, s.rotas.length, s.n, s.vazios]);
+    }
+    // seleção parcial: desmarcar uma rota tira só as folhas dela e as outras continuam em página ímpar
+    await escolhe(page, 'cadGc', 'G2');
+    await page.evaluate(FALSAS);
+    await abreSel(page, 'rotas');
+    const tira = await page.evaluate(() => cadCvEscopoPdf(P, 'gc', 'G2', '', '').map(x => x.rota)
+      .find(r => montaCadernoVendedor(P, {rotas: [{gc: 'G2', sv: cadCvEscopoPdf(P, 'gc', 'G2', '', '')
+        .find(x => x.rota === r).sv, rota: r}]}).folhas.some(f => f.vazio)));
+    assert.ok(tira, 'uma rota com verso em branco');
+    await page.click(`#cadSelLista input[value="${tira}"]`);
+    const esp = await page.evaluate(tira => {
+      const fs = CV.paginas(P, 'gc', {gc: 'G2', sv: '', rota: ''}).filter(f => f.rota !== tira);
+      const ser = h => { const t = document.createElement('div'); t.innerHTML = h; return t.firstElementChild.outerHTML; };
+      return fs.map(f => ser(CV.folhaHtml(f, {pdf: true})));
+    }, tira);
+    assert.equal(await totalSel(page), esp.length);
+    await page.click('#cadSelPdf');
+    await espera(page);
+    const h = await page.evaluate(() => window.__pdf.html);
+    assert.deepEqual(h.map(x => /data-rota="([^"]+)"/.exec(x)[1]).includes(tira), false, 'a rota desmarcada saiu');
+    assert.deepEqual(h.map(x => x.replace(/^<div class="cadCvPag"[^>]*>/, '').replace(/<div class="cadFolio">.*$/, '')), esp,
+      'as outras folhas, byte a byte');
+    const ini = {}; h.forEach((x, i) => { const r = /data-rota="([^"]+)"/.exec(x)[1]; if(!(r in ini)) ini[r] = i + 1; });
+    assert.ok(Object.values(ini).every(i => i % 2 === 1) && h.length % 2 === 0, 'rotas em página ímpar, total par');
+    console.log('# Parte BA | GC | rotas | páginas das rotas | versos em branco |');
+    for(const l of tabela) console.log(`# | ${l.join(' | ')} |`);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(4) nenhuma marcada desliga as saídas; ESC fecha; o foco fica preso na caixa', async () => {
+    const {page, ctx, erros} = await abreBa('cvverso');
+    await escolhe(page, 'cadGc', 'G2');
+    await abreSel(page, 'gcsv');
+    await page.click('#cadSelNenhuma');
+    assert.deepEqual(await page.evaluate(() => [document.getElementById('cadSelPdf').disabled,
+      document.getElementById('cadSelImprime').disabled, document.getElementById('cadSelTotal').textContent]),
+      [true, true, `0 de ${await page.evaluate(() => CAD.paginas().pags.length)} páginas marcadas`]);
+    await page.click('#cadSelTodas');
+    assert.equal(await page.evaluate(() => document.getElementById('cadSelPdf').disabled), false);
+    // Tab no último controle volta ao primeiro; Shift+Tab no primeiro vai ao último
+    await page.focus('#cadSelPdf');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'cadSelX');
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'cadSelPdf');
+    for(let i = 0; i < 40; i++){
+      await page.keyboard.press('Tab');
+      assert.ok(await page.evaluate(() => document.getElementById('cadSel').contains(document.activeElement)), 'foco preso');
+    }
+    await page.keyboard.press('Escape');
+    assert.deepEqual(await page.evaluate(() => [document.getElementById('cadSel').hidden, document.activeElement.id]),
+      [true, 'cadImpGcSv']);
+    // clique fora da caixa também fecha
+    await abreSel(page, 'gcsv');
+    await page.mouse.click(3, 3);
+    assert.equal(await page.evaluate(() => document.getElementById('cadSel').hidden), true);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  for(const [nome, mot] of [['incfech', /fechamento do mês/], ['sab', /dia não útil/]]){
+    test(`(5) ${nome}: "Caderno das rotas" desligado com o motivo; "Caderno GC e SV" continua`, async () => {
+      const {page, ctx, erros} = await abreBa(nome);
+      const r = await page.evaluate(() => ['cadImpGcSv', 'cadImpRotas'].map(id => {
+        const b = document.getElementById(id); return [b.hidden, b.disabled, b.title];
+      }));
+      assert.deepEqual(r[0].slice(0, 2), [false, false]);
+      assert.deepEqual(r[1].slice(0, 2), [false, true]);
+      assert.match(r[1][2], mot);
+      await page.evaluate(() => CAD.impressao.abre('rotas'));
+      assert.equal(await page.evaluate(() => !document.getElementById('cadSel') || document.getElementById('cadSel').hidden),
+        true, 'não abre');
+      await abreSel(page, 'gcsv');
+      assert.ok(await totalSel(page) > 0);
+      assert.deepEqual(erros, []);
+      await ctx.close();
+    });
+  }
+
+  // espião do print(): o contentWindow de todo iframe ganha um print() que conta (e lança, se pedido)
+  const ESPIAO = lanca => {
+    window.__prints = []; window.__abertas = []; window.__urls = [];
+    const cou = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = b => { const u = cou(b); window.__urls.push([u, b]); return u; };
+    const d = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow');
+    Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', {configurable: true, get(){
+      const w = d.get.call(this);
+      if(w) w.print = () => { window.__prints.push(this.src); if(lanca) throw new Error('sem impressão'); };
+      return w; }});
+    window.open = (u, alvo) => { window.__abertas.push([u, alvo]);
+      return window.__bloqueia ? null : {closed: false, location: {href: u}, close(){}}; };
+  };
+  const imprime = async page => {
+    await page.evaluate(() => { window.__pdf = null; window.__prints = []; window.__abertas = []; });
+    await page.click('#cadSelImprime');
+    await espera(page);
+    await page.waitForFunction(() => document.querySelector('#cadImpGcSv, #cadImpRotas') &&
+      /impressão|aba|baixado/i.test(document.getElementById('cadMsg').textContent));
+  };
+
+  test('(6) "Imprimir": o PDF num iframe oculto (blob:) e o print() dele; nada é baixado', async () => {
+    const {page, ctx, erros} = await abreBa('cvverso', {antes: p => p.addInitScript(() =>
+      Object.defineProperty(Navigator.prototype, 'pdfViewerEnabled', {get: () => true}))});
+    await escolhe(page, 'cadGc', 'G2');
+    await page.evaluate(FALSAS);
+    await page.evaluate(ESPIAO, false);
+    for(const t of ['gcsv', 'rotas']){
+      await abreSel(page, t);
+      await imprime(page);
+      const r = await page.evaluate(async () => {
+        const fr = document.getElementById('cadImprime'), u = window.__urls.find(x => x[0] === fr.src);
+        return {src: fr.src, prints: window.__prints, nomes: window.__nomes.slice(), abertas: window.__abertas,
+          blob: u ? await u[1].text() : null, oculto: getComputedStyle(fr).visibility, msg: document.getElementById('cadMsg').textContent};
+      });
+      assert.match(r.src, /^blob:/, `${t}: iframe com o blob`);
+      assert.equal(r.blob, '<p>pdf normal</p>', `${t}: o iframe recebeu o PDF gerado`);
+      assert.deepEqual(r.prints, [r.src], `${t}: print() chamado uma vez, no iframe`);
+      assert.deepEqual(r.abertas, [], `${t}: nenhuma aba nova`);
+      assert.deepEqual(r.nomes, [], `${t}: nada baixado`);
+      assert.equal(r.oculto, 'hidden');
+      assert.equal(r.msg, 'Janela de impressão do navegador aberta.');
+    }
+    assert.equal(await page.evaluate(() => document.querySelectorAll('#cadImprime').length), 1, 'um iframe só');
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(7) "Imprimir" quando o print() lança: o PDF abre numa aba nova (com autoPrint); aba bloqueada = baixa', async () => {
+    const {page, ctx, erros} = await abreBa('cvverso', {antes: p => p.addInitScript(() =>
+      Object.defineProperty(Navigator.prototype, 'pdfViewerEnabled', {get: () => true}))});
+    await escolhe(page, 'cadGc', 'G2');
+    await page.evaluate(FALSAS);
+    await page.evaluate(ESPIAO, true);
+    await abreSel(page, 'rotas');
+    await imprime(page);
+    let r = await page.evaluate(async () => ({prints: window.__prints.length, abertas: window.__abertas,
+      iframe: !!document.getElementById('cadImprime'), msg: document.getElementById('cadMsg').textContent,
+      blob: await (window.__urls.find(x => x[0] === (window.__abertas[0] || [])[0]) || [0, new Blob([''])])[1].text()}));
+    assert.equal(r.prints, 1, 'tentou o iframe');
+    assert.equal(r.iframe, false, 'o iframe sai');
+    assert.equal(r.abertas.length, 1);
+    assert.match(r.abertas[0][0], /^blob:/);
+    assert.equal(r.blob, '<p>pdf auto</p>', 'a aba recebe o PDF com o autoPrint');
+    assert.match(r.msg, /aba nova/);
+    await page.evaluate(() => { window.__bloqueia = true; });
+    await abreSel(page, 'gcsv');
+    await imprime(page);
+    r = await page.evaluate(() => ({nomes: window.__nomes, msg: document.getElementById('cadMsg').textContent}));
+    assert.match(r.nomes[0], /_GC_SV\.pdf$/, 'baixou');
+    assert.match(r.msg, /baixado/);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(8) navegador sem leitor de PDF embutido: a aba nova é aberta no CLIQUE e recebe o PDF depois', async () => {
+    const {page, ctx, erros} = await abreBa('cvverso', {antes: p => p.addInitScript(() =>
+      Object.defineProperty(Navigator.prototype, 'pdfViewerEnabled', {get: () => false}))});
+    await escolhe(page, 'cadGc', 'G2');
+    await page.evaluate(FALSAS);
+    await page.evaluate(ESPIAO, false);
+    await abreSel(page, 'gcsv');
+    await imprime(page);
+    const r = await page.evaluate(() => ({abertas: window.__abertas, prints: window.__prints.length,
+      iframe: !!document.getElementById('cadImprime'), msg: document.getElementById('cadMsg').textContent}));
+    assert.deepEqual(r.abertas.map(x => x[0]), [''], 'aberta vazia no clique (antes de gerar)');
+    assert.equal(r.prints, 0);
+    assert.equal(r.iframe, false);
+    assert.match(r.msg, /aba nova/);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(9) o seletor em 360/390/1000/1440 px: sem rolagem lateral, a lista rola por dentro', async () => {
+    for(const largura of [360, 390, 1000, 1440]){
+      const {page, ctx, erros} = await abreBa('cvverso', {largura, altura: 640});
+      await escolhe(page, 'cadGc', 'G2');
+      for(const t of ['gcsv', 'rotas']){
+        await abreSel(page, t);
+        const g = await page.evaluate(() => {
+          const c = document.querySelector('.cadSelCaixa').getBoundingClientRect(), l = document.getElementById('cadSelLista');
+          const pe = document.querySelector('.cadSelPe').getBoundingClientRect();
+          return {lateral: document.documentElement.scrollWidth - innerWidth, dentro: c.left >= 0 && c.right <= innerWidth + .5
+            && c.top >= 0 && c.bottom <= innerHeight + .5, peVisivel: pe.bottom <= innerHeight + .5,
+            listaLat: l.scrollWidth - l.clientWidth, rola: getComputedStyle(l).overflowY};
+        });
+        assert.ok(g.lateral <= 0, `${largura} ${t}: rolagem lateral ${g.lateral}`);
+        assert.ok(g.dentro && g.peVisivel, `${largura} ${t}: a caixa e os botões dentro da tela`);
+        assert.ok(g.listaLat <= 0, `${largura} ${t}: a lista não rola de lado`);
+        assert.equal(g.rola, 'auto');
+        await page.keyboard.press('Escape');
+      }
+      assert.deepEqual(erros, []);
+      await ctx.close();
+    }
+  });
+});
+
+/* =====================================================================
    Parte AT — Back Office para staff (backoffice_staff.js, 02/12/2026): menu lateral, faixa de filtros, Resumo com
    prioridades e as telas por item. Invariantes em backoffice_staff_invariantes.js (recontagem INDEPENDENTE do payload,
    as mesmas da conferência com dado real). A entrada pede só a senha e a gerência vem do filtro do menu (pedido da

@@ -533,6 +533,66 @@ function cadernoCompleto(P, gc){
   return out;
 }
 
+/* ---------- impressão por gerência (KO, 07/12/2026): o que vai em cada um dos dois arquivos ----------
+   PURAS (sem DOM, sem ONLINE, sem relógio), como o cadernoCompleto. Cada uma devolve as páginas do arquivo inteiro
+   (`pags`, na ordem de hoje) e os GRUPOS do seletor de páginas: cada grupo tem itens, e cada item diz QUAIS páginas
+   (índices em `pags`) ele leva. O arquivo sai com as páginas dos itens marcados, na ordem original (cadImpPaginas).
+   Nenhuma folha é montada de outro jeito: as páginas são os mesmos objetos que o PDF de hoje fotografa.
+   - cadImpGcSv: o "Caderno GC e SV" = o cadernoCompleto (GC Volume, GC Cobertura, depois cada supervisão com folha;
+     a só-Neutraliza fora, R-BO-12). Unidade de seleção = a FOLHA (impressão só frente).
+   - cadImpRotas: o "Caderno das rotas" = o caderno do vendedor de todas as rotas com página da gerência, na ordem da
+     tela (supervisão -> rota), cada rota com as frentes, os versos e o verso em branco quando ímpar (R-BO-10).
+     Unidade de seleção = a ROTA inteira (PREMISSA): toda rota tem nº PAR de páginas, então qualquer seleção mantém
+     cada rota começando numa página ímpar (frente) e a impressão frente e verso nunca desalinha. */
+const CAD_TIPO_FOLHA = {vol: 'Volume', cob: 'Cobertura'};
+function cadImpGcSv(P, gc){
+  const pags = cadernoCompleto(P, gc), grupos = [];
+  pags.forEach((it, i) => {
+    const id = it.nivel === 'gc' ? 'GC.' + gc : it.sv;
+    let g = grupos[grupos.length - 1];
+    if(!g || g.id !== id){
+      g = {id, rotulo: it.nivel === 'gc' ? 'GC.' + gc : `${it.sv} · ${cadPrimeiroNome(((P && P.NOME_SUPERVISOR) || {})[it.sv])}`,
+        itens: []};
+      grupos.push(g);
+    }
+    g.itens.push({id: `${id}|${it.tipo}|${it.folha.parte}`, rotulo: `${CAD_TIPO_FOLHA[it.tipo] || it.tipo} ` +
+      `${it.folha.parte}/${it.folha.partes}`, paginas: [i]});
+  });
+  return {tipo: 'gcsv', gc, pags, grupos};
+}
+function cadImpRotas(P, gc){
+  const alvo = cadCvEscopoPdf(P, 'gc', gc, '', '');
+  const m = montaCadernoVendedor(P, {rotas: alvo}), grupos = [];
+  let i = 0;
+  for(const r of m.rotas){
+    let g = grupos[grupos.length - 1];
+    if(!g || g.id !== r.sv){
+      g = {id: r.sv, rotulo: `${r.sv} · ${cadPrimeiroNome(((P && P.NOME_SUPERVISOR) || {})[r.sv])}`, itens: []};
+      grupos.push(g);
+    }
+    const n = r.folhas.length, cons = ((((P && P.DATA) || {})[gc] || {})[r.sv] || {})[r.rota] || {};
+    g.itens.push({id: r.rota, rotulo: `${r.rota} · ${cadPrimeiroNome(cons.consultor)}`,
+      paginas: Array.from({length: n}, (_, k) => i + k), branco: r.folhas.some(f => f.vazio)});
+    i += n;
+  }
+  return {tipo: 'rotas', gc, pags: m.folhas, grupos};
+}
+// as páginas dos itens marcados (`marcados` = Set de ids), na ordem original do arquivo
+function cadImpPaginas(imp, marcados){
+  const idx = new Set();
+  for(const g of imp.grupos) for(const it of g.itens) if(marcados.has(it.id)) it.paginas.forEach(p => idx.add(p));
+  return imp.pags.filter((_, i) => idx.has(i));
+}
+/* Por que o "Caderno das rotas" pode estar desligado: o caderno do vendedor não existe no fechamento do mês nem em dia
+   não útil (R-BO-09). Dia não útil = a regra do semDiaUtil() do app.js (o calendário só iguala DIA_HOJE e DIA_ONTEM
+   fora de dia útil), repetida aqui para o caderno.js não depender da ordem dos scripts. '' = ligado. */
+function cadImpRotasMotivo(P){
+  if(!P) return 'Sem dados';
+  if(P.FECHAMENTO) return 'Indisponível no fechamento do mês: o caderno do vendedor não existe (R-BO-09)';
+  if(P.DIA_HOJE === P.DIA_ONTEM) return 'Indisponível em dia não útil: o caderno do vendedor não existe (R-BO-09)';
+  return '';
+}
+
 /* Rodapé da folha: as definições das colunas, num lugar só. "Dif = Real − Meta" e "% = Real ÷ Meta" são as mesmas
    contas do montaCaderno — aqui é só o texto que explica a tabela ao leitor. A folha do vendedor (caderno_vendedor.js)
    repete o MESMO texto: por isso a constante fica fora do CAD. */
@@ -605,7 +665,9 @@ const CAD = (()=>{
         <select id="cadSv"></select></div>${temVendedor() ? `
       <div class="boCampo" id="cadCampoRota" hidden><label class="boRot" for="cadRota">Rota</label>
         <select id="cadRota"></select></div>` : ''}
-      <div class="cadAcoes"><button id="cadPdf" class="boBtn boPri" type="button">${esc(TXT.botao)}</button>${
+      <div class="cadAcoes"><button id="cadImpGcSv" class="boBtn boPri" type="button" aria-haspopup="dialog">${
+        esc(IMP.gcsv.botao)}</button>${temVendedor() ? `<button id="cadImpRotas" class="boBtn boPri" type="button" ` +
+        `aria-haspopup="dialog">${esc(IMP.rotas.botao)}</button>` : ''}<button id="cadPdf" class="boBtn boPri" type="button">${esc(TXT.botao)}</button>${
         temVendedor() ? `<span class="cadCvAcoes" id="cadCvAcoes" hidden><label class="sr-only" for="cadCvEsc">` +
         `Escopo do PDF do vendedor</label><select id="cadCvEsc">${CV.ESCOPOS.map(([v, r]) =>
         `<option value="${v}">${esc(r)}</option>`).join('')}</select><button id="cadCvPdf" class="boBtn boPri" ` +
@@ -630,6 +692,8 @@ const CAD = (()=>{
     $$('cadPdf').onclick = () => exporta();     // sem o MouseEvent como 1º argumento
     if($$('cadRota')) $$('cadRota').onchange = ev => { ST = {...ST, rota: ev.target.value}; repinta(); };
     if($$('cadCvPdf')) $$('cadCvPdf').onclick = () => CV.exporta(P, $$('cadCvEsc').value, escopoCaderno());
+    $$('cadImpGcSv').onclick = () => abreSel('gcsv');
+    if($$('cadImpRotas')) $$('cadImpRotas').onclick = () => abreSel('rotas');
   }
   function pintaFiltros(){
     const g = $$('cadGc');
@@ -829,6 +893,263 @@ const CAD = (()=>{
     }
   }
 
+  /* ---------- impressão por gerência: dois botões, seletor de páginas e "Imprimir" (KO, 07/12/2026) ----------
+     "Caderno GC e SV" (cadImpGcSv, só frente) e "Caderno das rotas" (cadImpRotas, frente e verso) valem para a
+     gerência do #cadGc em QUALQUER nível da tela. Cada um abre o SELETOR DE PÁGINAS (uma caixa do próprio painel,
+     nunca confirm/prompt do navegador), com tudo marcado, e dali sai o PDF ("Exportar PDF") ou a janela de impressão
+     do navegador ("Imprimir"). As folhas são as MESMAS do PDF de hoje (CAD.htmlPagina / CV.paginaHtml, byte a byte): muda
+     só QUAIS vão para o arquivo e COMO ele sai. Os botões de antes (#cadPdf e o do vendedor) continuam como eram. */
+  const IMP = {
+    gcsv: {botao: 'Caderno GC e SV', tit: 'Caderno GC e SV',
+      dica: 'Folhas da gerência e de cada supervisão (PDF ou impressão, só frente)', arq: '_GC_SV',
+      nota: 'Impressão só frente. Cada folha é uma página A4 retrato.'},
+    rotas: {botao: 'Caderno das rotas', tit: 'Caderno das rotas',
+      dica: 'Caderno do vendedor de todas as rotas da gerência (PDF ou impressão, frente e verso)', arq: '_rotas',
+      nota: 'Marque frente e verso (borda longa) na impressora. Cada rota começa numa frente; a rota com nº ímpar ' +
+        'de folhas leva um verso só com o cabeçalho.'},
+    imprimir: 'Imprimir', exportar: 'Exportar PDF',
+    aba: ['PDF aberto em outra aba', 'Este navegador não imprime direto daqui: o PDF abriu numa aba nova; imprima por lá.'],
+    baixado: ['PDF baixado', 'O navegador bloqueou a aba nova: o PDF foi baixado; imprima pelo arquivo.'],
+    impresso: ['Janela de impressão aberta', 'Janela de impressão do navegador aberta.'],
+  };
+  let SEL = null;            // {imp, marcados: Set, volta: elemento que abriu}
+  const btnImp = t => $$(t === 'rotas' ? 'cadImpRotas' : 'cadImpGcSv');
+  function pintaImp(){
+    const a = $$('cadImpGcSv'), b = $$('cadImpRotas');
+    if(a && !a.hasAttribute('aria-busy')){ a.hidden = !ST.gc; a.disabled = false; a.textContent = IMP.gcsv.botao; a.title = IMP.gcsv.dica; }
+    if(b && !b.hasAttribute('aria-busy')){
+      const mot = cadImpRotasMotivo(P);
+      b.hidden = !ST.gc; b.textContent = IMP.rotas.botao; b.disabled = !!mot; b.title = mot || IMP.rotas.dica;
+    }
+  }
+  const imp = t => t === 'rotas' ? cadImpRotas(P, ST.gc) : cadImpGcSv(P, ST.gc);
+  const pl = (n, um, muitos) => `${n} ${n === 1 ? um : muitos}`;
+
+  function caixaSel(){
+    let el = $$('cadSel');
+    if(el) return el;
+    el = document.createElement('div');
+    el.className = 'cadSel'; el.id = 'cadSel'; el.hidden = true;
+    el.innerHTML = `<div class="cadSelCaixa" role="dialog" aria-modal="true" aria-labelledby="cadSelTit"
+        aria-describedby="cadSelNota">
+      <div class="cadSelCab"><h2 class="cadSelTit" id="cadSelTit"></h2>
+        <button type="button" class="cadSelX" id="cadSelX" aria-label="Fechar">×</button></div>
+      <p class="cadSelNota" id="cadSelNota"></p>
+      <div class="cadSelTodos"><button type="button" class="boBtn" id="cadSelTodas">Marcar todas</button>` +
+        `<button type="button" class="boBtn" id="cadSelNenhuma">Desmarcar todas</button></div>
+      <div class="cadSelLista" id="cadSelLista"></div>
+      <p class="cadSelTotal" id="cadSelTotal" role="status" aria-live="polite"></p>
+      <div class="cadSelPe"><button type="button" class="boBtn" id="cadSelCancela">Cancelar</button>` +
+        `<button type="button" class="boBtn" id="cadSelImprime">${esc(IMP.imprimir)}</button>` +
+        `<button type="button" class="boBtn boPri" id="cadSelPdf">${esc(IMP.exportar)}</button></div>
+    </div>`;
+    document.body.appendChild(el);
+    el.addEventListener('mousedown', ev => { if(ev.target === el) fechaSel(true); });   // clique fora da caixa
+    el.addEventListener('keydown', teclaSel);
+    el.addEventListener('change', ev => {
+      const x = ev.target; if(!SEL || x.type !== 'checkbox') return;
+      if(x.dataset.grupo != null){
+        const g = SEL.imp.grupos[+x.dataset.grupo];
+        for(const it of g.itens) x.checked ? SEL.marcados.add(it.id) : SEL.marcados.delete(it.id);
+      }else x.checked ? SEL.marcados.add(x.value) : SEL.marcados.delete(x.value);
+      pintaMarcas();
+    });
+    $$('cadSelX').onclick = $$('cadSelCancela').onclick = () => fechaSel(true);
+    $$('cadSelTodas').onclick = () => { marcaTodas(true); };
+    $$('cadSelNenhuma').onclick = () => { marcaTodas(false); };
+    $$('cadSelPdf').onclick = () => saiDoSel('pdf');
+    $$('cadSelImprime').onclick = () => saiDoSel('imprimir');
+    return el;
+  }
+  function marcaTodas(on){
+    if(!SEL) return;
+    for(const g of SEL.imp.grupos) for(const it of g.itens) on ? SEL.marcados.add(it.id) : SEL.marcados.delete(it.id);
+    pintaMarcas();
+  }
+  // estado das caixas (a do grupo fica "meio marcada" com parte dos itens), o total e os botões de saída
+  function pintaMarcas(){
+    const {imp: I, marcados} = SEL;
+    I.grupos.forEach((g, gi) => {
+      const n = g.itens.filter(it => marcados.has(it.id)).length, cx = $$('cadSelLista').querySelector(`[data-grupo="${gi}"]`);
+      cx.checked = n === g.itens.length; cx.indeterminate = n > 0 && n < g.itens.length;
+    });
+    for(const cx of $$('cadSelLista').querySelectorAll('input[value]')) cx.checked = marcados.has(cx.value);
+    const pags = cadImpPaginas(I, marcados).length, tot = I.pags.length;
+    let txt = `${pags} de ${pl(tot, 'página marcada', 'páginas marcadas')}`;
+    if(I.tipo === 'rotas'){
+      const rs = I.grupos.flatMap(g => g.itens), m = rs.filter(it => marcados.has(it.id)).length;
+      txt += ` · ${m} de ${pl(rs.length, 'rota', 'rotas')}`;
+    }
+    $$('cadSelTotal').textContent = txt;
+    $$('cadSelTotal').dataset.paginas = pags;
+    $$('cadSelPdf').disabled = $$('cadSelImprime').disabled = pags === 0;
+  }
+  function listaSel(I){
+    const rotas = I.tipo === 'rotas';
+    return I.grupos.map((g, gi) => {
+      const nPag = g.itens.reduce((a, it) => a + it.paginas.length, 0);
+      return `<fieldset class="cadSelGrupo" data-g="${esc(g.id)}"><legend><label class="cadSelLin">` +
+        `<input type="checkbox" data-grupo="${gi}"><b>${esc(g.rotulo)}</b></label>` +
+        `<small>${rotas ? pl(g.itens.length, 'rota', 'rotas') + ' · ' : ''}${pl(nPag, 'folha', 'folhas')}</small></legend>` +
+        `<ul>${g.itens.map(it => `<li><label class="cadSelLin"><input type="checkbox" value="${esc(it.id)}">` +
+          `<span>${esc(it.rotulo)}</span></label>${rotas ? `<small>${pl(it.paginas.length, 'folha', 'folhas')}${
+            it.branco ? ' · com verso em branco' : ''}</small>` : ''}</li>`).join('')}</ul></fieldset>`;
+    }).join('') || '<p class="cadSelVazio">Nada para imprimir nesta gerência.</p>';
+  }
+  function abreSel(tipo){
+    if(!ativo() || !P || !ST || !ST.gc || ocupado || (typeof CV !== 'undefined' && CV.ocupado && CV.ocupado())) return;
+    if(tipo === 'rotas' && (!temVendedor() || cadImpRotasMotivo(P))) return;
+    const I = imp(tipo), el = caixaSel(), T = IMP[tipo];
+    SEL = {imp: I, marcados: new Set(I.grupos.flatMap(g => g.itens.map(it => it.id))), volta: btnImp(tipo)};
+    el.dataset.tipo = tipo;
+    $$('cadSelTit').textContent = `${T.tit} · GC.${ST.gc}`;
+    $$('cadSelNota').textContent = T.nota;
+    $$('cadSelLista').innerHTML = listaSel(I);
+    $$('cadSelLista').scrollTop = 0;
+    pintaMarcas();
+    el.hidden = false;
+    document.body.classList.add('cadSelAberto');
+    $$('cadSelTodas').focus();
+  }
+  function fechaSel(volta){
+    const el = $$('cadSel'); if(!el || el.hidden){ SEL = null; return; }
+    el.hidden = true; document.body.classList.remove('cadSelAberto');
+    const b = SEL && SEL.volta; SEL = null;
+    if(volta && b && document.contains(b)) b.focus();
+  }
+  // foco preso na caixa enquanto aberta; ESC fecha
+  function teclaSel(ev){
+    if(ev.key === 'Escape'){ ev.preventDefault(); fechaSel(true); return; }
+    if(ev.key !== 'Tab') return;
+    const f = [...$$('cadSel').querySelectorAll('button, input')].filter(x => !x.disabled && x.offsetParent !== null);
+    if(!f.length) return;
+    const i = f.indexOf(document.activeElement);
+    if(ev.shiftKey && i <= 0){ ev.preventDefault(); f[f.length - 1].focus(); }
+    else if(!ev.shiftKey && i === f.length - 1){ ev.preventDefault(); f[0].focus(); }
+  }
+  /* Onde o PDF num iframe oculto não imprime: iPhone/iPad (o Safari imprime a página, não o PDF) e navegador sem
+     leitor de PDF embutido (navigator.pdfViewerEnabled === false: Firefox com o pdf.js desligado, por exemplo). Aí o
+     PDF abre numa aba nova — que precisa ser aberta NO CLIQUE, antes de gerar, senão o bloqueador de janelas a barra. */
+  const semIframe = () => /iP(hone|ad|od)/.test(navigator.userAgent || '') ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) || navigator.pdfViewerEnabled === false;
+  function saiDoSel(modo){
+    if(!SEL) return;
+    const I = SEL.imp, pags = cadImpPaginas(I, SEL.marcados);
+    if(!pags.length) return;
+    const janela = modo === 'imprimir' && semIframe() ? window.open('', '_blank') : null;
+    fechaSel(true);
+    geraImp(I, pags, modo, janela);
+  }
+  function tiraIframe(){
+    const fr = $$('cadImprime'); if(!fr) return;
+    if(fr.dataset.url) URL.revokeObjectURL(fr.dataset.url);
+    fr.remove();
+  }
+  // o PDF num iframe oculto (blob:) e a janela de impressão do navegador; o iframe fica até a próxima impressão
+  function imprimeIframe(blob){
+    return new Promise((ok, falha) => {
+      tiraIframe();
+      const fr = document.createElement('iframe'), url = URL.createObjectURL(blob);
+      fr.id = 'cadImprime'; fr.className = 'cadImprime'; fr.title = 'Caderno para imprimir';
+      fr.setAttribute('aria-hidden', 'true'); fr.tabIndex = -1; fr.dataset.url = url;
+      const t = setTimeout(() => falha(new Error('o PDF não carregou')), 20000);
+      fr.onload = () => {
+        clearTimeout(t);
+        try{ const w = fr.contentWindow; w.focus(); w.print(); ok(); }catch(e){ falha(e); }
+      };
+      fr.src = url;
+      document.body.appendChild(fr);
+    });
+  }
+  /* "Imprimir": iframe + print(); onde não dá (ou o print lança), o PDF numa aba nova — com o autoPrint do jsPDF, que
+     pede a impressão ao abrir nos leitores que obedecem —; com a aba bloqueada, o PDF é baixado. Não existe impressão
+     "silenciosa": o navegador sempre mostra a janela de impressão. */
+  async function imprime(pdf, blob, nomeArq, janela){
+    if(!janela){
+      try{ await imprimeIframe(blob); return 'impresso'; }catch(e){ tiraIframe(); }
+    }
+    let b2 = blob;
+    try{ if(pdf.autoPrint){ pdf.autoPrint(); b2 = pdf.output('blob'); } }catch(e){ b2 = blob; }
+    const url = URL.createObjectURL(b2);
+    let w = janela;
+    try{ if(w && !w.closed) w.location.href = url; else w = window.open(url, '_blank'); }catch(e){ w = null; }
+    if(!w){ URL.revokeObjectURL(url); await RS.salvaPdf(blob, nomeArq); return 'baixado'; }
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
+    return 'aba';
+  }
+  function avisaImp(b, rot, curta, longa){
+    const el = $$('cadMsg'); if(el) el.textContent = longa || curta;
+    if(!b) return;
+    b.textContent = curta; clearTimeout(avisaImp.t);
+    avisaImp.t = setTimeout(() => { if(!b.hasAttribute('aria-busy')) b.textContent = rot; }, 5000);
+  }
+  /* A geração: o molde do exporta() (palco fora da tela, fontes carregadas, html2canvas escala 1,5, JPEG 0,85, uma página
+     por vez com o progresso no botão, `ocupado`), só com as páginas marcadas, na ordem original. "Folha X de Y" conta o
+     arquivo que sai. Nome e propriedades = os de hoje, com o sufixo _GC_SV / _rotas; a data é a do PAYLOAD (R-RIT-02). */
+  async function geraImp(I, pags, modo, janela){
+    if(ocupado || !P) return;
+    const rotas = I.tipo === 'rotas', T = IMP[I.tipo], b = btnImp(I.tipo), n = pags.length, gc = I.gc;
+    const larg = rotas ? CAD_CV.larg : LARG, orient = rotas ? 'landscape' : 'portrait';
+    const altDe = pg => rotas ? pg.altura : pg.alt;
+    const html = (pg, i) => rotas ? CV.paginaHtml(pg, i, n) : paginaHtml(pg, i, n);
+    ocupado = true;
+    // o botão fica FOCÁVEL durante a geração (o foco volta para ele quando a caixa fecha): aria-disabled no lugar do
+    // disabled; um 2º clique não faz nada porque `ocupado` já é true
+    if(b){ b.setAttribute('aria-disabled', 'true'); b.setAttribute('aria-busy', 'true'); b.textContent = 'Preparando…'; }
+    let palco = null, msg = '', longa = '';
+    try{
+      if(document.fonts) await document.fonts.ready;
+      try{
+        await Promise.all([RS.carregaScript(CONFIG.CDN.html2canvas, 'html2canvas'),
+                           RS.carregaScript(CONFIG.CDN.jspdf, 'jspdf')]);
+      }catch(err){ msg = TXT.semConexao; if(janela) janela.close(); return; }
+      palco = document.createElement('div');
+      palco.className = rotas ? 'cad-palco cadCvPalco' : 'cad-palco'; palco.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(palco);
+      const pdf = new window.jspdf.jsPDF({orientation: orient, unit: 'px', format: [larg, altDe(pags[0])],
+        hotfixes: ['px_scaling'], compress: true});
+      for(let i = 0; i < n; i++){
+        const alt = altDe(pags[i]);
+        if(b) b.textContent = `Gerando ${i + 1}/${n}`;
+        palco.innerHTML = html(pags[i], i + 1);
+        let canvas = await html2canvas(palco.firstElementChild, {scale: ESCALA, backgroundColor: '#ffffff',
+          useCORS: true, width: larg, height: alt, windowWidth: larg, windowHeight: alt, logging: false});
+        if(i > 0) pdf.addPage([larg, alt], orient);
+        pdf.addImage(canvas.toDataURL('image/jpeg', QUALIDADE), 'JPEG', 0, 0, larg, alt);
+        canvas.width = canvas.height = 0; canvas = null;
+        await espera();
+      }
+      palco.remove(); palco = null;
+      /* frente e verso: o PDF pede "frente e verso, borda longa" (/Duplex DuplexFlipLongEdge) no caderno das rotas e
+         "só frente" (/Simplex) no de GC e SV; o leitor de PDF do Chrome e do Edge usa isso como padrão da janela de
+         impressão quando a impressora tem frente e verso. Onde o leitor ignora, vale a linha do seletor. */
+      if(pdf.viewerPreferences) pdf.viewerPreferences({Duplex: rotas ? 'DuplexFlipLongEdge' : 'Simplex'});
+      let titulo, nomeArq;
+      if(rotas){
+        titulo = `Caderno do Vendedor · ${gc} · dia útil ${P.DIA_ONTEM}/${P.TOTAL_DIAS_UTEIS}`;
+        nomeArq = `Caderno_Vendedor_${gc.replace(/[^\w.+-]+/g, '_')}_${CV.diaArq(P)}${T.arq}.pdf`;
+      }else{
+        const curta = curtaDe(P.DATA_ONTEM);
+        titulo = `Caderno de Vendas · ${gc} · dia útil ${P.DIA_ONTEM}/${P.TOTAL_DIAS_UTEIS}` +
+          (curta ? ' · dados até ' + curta : '');
+        nomeArq = `Caderno_Vendas_${gc.replace(/[^\w.+-]+/g, '_')}_${RT.diaArq()}${T.arq}.pdf`;
+      }
+      pdf.setProperties({title: titulo, author: 'Comercial Bandeirantes'});
+      const blob = pdf.output('blob');
+      if(modo === 'imprimir'){
+        const r = await imprime(pdf, blob, nomeArq, janela);
+        [msg, longa] = IMP[r];
+      }else if(await RS.salvaPdf(blob, nomeArq) === 'salvo'){ msg = 'PDF salvo'; longa = 'PDF salvo: ' + nomeArq; }
+    }catch(err){ msg = TXT.erro; if(janela) try{ janela.close(); }catch(e){} }
+    finally{
+      if(palco) palco.remove();
+      ocupado = false;
+      if(b){ b.removeAttribute('aria-busy'); b.removeAttribute('aria-disabled'); b.textContent = T.botao; }
+      pintaImp();
+      if(msg) avisaImp(b, T.botao, msg, longa);
+    }
+  }
+
   function render(){
     if(!ativo() || !P) return;
     if(!caixa()) return;
@@ -836,6 +1157,7 @@ const CAD = (()=>{
     ajusta();
     pintaFiltros();
     pintaBotao();
+    pintaImp();
     $$('cad').hidden = false;
     if(ST.nivel === 'cv' && temVendedor()){ renderVendedor(); return; }
     const m = montaCaderno(P, escopoCaderno());
@@ -873,6 +1195,8 @@ const CAD = (()=>{
     if(caixa()) liga();
   }
   function sai(){
+    fechaSel(false);
+    tiraIframe();
     ST = null;
     const el = $$('cad');
     if(el){ el.hidden = true; $$('cadFolhas').innerHTML = ''; }
@@ -881,5 +1205,8 @@ const CAD = (()=>{
   /* só o que o Back Office chama (entra/sai/render/estado) e o que os testes leem (escopoCaderno, monta e, do PDF,
      htmlPagina e paginas: a composição do caderno inteiro sem gerar o arquivo) */
   return {entra, sai, render, ativo, estado, escopoCaderno, monta: montaCaderno, exporta, htmlPagina: paginaHtml,
-    paginas: () => paginasDoCaderno(cadernoCompleto(P, ST.gc))};
+    paginas: () => paginasDoCaderno(cadernoCompleto(P, ST.gc)),
+    // impressão por gerência: o seletor aberto (ou não) e o que ele vai gerar, para os testes
+    impressao: {abre: abreSel, fecha: () => fechaSel(true), estado: () => SEL && {tipo: SEL.imp.tipo, gc: SEL.imp.gc,
+      marcados: [...SEL.marcados], paginas: cadImpPaginas(SEL.imp, SEL.marcados).length}, IMP}};
 })();
