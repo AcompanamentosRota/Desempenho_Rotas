@@ -1750,6 +1750,37 @@ body.boAtivo{padding-left:0}
 .cadCvPalco{width:1123px}
 .cadCvPag{position:relative;box-sizing:border-box;width:1123px;height:794px;overflow:hidden;background:#fff}
 .cadCvPag .cadCv{border:0;border-radius:0;box-shadow:none;height:100%}
+/* ---- Caderno: impressão por gerência (07/12/2026) — os dois botões, o seletor de páginas e o iframe da impressão ----
+   O seletor é uma caixa do próprio painel (role=dialog), centrada, que rola POR DENTRO (a lista) e nunca dá rolagem
+   lateral na página; o iframe da impressão fica fora da tela (não pode ser display:none, senão o PDF não desenha). */
+.cadAcoes{flex-wrap:wrap}
+body.cadSelAberto{overflow:hidden}
+.cadSel{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;
+  padding:12px;box-sizing:border-box}
+.cadSel[hidden]{display:none}
+.cadSelCaixa{box-sizing:border-box;width:min(560px,100%);max-height:100%;display:flex;flex-direction:column;gap:10px;
+  background:#fff;color:var(--txt);border-radius:12px;padding:16px;box-shadow:0 10px 40px rgba(0,0,0,.3);min-width:0}
+.cadSelCab{display:flex;align-items:flex-start;gap:10px}
+.cadSelTit{margin:0;font-size:var(--fs-card);font-weight:800;line-height:1.25;flex:1;min-width:0;overflow-wrap:anywhere}
+.cadSelX{font:inherit;font-size:22px;line-height:1;border:0;background:none;cursor:pointer;padding:2px 6px;color:var(--txt)}
+.cadSelNota{margin:0;font-size:var(--fs-legenda);color:var(--txt-apoio);overflow-wrap:anywhere}
+.cadSelTodos,.cadSelPe{display:flex;flex-wrap:wrap;gap:8px}
+.cadSelPe{justify-content:flex-end}
+.cadSelLista{flex:1 1 auto;min-height:80px;overflow-y:auto;overflow-x:hidden;border:1px solid var(--linha);border-radius:9px;
+  padding:4px 10px;overscroll-behavior:contain}
+.cadSelGrupo{border:0;margin:0;padding:6px 0;min-width:0}
+.cadSelGrupo+.cadSelGrupo{border-top:1px solid var(--linha)}
+.cadSelGrupo legend{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:0;width:100%}
+.cadSelGrupo ul{list-style:none;margin:2px 0 0;padding:0 0 0 24px;display:grid;gap:2px}
+.cadSelGrupo li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;min-width:0}
+.cadSelLin{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:var(--fs-legenda);min-width:0;
+  overflow-wrap:anywhere;padding:3px 0}
+.cadSelLin input{width:16px;height:16px;margin:0;flex:none;accent-color:var(--vermelho)}
+.cadSelGrupo small{font-size:var(--fs-legenda);color:var(--txt-apoio)}
+.cadSelTotal{margin:0;font-size:var(--fs-legenda);font-weight:700}
+.cadSelVazio{margin:8px 0;font-size:var(--fs-legenda)}
+.cadAcoes .boBtn[aria-disabled="true"]{cursor:default;opacity:.55}
+.cadImprime{position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden}
 /* fim do Caderno de Vendas */
 
 /* Back Office para staff */

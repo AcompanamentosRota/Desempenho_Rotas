@@ -1181,6 +1181,28 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `carteiraSimulada`) e o bloco "Caderno do vendedor com dado real" do `conferencia_real.test.js` ((1)-(8): células = a folha
   da SV em G2, AT, GU, RI e PO, as 213 rotas com página, 360-1440 px, composição do PDF, pior caso simulado e o antes x
   depois).
+- **Impressão por gerência: "Caderno GC e SV" e "Caderno das rotas" (KO, 07/12/2026; R-BO-07, R-BO-09, R-BO-10, R-BO-12;
+  README, "Impressão por gerência")**: só front, `caderno.js` (barra de ações e exportação) + CSS no bloco do Caderno.
+  `#cadImpGcSv` e `#cadImpRotas` (este só com o nível Vendedor disponível) na `.cadAcoes`, visíveis com gerência em
+  QUALQUER nível. Funções PURAS no topo: `cadImpGcSv(P, gc)` (= `cadernoCompleto`, um item por FOLHA, grupos "GC.xx" e
+  cada SV com folha) e `cadImpRotas(P, gc)` (= `montaCadernoVendedor` com `cadCvEscopoPdf(P,'gc',gc)`, um item por ROTA
+  com todas as folhas dela — PREMISSA: rota inteira, então toda rota segue começando em página ímpar), as duas
+  `{tipo, gc, pags, grupos:[{id, rotulo, itens:[{id, rotulo, paginas, branco?}]}]}`; `cadImpPaginas(imp, marcados)` = as
+  páginas marcadas na ordem original; `cadImpRotasMotivo(P)` = '' ou o motivo (fechamento; dia não útil =
+  `DIA_HOJE === DIA_ONTEM`, a regra do `semDiaUtil`) — com motivo o `#cadImpRotas` fica `disabled` com o motivo no `title`.
+  Seletor `#cadSel` (no `body`, `role=dialog` `aria-modal`, foco preso, ESC/clique fora/×/Cancelar fecham e o foco volta
+  ao botão; `#cadSelLista` rola por dentro; `#cadSelTotal[data-paginas]`; `#cadSelPdf`/`#cadSelImprime` desligados com 0
+  marcada), abre com tudo marcado; SEM o `confirm`. `geraImp` = o molde do `exporta()` só com as marcadas ("Folha X de Y"
+  do arquivo que sai; o botão fica com `aria-disabled`, não `disabled`, para o foco voltar a ele), `viewerPreferences`
+  `{Duplex: 'DuplexFlipLongEdge'}` nas rotas e `'Simplex'` no GC/SV; nomes `Caderno_Vendas_<GC>_<RT.diaArq()>_GC_SV.pdf` e
+  `Caderno_Vendedor_<GC>_<CV.diaArq(P)>_rotas.pdf`. "Imprimir" = `imprimeIframe` (`#cadImprime`, `blob:`, `visibility:
+  hidden`, nunca `display:none`; `contentWindow.print()`; fica até a próxima impressão ou o `sai`); `semIframe()` (iOS ou
+  `navigator.pdfViewerEnabled === false`) abre a aba nova NO CLIQUE; `print()` que lança ou `semIframe` = aba nova com
+  `autoPrint`; aba bloqueada = `RS.salvaPdf`. **Os botões de antes (`#cadPdf`, `#cadCvPdf` + `#cadCvEsc`) NÃO mudaram**
+  (com o `confirm` de sempre). `CAD.impressao` = {abre, fecha, estado, IMP} só para os testes. Testes: Parte BA do
+  front.test.js (bibliotecas de mentira que guardam o HTML de cada página; espião do `print` pelo getter do
+  `contentWindow`) e o bloco "Impressão por gerência com dado real" do conferencia_real.test.js (antes x depois contra
+  `25aa7d6`, `REF_PRE_IMP`).
 - **Aba Todos a Bordo ("Todos a Bordo 3.0", cobertura de cervejas; chave interna INCENTIVO, era "Incentivo" até
   21/10/2026)**: `M.GROUPS['INCENTIVO']` = CERVEJAS, INC HEINEKEN,
   INC EISENBAHN 600ML, INC HEINEKEN 600ML, CERVEJAS 600ML RETORNAVEL (CERVEJAS e CERVEJAS 600ML RETORNAVEL são os do ICS,

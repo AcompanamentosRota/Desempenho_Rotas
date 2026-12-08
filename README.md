@@ -593,6 +593,69 @@ datado de ontem, que é o que ele de fato mostra.
 caderno do mês fechado é justamente o que interessa imprimir, e a folha já troca `Tend. %`, `Ritmo` e `Dia` por
 `—` e põe `Fechamento <mês>` no cabeçalho.
 
+#### Impressão por gerência: "Caderno GC e SV" e "Caderno das rotas" (KO, 07/12/2026)
+
+Na barra da aba **Caderno de Vendas**, sempre que há uma gerência escolhida (em qualquer nível da tela), dois botões
+novos, cada um com o seu arquivo:
+
+- **Caderno GC e SV** — as folhas da gerência e de cada supervisão com folha, na ordem do PDF de antes
+  (`cadernoCompleto`: GC Volume, GC Cobertura, depois cada supervisão, Volume e Cobertura; a supervisão só de
+  Neutraliza fica fora, R-BO-12). Folhas A4 retrato (R-BO-07). **Só frente.**
+- **Caderno das rotas** — o caderno do vendedor de **todas** as rotas com página da gerência, na ordem da tela
+  (supervisão → rota), cada rota com as frentes, os versos e, quando o nº de folhas é ímpar, o verso só com o
+  cabeçalho (R-BO-09, R-BO-10). A4 paisagem. **Frente e verso**: toda rota começa numa página ímpar e o total é par.
+
+Cada botão abre o **seletor de páginas** (uma caixa do próprio painel, com teclado e leitor de tela: foco preso dentro,
+ESC ou clique fora fecham, o foco volta ao botão), com **tudo marcado**:
+
+- no Caderno GC e SV, uma caixa por **folha** ("Volume 1/1", "Cobertura 1/2"...) agrupadas em "GC.xx" e numa linha por
+  supervisão ("SV.G2.1 · <primeiro nome>"), com a caixa do grupo (que fica "meio marcada" com parte das folhas);
+- no Caderno das rotas, uma caixa por **rota** ("211 · <primeiro nome do consultor>", com "N folhas" e "com verso em
+  branco"), agrupadas por supervisão. A unidade de seleção é a ROTA inteira (PREMISSA da KO): como toda rota tem nº par
+  de páginas, qualquer seleção mantém cada rota começando numa frente;
+- "Marcar todas" / "Desmarcar todas" e o total ("N de M páginas marcadas", e no das rotas "· R de S rotas"). Nenhuma
+  marcada = "Exportar PDF" e "Imprimir" desligados. A contagem sai da quebra em folhas que já existe, sem desenhar nada;
+  por isso estes dois botões **não** perguntam "Exportar N páginas?".
+
+As duas saídas geram o MESMO PDF, só com as páginas marcadas, na ordem original, pelo molde de sempre (palco fora da
+tela, html2canvas escala 1,5, JPEG 0,85, uma página por vez, progresso no botão). "Folha X de Y" conta o arquivo que sai.
+
+- **Exportar PDF**: baixa (no celular, a folha de compartilhar). Nomes = os de antes com sufixo:
+  `Caderno_Vendas_<GC>_AAAAMMDD_GC_SV.pdf` (data do payload, `RT.diaArq()`) e `Caderno_Vendedor_<GC>_AAAAMMDD_rotas.pdf`
+  (data da `CADERNO_CLIENTES`, sem ela a do payload); nunca o relógio (R-RIT-02).
+- **Imprimir**: abre a **janela de impressão do navegador** sem baixar nada — o PDF vai num `iframe` oculto (`blob:`) e o
+  painel chama o `print()` dele. **Não existe impressão "silenciosa"**: o navegador sempre mostra a própria janela de
+  impressão (é onde se escolhe a impressora). Onde o iframe não imprime — iPhone/iPad (o Safari imprimiria a página, não
+  o PDF) e navegador sem leitor de PDF embutido (`navigator.pdfViewerEnabled === false`, ex.: Firefox com o leitor
+  desligado) — o PDF abre numa **aba nova** (aberta já no clique, para o bloqueador de janelas não a barrar), com o
+  pedido de impressão ao abrir (`autoPrint` do jsPDF), e a linha "o PDF abriu numa aba nova; imprima por lá". Se o
+  `print()` falhar, o mesmo; se a aba nova também for bloqueada, o PDF é baixado.
+- **Frente e verso**: o PDF das rotas leva `/Duplex /DuplexFlipLongEdge` (frente e verso, borda longa) e o de GC e SV
+  `/Simplex` nas preferências do documento (`viewerPreferences` do jsPDF). O leitor de PDF do **Chrome e do Edge**
+  (Windows; os dois usam o mesmo leitor) lê essa preferência como padrão da janela de impressão **quando a impressora
+  tem frente e verso** — isso não foi testado numa impressora real nesta etapa. Como nenhum navegador deixa a página
+  FORÇAR a opção, o seletor do Caderno das rotas sempre diz: "Marque **frente e verso (borda longa)** na impressora".
+
+**Fechamento e dia não útil** (R-BO-09): o caderno do vendedor não existe, então **Caderno das rotas** fica desligado,
+com o motivo no `title`; **Caderno GC e SV** continua (como o `#cadPdf`, que já funcionava no fechamento).
+
+**Os botões de antes continuam** (`#cadPdf` e o do vendedor com "a rota / todas as rotas da supervisão / todas as rotas
+da gerência"), gerando os mesmos arquivos de antes (conferido com dado real contra a main). Dois deles ficam
+redundantes — o `#cadPdf` (= Caderno GC e SV com tudo marcado) e a opção "todas as rotas da gerência" do vendedor (=
+Caderno das rotas com tudo marcado) — e **ficam** até a KO decidir; a rota e a supervisão do vendedor continuam úteis.
+
+**Nenhuma folha muda**: `montaCaderno`, `montaCadernoVendedor`, `cadernoCompleto` e o HTML de cada folha ficam byte a
+byte (as páginas são as do `CAD.htmlPagina` / `CV.paginaHtml`). Testes: Parte BA do `front.test.js` e o bloco "Impressão
+por gerência com dado real" do `conferencia_real.test.js`. Com o payload real de 07/12/2026 (dia útil 4/22):
+
+| GC | páginas GC/SV | rotas | páginas das rotas | versos em branco |
+|---|---|---|---|---|
+| G2 | 12 | 18 | 50 | 11 |
+| AT | 9 | 2 | 4 | 0 |
+| GU | 9 | 14 | 30 | 2 |
+| RI | 9 | 14 | 30 | 2 |
+| PO | 6 | 9 | 18 | 1 |
+
 ### Caderno do vendedor (tela e PDF)
 
 > Frente 2, PN-78 (R-BO-09, R-BO-10, R-BO-11, R-BO-12), 02/12/2026. Uma folha **A4 paisagem por rota**, impressa de
@@ -715,6 +778,8 @@ PDF" na falha), em **A4 paisagem** (1123 × 794 px). Nome `Caderno_Vendedor_<ROT
 **payload** (`CADERNO_CLIENTES.DATA`; sem ela, a do último dia útil fechado), título `Caderno do Vendedor · <escopo> ·
 dia útil D/T`, autor Comercial Bandeirantes e `Folha X de Y` do PDF inteiro no pé. Com o payload real de 02/12/2026
 (sem a carteira: uma folha + o verso por rota): G2 com 18 rotas = 36 páginas, GU 28, RI 28, PO 18.
+Desde 07/12/2026 há também o botão **Caderno das rotas**, em qualquer nível, com o seletor de páginas e o
+"Imprimir" (ver "Impressão por gerência", acima); este botão continua como era.
 
 **Matinal**, como o Caderno: só o `payload.json` (nada do `online.json` nem dos campos de hoje) e nenhum relógio — a
 data vem do payload. `montaCadernoVendedor(P, escopo)` é pura (sem DOM, sem `ONLINE`, sem `Date`).
