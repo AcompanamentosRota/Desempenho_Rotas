@@ -3451,8 +3451,9 @@ def caderno_clientes_conferencia(rel: Relatorio, cons: Consulta, estado: dict, a
     rel.p(f"Medida do VENDER (decisão da Karen, 01/12/2026): **`{M.MEDIDA_META_DIA_CLIENTE}` com "
           f"`DATA_MOVIMENTO` = hoje só no `$filter`, por `CD_CLIENTE` x agrupador** — a MESMA medida da meta do "
           f"dia da rota no painel —, em `M.MEDIDA_META_DIA_CLIENTE`. Abaixo, cada candidata do "
-          f"`$metadata` medida no MESMO filtro, na amostra {', '.join(E10_AMOSTRA)} (uma consulta por candidata, "
-          "nos 5 macros), para a decisão ser por número e não por nome de coluna.")
+          f"`$metadata` medida no MESMO filtro, na amostra {', '.join(E10_AMOSTRA)} (uma consulta por "
+          "candidata, nos 5 macros; uma gerência agrupada entra inteira no filtro, então a MO vem junto da "
+          "IT), para a decisão ser por número e não por nome de coluna.")
     amostra_gcs = [M.gc_origem(g) for g in E10_AMOSTRA]
     gcs_amostra = [g for g in gcs if M.codigo_gc(g) in amostra_gcs]
     # O aceite abaixo só pode julgar o que esta subseção MEDIU: as consultas das candidatas filtram
