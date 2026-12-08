@@ -617,6 +617,38 @@ class TestConferirE16(unittest.TestCase):
         self.assertEqual(self.ct.aceite_meta_dia(igual, {**painel, "R99": 0.0})[1], 20)
         self.assertEqual(self.ct.aceite_meta_dia(igual, {r: 0.0 for r in painel}), (0, 0, 0.0, False, []))
 
+    def test_aceite_so_julga_as_rotas_medidas(self):
+        """PN-88 (04/12/2026): a E16a consulta por cliente so a amostra, e o aceite nao pode julgar o resto.
+
+        Sem o escopo, cada rota fora da amostra entra como "0 x meta" e o veredito sai DIVERGE sem divergencia
+        nenhuma (foi o que aconteceu na rodada de 04/12: 28,1% com as 231 rotas, 0 fora na amostra).
+        """
+        amostra = {f"R{i:02d}" for i in range(20)}
+        painel = {r: 100.0 for r in amostra} | {f"X{i:02d}": 100.0 for i in range(211)}
+        por_cliente = {r: 100.0 for r in amostra}            # so a amostra foi medida por cliente
+        # (a) amostra batendo + rotas fora da amostra = OK, e so as 20 da amostra entram na conta
+        d, t, pct, passou, piores = self.ct.aceite_meta_dia(por_cliente, painel, amostra)
+        self.assertEqual((d, t, round(pct), passou, piores), (20, 20, 100, True, []))
+        # sem o escopo, as 211 de fora entram e o veredito desaba (o defeito que esta etapa conserta)
+        d0, t0, pct0, passou0, _ = self.ct.aceite_meta_dia(por_cliente, painel)
+        self.assertEqual((d0, t0, passou0), (20, 231, False))
+        self.assertLess(pct0, self.ct.ACEITE_E16_PCT)
+        # (b) rota DA AMOSTRA sem nenhuma linha por cliente continua contando como fora
+        d, t, pct, passou, piores = self.ct.aceite_meta_dia(
+            {r: v for r, v in por_cliente.items() if r != "R00"}, painel, amostra)
+        self.assertEqual((d, t, passou), (19, 20, True))      # 19/20 = 95%: passa, mas a rota aparece
+        self.assertEqual(len(piores), 1)
+        self.assertTrue(piores[0].startswith("R00"))
+        # (c) mais de 5% da amostra fora = DIVERGE
+        duas = {**por_cliente, "R00": 0.0, "R01": 90.0}
+        d, t, pct, passou, piores = self.ct.aceite_meta_dia(duas, painel, amostra)
+        self.assertEqual((d, t, round(pct), passou), (18, 20, 90, False))
+        self.assertEqual(len(piores), 2)
+        # escopo com rota que o painel nao tem (ou com meta do dia 0) nao infla o total
+        self.assertEqual(self.ct.aceite_meta_dia(por_cliente, painel, amostra | {"Z99"})[1], 20)
+        self.assertEqual(self.ct.aceite_meta_dia(por_cliente, {**painel, "R00": 0.0}, amostra)[1], 19)
+
+
     def test_insere_antes_da_secao_9(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:

@@ -489,12 +489,28 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   da rota do painel, com até **1 cx** de diferença, em pelo menos **95% das rotas** (`conferir_tendencia.
   aceite_meta_dia`, função pura, veredito OK/DIVERGE na E16a; `TOL_E16` e `ACEITE_E16_PCT`). A E16a passou a somar
   as candidatas **pelas duas rotas** (a do cliente e a da meta) e é a da meta que o aceite usa.
+  **O aceite julga SÓ as rotas que a E16a MEDIU** (PN-88, 04/12/2026): as consultas das candidatas filtram `CM.GC`
+  nas gerências de `E10_AMOSTRA` (G1, AP, IT — e a MO vem junto, porque a agrupada 'Gc. It_Mo' entra inteira no
+  filtro), então o `escopo` do `aceite_meta_dia` são as rotas dessas gerências (`siglas_medidas`/`rotas_medidas`).
+  Sem ele as outras ~180 rotas entravam como "0 x meta" e o veredito saía **DIVERGE 28,1%** sem nenhuma
+  divergência (rodada de 04/12, com 0 rotas fora na amostra). Rota DENTRO da amostra sem nenhuma linha por cliente
+  continua contando como fora: essa é divergência de verdade. `escopo=None` julga tudo (o padrão da função pura).
+  O `e16_caderno_clientes.json` ganhou `E16A.aceite.escopo` {gcs, rotas}; nenhuma outra seção, consulta ou campo
+  mudou.
   **PENDENTE, e não dá para medir hoje**: a `META_RECUPERAVEL_ROTA` veio **ZERADA em 202610, 202611 e 202612** — por
   rota E por cliente (a E16a de 01/12/2026 mediu: 13.760 linhas, 0 clientes com valor > 0) —, que é o mesmo motivo
   de o painel estar em fechamento. Enquanto ela estiver assim, o VENDER sai `null` em todos os clientes, com aviso
   (medido em 01/12: os 6.487 clientes com `null`, a chave em 165,9 KB em vez de 334,9 KB; o POSITIVAR e o B2B
   continuam inteiros). **Rodar o `gerar.py` e a E16 de novo num DIA ÚTIL de dezembro**, depois que o painel sair do
   fechamento, e conferir o veredito do aceite antes do merge.
+  Medido em **08/12/2026** (dia útil 6, fora do fechamento; rodada local com `--saida` fora do repositório): a
+  `META_RECUPERAVEL_ROTA` **já tem valor** neste mês e o aceite deu **OK — 65 de 65 rotas (100,0%)**, sobre as **68**
+  rotas da amostra (AP, G1, IT, MO; as 3 que ficam fora da conta são as ocultas das EV*, com meta do dia 0).
+  **Nenhuma** rota ficou fora da tolerância pela rota da META, então o veredito é OK também sem a MO (52 rotas). O
+  VENDER saiu inteiro: 223 rotas, 6.485 clientes, 2,41 pares por cliente e 261,1 KB. Com isso a pendência de "rodar
+  num dia útil de dezembro e conferir o veredito antes do merge" está cumprida. (Pela rota do CLIENTE, 4 rotas da
+  amostra ficam fora — 122, 124, 532, 533 —, o que é esperado: cliente transferido no mês leva a meta para a rota da
+  meta, e é por ela que o aceite soma.)
   Medido antes da troca, com a `META_NEG` (fica no registro porque é o número que sustenta a escolha da medida):
   Σ da meta do dia de TODOS os clientes = **683.027,5 cx = o `negHoje` bruto da rota, 100,0%** na BAND (95,1-100%
   por gerência), ou seja a consulta por cliente não perde nem inventa nada. **E a meta do dia NÃO é só dos clientes
