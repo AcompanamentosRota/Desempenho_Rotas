@@ -4063,7 +4063,9 @@ describe('Impressão por gerência com dado real (dois botões e seletor de pág
     await page.evaluate(() => { window.__pdf = null; window.__html = []; });
     await clica();
     await page.waitForFunction(() => window.__pdf && !document.querySelector('.cadAcoes [aria-busy]'), null, {timeout: 600000});
-    return page.evaluate(() => ({html: window.__pdf, nome: window.__nomes[window.__nomes.length - 1]}));
+    const r = await page.evaluate(() => ({html: window.__pdf, nome: window.__nomes[window.__nomes.length - 1]}));
+    // a coluna R. M.A saiu em 09/12/2026: as páginas dos dois lados são comparadas sem ela (CAD_INV.semRmaHtml)
+    return {...r, html: r.html.map(h => CAD_INV.semRmaHtml(h))};
   };
   const viaSeletor = (page, t, antesDeGerar) => gera(page, async () => {
     await page.click(t === 'rotas' ? '#cadImpRotas' : '#cadImpGcSv');
@@ -4080,7 +4082,7 @@ describe('Impressão por gerência com dado real (dois botões e seletor de pág
     {skip: (!daMain('js/caderno.js') && `sem o commit ${REF_PRE_IMP}`) || (P.FECHAMENTO && 'payload em fechamento')}, async () => {
     // a main: os dois botões de hoje (#cadPdf e o do vendedor com "todas as rotas da gerência")
     const velho = await abre(1440, undefined, {'/js/caderno.js': () => daMain('js/caderno.js'),
-      '/css/app.css': () => daMain('css/app.css')});
+      '/js/caderno_vendedor.js': () => daMain('js/caderno_vendedor.js'), '/css/app.css': () => daMain('css/app.css')});
     await entra(velho.page, {perfil: 'bo', gc: GCS[0]});
     await vaiCaderno(velho.page);
     velho.page.on('dialog', d => d.accept());
