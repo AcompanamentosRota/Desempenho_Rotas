@@ -159,10 +159,11 @@ before(async () => {
   }
   // aba Prêmia Band (Parte PB): o 'inc' / 'incfech' com a CADERNO_ITENS da Prêmia montada (montaPremia: G1 com os itens de
   // cobertura e o faturamento, um B2B negativo; G2 com os de volume); 'pbbat' = tudo batido na G1 e na G2; 'pbsem' e
-  // 'pbfechsem' = sem a chave CADERNO_ITENS; 'pbsemon' = o 'pb' com o online.json sem a itensCaderno (Parte PC)
+  // 'pbfechsem' = sem a chave CADERNO_ITENS; 'pbsemon' = o 'pb' com o online.json sem a itensCaderno (Parte PC); 'pbsab' =
+  // o 'pb' num sábado (DIA_ONTEM = DIA_HOJE, DIA_SEMANA 'Sábado': a meta do dia do B2B R$ vira "sem meta do dia")
   for(const [nome, origem, op] of [['pb', 'inc', {}], ['pbbat', 'inc', {bate: true}], ['pbsem', 'inc', {sem: true}],
                                    ['pbfech', 'incfech', {}], ['pbfechsem', 'incfech', {sem: true}],
-                                   ['pbsemon', 'inc', {semOnl: true}]]){
+                                   ['pbsemon', 'inc', {semOnl: true}], ['pbsab', 'inc', {sab: true}]]){
     const dir = path.join(tmp, nome);
     fs.mkdirSync(dir);
     const pp = JSON.parse(fs.readFileSync(path.join(DADOS[origem], 'payload.json'), 'utf-8'));
@@ -1572,15 +1573,21 @@ describe('Parte S — SEM_COMPRA_MES (chave nova e opcional do payload)', {skip:
 
   test('o sintético traz a lista: tamanho = semCompra e contém o SEM_COMPRA_HOJE', () => {
     const p = JSON.parse(fs.readFileSync(path.join(DADOS.normal, 'payload.json'), 'utf-8'));
-    /* a última, antes só das opcionais que vieram DEPOIS dela: MES_ANTERIOR (Etapa 8b), as duas do Caderno de
-       Vendas (PRE_VENDA e MES_ANT_CHEIO, Frente 2) e a CADERNO_ITENS (os itens da planilha, 27/11/2026). Esta
-       lista tem de crescer junto com o fim do payload: a CADERNO_ITENS ficou faltando nela e este teste falhava na
-       própria main desde 27/11 — o CI não pegou porque só roda a suíte do front em PR que toca `frontend/**`, e
-       aquela etapa era só de back-end. O mesmo valeria para a GERENTE_NOMES e a CADERNO_CLIENTES (o caderno do
-       vendedor, 01/12/2026), que também são só de back-end: entraram aqui na mesma etapa que as criou. */
+    /* a ordem que o CLAUDE.md documenta: a SEM_COMPRA_MES existe, vem DEPOIS da SEM_COMPRA_HOJE e, depois dela, só as
+       opcionais documentadas, NESTA ordem: MES_ANTERIOR (Etapa 8b), as duas do Caderno de Vendas (PRE_VENDA e
+       MES_ANT_CHEIO, Frente 2), a CADERNO_ITENS (os itens da planilha, 27/11/2026), as duas do caderno do vendedor
+       (GERENTE_NOMES e CADERNO_CLIENTES, 01/12/2026) e a COBERTOS_CADERNO (09/12/2026, a última desde o PR #91). Esta
+       lista tem de crescer junto com o fim do payload: a CADERNO_ITENS e a COBERTOS_CADERNO ficaram faltando nela e o
+       teste falhava na própria main — o CI só roda a suíte do front em PR que toca `frontend/**`, e aquelas etapas eram
+       só de back-end. Chave opcional ausente no payload não reprova; chave nova fora desta lista ou fora de ordem, sim. */
     const DEPOIS = ['MES_ANTERIOR', 'PRE_VENDA', 'MES_ANT_CHEIO', 'CADERNO_ITENS',
-                    'GERENTE_NOMES', 'CADERNO_CLIENTES'];
-    assert.equal(Object.keys(p).filter(k => !DEPOIS.includes(k)).at(-1), 'SEM_COMPRA_MES');
+                    'GERENTE_NOMES', 'CADERNO_CLIENTES', 'COBERTOS_CADERNO'];
+    const ks = Object.keys(p), iMes = ks.indexOf('SEM_COMPRA_MES'), iHoje = ks.indexOf('SEM_COMPRA_HOJE');
+    assert.ok(iMes >= 0, 'SEM_COMPRA_MES no payload');
+    assert.ok(iHoje >= 0 && iHoje < iMes, 'SEM_COMPRA_MES depois da SEM_COMPRA_HOJE');
+    const fim = ks.slice(iMes + 1);
+    assert.deepEqual(fim, DEPOIS.filter(k => fim.includes(k)), `depois da SEM_COMPRA_MES só as opcionais documentadas, em ordem: ${fim.join(' ')}`);
+    assert.ok(fim.includes('COBERTOS_CADERNO'), 'o sintético traz a COBERTOS_CADERNO (a última)');
     assert.deepEqual(Object.keys(p.SEM_COMPRA_MES), Object.keys(p.SEM_COMPRA_HOJE));
     for(const svs of Object.values(p.DATA)) for(const rotas of Object.values(svs)) for(const [r, d] of Object.entries(rotas)){
       const l = p.SEM_COMPRA_MES[r];
@@ -16874,8 +16881,9 @@ describe('Parte BF — Fechamentos dos 3 meses anteriores no Back Office', {skip
    em Sprite Individual = item com online e sem Real) e o online.json (o) com a itensCaderno da Prêmia: G111 Sprite
    [1º PV, que já comprou, e o 3º, novo], B2B [2º PV], faturamento −300 (devolução); G112 Sprite [2º PV], faturamento
    1.500 (no 'pbbat', +300: com a devolução a G111 não bateria); G211 Powerade 5 e Refri SS 4; G212 Refri SS 3. op.semOnl = o online.json sem a itensCaderno. */
-function montaPremia(p, {bate = false, sem = false, semOnl = false} = {}, o = null){
+function montaPremia(p, {bate = false, sem = false, semOnl = false, sab = false} = {}, o = null){
   if(sem){ delete p.CADERNO_ITENS; return; }
+  if(sab) Object.assign(p, {DIA_ONTEM: p.DIA_HOJE, DIA_SEMANA: 'Sábado'});
   const C = p.CADERNO_ITENS, R = C.ROTAS;
   const VOL = ['REFRI SS', 'REFRI SABORES ZERO', 'SUCOS', 'POWERADE', 'ARTD KO'], COB = ['SPRITE INDIVIDUAL', 'B2B'];
   const iv = k => C.IND_VOL.indexOf(k), ic = k => C.IND_COB.indexOf(k), iff = C.IND_FAT.indexOf('B2B');
@@ -16960,13 +16968,16 @@ describe('Parte PB — aba Prêmia Band e o selo BATEU! (KO, 09/12/2026)', {skip
       assert.equal(ks, await page.$eval('#lista .ind[data-k="KS TT"] .cl', el => el.textContent.replace(/\s+/g, ' ')), onde);
     }
     // B2B faturamento em R$ e negativo na G111 (devolução), com o online de hoje também negativo (−300): Real e Diferença
-    // (Real + online − Meta) negativos; caixa Online neutra com o R$ de hoje (Etapa B)
+    // (Real + online − Meta) negativos; caixa Online com o R$ de hoje e a meta do dia (Meta − Real) ÷ (T − DIA_ONTEM),
+    // vermelha (−300 abaixo dela; decisão da Karen de 09/12/2026)
     await vaiPara(page, {perfil: 'rota', gc: 'G1', rota: 'G111'}, 'PREMIA');
     await filtra(page, {aba: 'PREMIA'});
     const fat = await page.$eval('#lista .ind[data-k="PB itf B2B"]', el => ({cl: [...el.querySelectorAll('.cl > div')].map(d => d.textContent.trim()).join(' '),
-      obox: el.querySelector('.cr .obox').textContent.replace(/\s+/g, ' ').trim(), big: el.querySelector('.big').textContent}));
+      obox: el.querySelector('.cr .obox').textContent.replace(/\s+/g, ' ').trim(), big: el.querySelector('.big').textContent,
+      cor: el.querySelector('.cr .obox').className}));
     assert.equal(fat.cl, "Meta R$ 5.000 Real R$ -1.200 Diferença R$ -6.500");
-    assert.deepEqual([fat.obox, fat.big], ['R$ -300online hoje', '▼-24%']);
+    const mdFat = await page.evaluate(() => `R$ ${Math.round(6200 / (P.TOTAL_DIAS_UTEIS - P.DIA_ONTEM)).toLocaleString('pt-BR')}`);
+    assert.deepEqual([fat.obox, fat.big, fat.cor], [`R$ -300meta do dia ${mdFat}`, '▼-24%', 'obox no']);
     // cobertura da chave: "faltam X hoje" pela conta do gap (R-COB-06), oportunidades = a agenda de hoje fora do
     // COBERTOS_CADERNO, caixa Online com os clientes de hoje
     const sp = await page.$eval('#lista .ind[data-k="PB itc SPRITE INDIVIDUAL"]', el => [el.querySelector('.acao').textContent,
@@ -17246,7 +17257,10 @@ describe('Parte PC — Prêmia Band: online, oportunidades, listas e BATEU! com 
       const sp = await card(page, 'PB itc SPRITE INDIVIDUAL');
       assert.deepEqual([sp.onl, sp.ro, sp.dif], ['', '', 'Diferença -8'], onde);
       assert.match(sp.cr, /^Online — meta do dia \d+$/, onde);
-      assert.match((await card(page, 'PB itf B2B')).cr, /^Online — online hoje$/, onde);
+      // B2B R$ sem o online do item: a meta do dia continua, com a caixa neutra
+      const ft = await card(page, 'PB itf B2B');
+      assert.match(ft.cr, /^Online — meta do dia R\$ [\d.]+$/, onde);
+      assert.equal(ft.cor, 'obox nd', onde);
       // a lista continua (COBERTOS_CADERNO), sem riscado
       await page.click('#lista .ind[data-k="PB itc SPRITE INDIVIDUAL"]');
       await page.click('#dLista .dchip[data-d="Todos"]').catch(() => null);
@@ -17262,6 +17276,49 @@ describe('Parte PC — Prêmia Band: online, oportunidades, listas e BATEU! com 
     assert.deepEqual([rs.onl, rs.ro, rs.cr, rs.cor], ['7', '', 'Online 7 online hoje', 'obox nd']);
     assert.deepEqual(erros, []);
     await ctx.close();
+  });
+
+  test('(7) B2B faturamento (R$): meta do dia = (Meta − Real) ÷ (T − DIA_ONTEM), cor pelo online, "Meta batida!", sábado e fechamento', async () => {
+    const casos = [['pb', {perfil: 'gc', gc: 'G1'}, {nivel: 'gc', gc: 'G1'}], ['pb', {perfil: 'sv', gc: 'G1', sv: 'SV.G1.1'}, {nivel: 'sv', gc: 'G1', sv: 'SV.G1.1'}],
+      ['pb', {perfil: 'rota', gc: 'G1', rota: 'G112'}, {nivel: 'rota', rota: 'G112'}],
+      ['pb', {perfil: 'rota', gc: 'G1', rota: 'G111'}, {nivel: 'rota', rota: 'G111'}], ['pb', 'dir', {nivel: 'dir'}],
+      ['pbbat', {perfil: 'gc', gc: 'G1'}, {nivel: 'gc', gc: 'G1'}], ['pbsab', {perfil: 'gc', gc: 'G1'}, {nivel: 'gc', gc: 'G1'}],
+      ['pbfech', {perfil: 'gc', gc: 'G1'}, {nivel: 'gc', gc: 'G1'}]];
+    const vistos = new Set();
+    for(const [nome, entrar, esc] of casos){
+      const P = P_(nome), onde = `${nome} ${JSON.stringify(esc)}`;
+      const {page, ctx, erros} = await abre(nome, {entrar, aba: 'PREMIA'});
+      await filtra(page, {aba: 'PREMIA'});
+      const e = await confere(page, P, esc, onde);               // a caixa é recontada no compara (x.caixa)
+      const x = e.itens.find(i => i.key === 'PB itf B2B');
+      if(x && !x.off){
+        const c = await card(page, 'PB itf B2B');
+        vistos.add(`${c.cor} ${c.cr.replace(/R\$ [-\d.]+/g, 'R$ X')}`);
+        if(nome === 'pbbat') assert.equal(c.cr, `Online R$ 1.800 Meta batida!`, onde);      // G111 300 + G112 1.500
+        if(nome === 'pbsab') assert.match(c.cr, /sem meta do dia · sábado$/, onde);
+        if(nome === 'pbfech') assert.match(c.cr, /online hoje$/, onde);
+      }
+      // cascata do item: cada linha com a meta do dia recontada dos próprios data-meta / data-real / data-onl
+      if(nome === 'pb' && esc.nivel === 'gc'){
+        await page.click('#lista .ind[data-k="PB itf B2B"]');
+        const T = P.TOTAL_DIAS_UTEIS - P.DIA_ONTEM;
+        const ls = await page.$$eval('#dCorpo .cLin', ls => ls.map(l => ({meta: +l.dataset.meta, real: +l.dataset.real,
+          onl: l.dataset.onl === '' ? null : +l.dataset.onl, cor: l.querySelector('.cOn').className, rot: l.querySelector('.cMeio small').textContent})));
+        assert.ok(ls.length > 0, onde);
+        for(const l of ls){
+          const md = (l.meta - l.real) / T, bat = l.meta > 0 && l.real >= l.meta;
+          const rot = bat ? 'Meta batida!' : `meta do dia R$ ${Math.round(md).toLocaleString('pt-BR')}`;
+          const cor = bat ? 'ok' : l.onl == null ? 'nd' : l.onl >= md ? 'ok' : 'no';
+          assert.deepEqual([l.rot, l.cor], [rot, `cOn ${cor}`], `${onde}: ${JSON.stringify(l)}`);
+        }
+        await page.keyboard.press('Escape');
+      }
+      assert.deepEqual(erros, [], onde);
+      await ctx.close();
+    }
+    // os casos da regra aparecem: vermelha, verde, "Meta batida!", sábado e fechamento
+    for(const re of [/^obox no Online R\$ X meta do dia R\$ X$/, /^obox ok Online R\$ X Meta batida!$/, /sem meta do dia · sábado$/, /online hoje$/])
+      assert.ok([...vistos].some(v => re.test(v)), `${re}: ${[...vistos].join(' | ')}`);
   });
 
   test('(6) KS TT da Prêmia e as outras abas: o mesmo HTML do card do ICS GC; 360/390/1000/1440 px sem rolagem lateral nem número cortado', async () => {

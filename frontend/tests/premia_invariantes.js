@@ -120,6 +120,19 @@ function esperado(P, ON, rotas, itens, op){
     if(!rs.length){ e.off = true; out.push(e); continue; }
     Object.assign(e, {off: false, meta, real, ro, onl, opo});
     if(it.fonte === 'itv'){ e.tend = fech ? null : tend; e.md = fech ? null : md; }
+    /* faturamento (R$), decisão da Karen (09/12/2026): meta do dia = (Meta − Real) ÷ (TOTAL_DIAS_UTEIS − DIA_ONTEM), crua;
+       caixa: fechamento "online hoje" neutra; dia não útil "sem meta do dia" neutra; Real >= Meta "Meta batida!" verde;
+       senão "meta do dia R$ X" (X arredondado só no fim), verde com online >= meta do dia, vermelha abaixo, neutra sem online */
+    if(it.fonte === 'itf'){
+      const rest = (P.TOTAL_DIAS_UTEIS || 0) - (P.DIA_ONTEM || 0), semDia = !fech && P.DIA_HOJE === P.DIA_ONTEM;
+      e.mdFat = fech || !(meta > 0) || rest <= 0 ? null : (meta - real) / rest;
+      const rs$ = v => `R$ ${Math.round(v).toLocaleString('pt-BR')}`, onC = online ? onl : null;
+      e.caixa = fech ? {cor: 'nd', rot: 'online hoje'}
+        : semDia ? {cor: 'nd', rot: /^sem meta do dia/}
+        : meta > 0 && real >= meta ? {cor: 'ok', rot: 'Meta batida!'}
+        : e.mdFat == null ? {cor: 'nd', rot: 'meta do dia —'}
+        : {cor: onC == null ? 'nd' : onC >= e.mdFat ? 'ok' : 'no', rot: `meta do dia ${rs$(e.mdFat)}`};
+    }
     e.bateu = meta > 0 && (ro == null ? real : ro) >= meta;
     e.naMeta = meta > 0 && (real >= meta || (!!op.statusOnline && ro != null && ro >= meta));
     out.push(e);
@@ -140,6 +153,8 @@ const LE_PB = `() => {
       selo: (c.querySelector('.bateuSelo') || {}).textContent || '', falta: !!c.querySelector('.acao.falta'),
       onl: num(c.dataset.onl), ro: num(c.dataset.ro), constr: /em construção/.test(c.textContent),
       obox: !!c.querySelector('.cr .obox'), oboxNum: ((c.querySelector('.cr .obox b') || {}).textContent || '').trim(),
+      oboxCor: ['ok', 'no', 'nd'].find(x => (c.querySelector('.cr .obox') || {classList: {contains: () => false}}).classList.contains(x)) || '',
+      oboxRot: ((c.querySelector('.cr .obox span') || {}).textContent || '').trim(),
       opo: !!c.querySelector('.opo'), opoN: Number(((c.querySelector('.opo') || {}).textContent || '').match(/oportunidades do dia (\\d+)/)?.[1] || 0)};
   });
   const nr = document.getElementById('nRitmo').textContent.match(/(\\d+)\\s*\\/\\s*(\\d+)/);
@@ -172,6 +187,11 @@ function compara(e, t){
       if(x.onl == null && c.oboxNum !== '—') dif.push(`${x.key}: caixa "${c.oboxNum}" sem online`);
       if(x.fonte === 'itc' && c.opoN !== x.opo) dif.push(`${x.key}: oportunidades ${c.opoN} x ${x.opo}`);
       if(x.fonte !== 'itc' && c.opo && x.fonte !== 'itv') dif.push(`${x.key}: oportunidades no card`);
+      if(x.caixa){
+        if(c.oboxCor !== x.caixa.cor) dif.push(`${x.key}: caixa ${c.oboxCor} x ${x.caixa.cor}`);
+        const okRot = x.caixa.rot instanceof RegExp ? x.caixa.rot.test(c.oboxRot) : c.oboxRot === x.caixa.rot;
+        if(!okRot) dif.push(`${x.key}: caixa "${c.oboxRot}" x "${x.caixa.rot}"`);
+      }
     }
   }
   const tp = t.topo;

@@ -2981,6 +2981,14 @@ function opoPb(it, rotas){
 }
 // fontes da listaCobertura para o item (op.cob / op.onl); demais campos do op (chip, busca) vêm de quem chama
 const listaPb = (it, op) => Object.assign({}, op || {}, {cob: r => cobPb(it, r), onl: r => pvsOnlPb(it, r)});
+/* meta do dia do faturamento (R$), decisão da Karen (09/12/2026): (Meta do mês − Real) ÷ dias úteis restantes contando
+   hoje (TOTAL_DIAS_UTEIS − DIA_ONTEM), com os valores crus (o arredondamento fica no fmtRs, R-QLD-15); <= 0 = meta batida.
+   null no fechamento, sem meta ou sem dia restante. */
+function mdFatPb(b){
+  if(P.FECHAMENTO || !b || b.unavailable || !(b.meta > 0)) return null;
+  const rest = (P.TOTAL_DIAS_UTEIS || 0) - (P.DIA_ONTEM || 0);
+  return rest > 0 ? (b.meta - b.real) / rest : null;
+}
 // caixa Online do card e meio da linha da cascata: {cor, num, rot} (a regra da caixaOnline / meioLinha de cada medida)
 function caixaPbDe(it, b, onl, f){
   const fech = !!P.FECHAMENTO, nd = onl==null ? '—' : f(onl);
@@ -2994,8 +3002,15 @@ function caixaPbDe(it, b, onl, f){
   }
   if(fech) return {cor:'nd', num:nd, rot:'online hoje'};
   const bat = coberturaBatida(b);
-  // faturamento (R$): sem régua do dia (premissa: o R$ do dia não tem meta própria); verde só com a meta do mês batida
-  if(it.fonte==='itf') return {cor:bat ? 'ok' : 'nd', num:nd, rot:bat ? META_BATIDA : 'online hoje'};
+  // faturamento (R$), decisão da Karen (09/12/2026): meta do dia = mdFatPb; Real >= Meta = "Meta batida!"; verde com o
+  // online de hoje >= meta do dia, vermelha abaixo; dia não útil: "sem meta do dia · <dia>"
+  if(it.fonte==='itf'){
+    if(semDiaUtil()) return {cor:'nd', num:nd, rot:rotuloSemMetaDia()};
+    if(bat) return {cor:'ok', num:nd, rot:META_BATIDA};
+    const md = mdFatPb(b);
+    if(md==null) return {cor:'nd', num:nd, rot:'meta do dia —'};
+    return {cor: onl==null ? 'nd' : onl >= md ? 'ok' : 'no', num:nd, rot:'meta do dia '+fmtRs(md)};
+  }
   const md = NUCLEO.metaDiaCobertura(b, P.TOTAL_DIAS_UTEIS);
   if(onl==null) return {cor:bat ? 'ok' : 'nd', num:'—', rot:bat ? META_BATIDA : `meta do dia ${md}`};
   const ok = bat || onl >= md;
@@ -3068,7 +3083,7 @@ function metricasPb(it, rotas){
   if(!b || b.unavailable) return null;
   const vol = it.fonte==='itv', fech = !!P.FECHAMENTO, onl = onlPb(it, rotas);
   return {b, vol, fat:it.fonte==='itf', onl, ro:roPb(it, rotas, b, onl),
-          md:fech ? null : vol ? b.metaDia : it.fonte==='itc' ? NUCLEO.metaDiaCobertura(b, P.TOTAL_DIAS_UTEIS) : null,
+          md:fech ? null : vol ? b.metaDia : it.fonte==='itc' ? NUCLEO.metaDiaCobertura(b, P.TOTAL_DIAS_UTEIS) : mdFatPb(b),
           dir:vol ? (fech ? b.pctReal : b.pctTendencia) : b.pct};
 }
 function resumoPb(it, b){

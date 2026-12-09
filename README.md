@@ -1127,9 +1127,12 @@ Karen: **online cujo dia de trabalho não é o de hoje é tratado como "sem onli
       `COBERTOS_CADERNO` (o mesmo critério do `OPORTUNIDADES_DIA` do gerador para o ICS); **lista de clientes** (botão
       Clientes e cascata até o cliente) = `CLIENT_ROSTER` − `COBERTOS_CADERNO`, a `listaCobertura` de sempre (barra de
       dias, busca, riscado "Venda Online" com o pedido de hoje do item).
-    - **B2B faturamento (R$)**: caixa Online = Σ do R$ de hoje no escopo (pode ser negativo), neutra ("online hoje";
-      verde "Meta batida!" só com a meta do mês batida — **premissa**: o R$ não tem meta do dia); Diferença com o
-      online; sem lista.
+    - **B2B faturamento (R$)**: caixa Online = Σ do R$ de hoje no escopo (pode ser negativo) com a **meta do dia**
+      (decisão da Karen, 09/12/2026) = (Meta do mês − Real) ÷ dias úteis restantes contando hoje (`TOTAL_DIAS_UTEIS −
+      DIA_ONTEM`), com os valores crus e o arredondamento só na tela (R-QLD-15): "meta do dia R$ X", verde com o online
+      de hoje ≥ a meta do dia, vermelha abaixo, neutra sem o online do item; Real ≥ Meta = "Meta batida!" (verde);
+      fechamento = só "online hoje", sem meta do dia; dia não útil = "sem meta do dia · <dia>". A mesma caixa nas linhas
+      da cascata (cada linha com a sua meta do dia). Diferença com o online; sem lista.
     - **Volume** (Powerade, Sucos, Artd KO, Refri SS, Refri Sabores Zero): caixa Online = Σ do volume de hoje, cor e
       "Meta batida!" pela meta do dia do item (R-UI-11, a caixa dos macros); Diferença = Real + online − Meta; sem
       lista por cliente (o volume por cliente do item não existe).
