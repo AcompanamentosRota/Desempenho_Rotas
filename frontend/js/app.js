@@ -5,7 +5,7 @@ let P = null;
 let DATA,LABELS,GROUPS,CLIENT_ROSTER,CLIENTES_HOJE,OPORTUNIDADES_DIA,VISITAS_DIA,SEGS,DIAS,COBERTOS,SEM_COMPRA_HOJE,VENDAZERO_CLIENTES,COMODATO_ATIVOS,REVERTIDO_HOJE,OPORTUNIDADE_HOJE;
 const KSTT_SEG = new Set(['LANCHONETE','RESTAURANTE','BOTECO','PADARIAS']);
 
-// aba ativa: 'EXEC' (visão executiva: aba Diretoria, Gerencial ou Supervisão, pelo perfil) | 'VOLUME' | 'ICS_GC' | 'NOVOS_NEG' | 'INCENTIVO'; ao entrar, Executiva (Rota: Volume)
+// aba ativa: 'EXEC' (visão executiva: aba Diretoria, Gerencial ou Supervisão, pelo perfil) | 'VOLUME' | 'ICS_GC' | 'NOVOS_NEG' | 'INCENTIVO' | 'PREMIA'; ao entrar, Executiva (Rota: Volume)
 let ONLINE = null, ONLINE_BRUTO = null, aba='EXEC';   // ONLINE = o online que VALE (do dia de trabalho de hoje; senão null); ONLINE_BRUTO = o arquivo como veio, só para a tag
 let filtroCards = 'todos';     // filtro rápido dos cards da aba: 'todos' | 'abaixo' | 'ritmo' (ver filtraCards)
 
@@ -351,6 +351,11 @@ function render(){
   const tabInc = document.querySelector('.tab[data-g="INCENTIVO"]');
   tabInc.hidden = !incentivoAtivo();
   if(aba==='INCENTIVO' && tabInc.hidden) marcaAba('ICS_GC');
+  // aba Prêmia Band (chave PREMIA): só com CONFIG.PREMIA_ATIVO, a planilha e a chave CADERNO_ITENS (no fechamento, também
+  // sem a chave, com "Indisponível no fechamento"); index.html antigo sem o botão: nada muda
+  const tabPb = document.querySelector(`.tab[data-g="${PREMIA}"]`);
+  if(tabPb) tabPb.hidden = !premiaAtivo();
+  if(aba===PREMIA && (!tabPb || tabPb.hidden)) marcaAba('ICS_GC');
   // aba Executiva: Diretoria, Gerência e Supervisão; com uma rota no filtro (perfil Rota) não existe e o painel vai ao Volume
   const tabExec = document.querySelector('.tab[data-g="EXEC"]');
   tabExec.hidden = !temExecutiva();
@@ -414,16 +419,22 @@ function render(){
     pintaExecutiva(rotas, {ind, tot}, visitas);
     encaixa($('exec'));
   } else if(aba==='INCENTIVO'){
-    // aba Todos a Bordo: no lugar do "ritmo de coberturas", os itens com meta no escopo que estão em 100%; sem "puxa a média"
-    const st = itensEm100(itensInc().map(k=>[k, rotasInc(k, rotas)]));
-    $('lRitmo').textContent = 'Itens em 100%';
-    $('nRitmo').innerHTML = xDeN(st.nOk, st.n);
-    $('nRitmo').className = 'n ' + (st.n ? (st.nOk===st.n?'ok':'no') : '');
-    $('xRitmo').textContent = !st.n ? 'sem meta' : st.nOk===st.n ? 'todos em 100%' : 'abaixo de 100%';
-    linhaStatus(st);
+    // aba Todos a Bordo: no lugar do "ritmo de coberturas", os itens com meta no escopo que estão na meta; sem "puxa a média"
+    const st = itensEm100(itensInc().map(k=>[k, rotasInc(k, rotas)]), {topo:true});
+    topoItensNaMeta(st, xDeN);
     $('puxa').innerHTML = '';
     $('lista').innerHTML = itensInc().map(k=>cardIncItem(k, rotas)).join('');
     document.querySelectorAll('.ind[data-k]').forEach(el=>clicavel(el, ()=>abreIncentivo(el.dataset.k)));
+  } else if(aba===PREMIA){
+    // aba Prêmia Band: o card do topo como no Todos a Bordo; sem "puxa a média". No fechamento sem a chave CADERNO_ITENS,
+    // a aba fica com "Indisponível no fechamento"
+    const sem = premiaSemChave();
+    topoItensNaMeta(itensEm100(sem ? [] : paresPb(rotas), {topo:true}), xDeN);
+    $('puxa').innerHTML = '';
+    $('lista').innerHTML = sem
+      ? `<div class="ind off pbIndisp"><div class="tit">Prêmia Band</div><div class="semdado">Indisponível no fechamento</div></div>`
+      : itensPremia().map(it=>cardPb(it, rotas)).join('');
+    $('lista').querySelectorAll('.ind[data-k]').forEach(el=>clicavel(el, ()=>abrePremia(el.dataset.k)));
   } else {
     const {x:noRitmo, n:nDisp, ok:ritmoOk} = ritmoGrupo(ind, aba);
     // Volume: as categorias na tendência (mesma regra de antes, só o nome); coberturas: o ritmo de coberturas
@@ -432,11 +443,13 @@ function render(){
     $('nRitmo').className = 'n ' + (nDisp ? (ritmoOk?'ok':'no') : '');
     $('xRitmo').textContent = ritmoOk? 'dentro do ritmo' : 'abaixo do ritmo';
     // linha "Status" só em Novos Negócios (ICS GC e Volume sem ela)
-    linhaStatus(aba==='NOVOS_NEG' ? itensEm100(P.COV_GRUPO[aba].map(k=>[k, rotas])) : null);
+    linhaStatus(aba==='NOVOS_NEG' ? itensEm100(P.COV_GRUPO[aba].map(k=>[k, rotas]), {topo:true}) : null);
 
     $('puxa').innerHTML = piorSv();
 
-    $('lista').innerHTML = cardsDaAba(rotas, ind).map(k=>linha(k, ind[k], rotas)).join('');
+    // abas de incentivo (Novos Negócios): o selo "BATEU!" no card do item (Real + online de hoje >= Meta)
+    const opInc = aba==='NOVOS_NEG' ? {bateu:true} : undefined;
+    $('lista').innerHTML = cardsDaAba(rotas, ind).map(k=>linha(k, ind[k], rotas, opInc)).join('');
     document.querySelectorAll('.ind[data-k]').forEach(el=>clicavel(el, ()=>abreIndicador(el.dataset.k)));
   }
   // botão "Clientes" do cabeçalho da aba: fora da Executiva e só com algum agrupador que abre a lista
@@ -1311,7 +1324,7 @@ function irAgenda(){
    agrega() das rotas com o item (rotasInc, a regra da aba). "—" sem meta. Linhas do pior para o melhor pelo % do total ("—" no
    fim). Cor pelo ritmo do dia (a régua da R-BO-13): verde no ritmo (onPace), âmbar até AMBAR_COB p.p. abaixo do PACE_ONTEM_PCT,
    vermelho abaixo disso, com "▼" no texto; no fechamento (ritmo 100%) só verde (≥ 100%) e vermelho. x/n de cada aba = o número
-   do card do topo da aba: "Ritmo de coberturas" no ICS GC e em Novos Negócios (ritmoGrupo) e "x / n itens em 100%" no Todos a
+   do card do topo da aba: "Ritmo de coberturas" no ICS GC e em Novos Negócios (ritmoGrupo) e "x / n itens na meta" no Todos a
    Bordo (itensEm100). As três abas vão no HTML (um tbody por grupo; as outras com hidden): trocar de aba não redesenha. */
 const AMBAR_COB = 10;
 let cobAbaExec = 'ICS_GC';
@@ -2171,16 +2184,18 @@ function abreFichaEx(it){
   $('dCorpo').querySelectorAll('.cuCard[data-dica]').forEach(ativaDica);
 }
 
-function linha(k, b, rotas){
+function linha(k, b, rotas, op){
   // card do macro VOL DEST+ART+CND: o nome (CONFIG.ROTULO_VOLUME_NOVOS) e, embaixo, CONFIG.ROTULO_VOLUME_SUB menor e mais
   // claro (.tsub); só aqui: Executiva, gaveta, Resumo e Painel de Ritmo mostram só o nome
-  const tit = `<div class="tit">${esc(rotuloInd(k))}</div>` +
+  const tit = `<div class="tit">${esc(rotuloInd(k))}${op && op.tit!=null ? `<span class="pbRotas">${esc(op.tit)}</span>` : ''}</div>` +
     (k===CHAVE_VOLUME_NOVOS ? `<div class="tsub">${esc(CONFIG.ROTULO_VOLUME_SUB)}</div>` : '');
   if(!b || b.unavailable)
     return `<div class="ind off">${tit}
       <div class="semdado">indisponível — falta a fonte deste indicador</div></div>`;
   const bom = b.onPace;
-  const ini = `<div class="ind ${ehVolume(k)?'vol ':''}${bom?'ok':''}" data-k="${esc(k)}" role="button" tabindex="0">`;
+  // Prêmia Band (op.pb): o card do ICS com os valores exatos para as conferências; nas outras abas, o HTML de sempre
+  const pbAttr = op && op.pb ? ` data-pb="ind" data-meta="${b.meta}" data-real="${b.real}"` : '';
+  const ini = `<div class="ind ${ehVolume(k)?'vol ':''}${bom?'ok':''}" data-k="${esc(k)}"${pbAttr} role="button" tabindex="0">`;
   if(k==='VENDAZERO'){
     const dif = b.real - b.meta;                 // positivo = mais equip. zerado que a meta = ruim
     const oportHoje = rotas.reduce((a,r)=>a+((OPORTUNIDADE_HOJE||{})[r]||0),0);
@@ -2234,7 +2249,8 @@ function linha(k, b, rotas){
       </div>
       <div class="cm">
         <div class="big" data-fit="" data-fit-min="18"><span class="seta">${bom?'▲':'▼'}</span>${b.pct==null?'—':b.pct+'%'}</div>
-        <div class="acao ${b.gap>0?'falta':''}">${b.gap>0? `faltam ${b.gap} hoje` : 'no ritmo'}</div>
+        ${op && op.bateu && bateuItem(b, realOnline(k, rotas, b)) ? SELO_BATEU
+          : `<div class="acao ${b.gap>0?'falta':''}">${b.gap>0? `faltam ${b.gap} hoje` : 'no ritmo'}</div>`}
         ${opo? `<div class="opo">oportunidades do dia ${opo}</div>`:''}
       </div>
       <div class="cr"><div class="olab">Online</div>${caixaOnline(k, rotas, b)}</div>
@@ -2625,9 +2641,9 @@ function ordenaGrupos(xs, ord){
 const NIVEL_CASC = {gc:'Gerência', sv:'Supervisão', rota:'Rota'};
 /* cabeçalho de colunas (PC, >= 1000 px) e chips "Ordenar:" (celular); o CSS mostra um ou outro. "Meta · Real" e
    "Real + Online" são rótulos (span), não botões: a ordenação continua com as quatro chaves ('', pct, dif, onl). */
-function ordemCascata(k, nivel){
+function ordemCascata(k, nivel, volPb){
   const o = CASC.ord, seta = c => o.col===c && c ? ` <span class="cSeta" aria-hidden="true">${o.dir<0 ? '↓' : '↑'}</span>` : '';
-  const pct = ehVolume(k) ? (P.FECHAMENTO ? '% realizado' : '% tendência') : '% real da meta';
+  const pct = (volPb==null ? ehVolume(k) : volPb) ? (P.FECHAMENTO ? '% realizado' : '% tendência') : '% real da meta';
   // título ativo (com a seta) em --vermelho2; o da 1ª coluna (ordem do código, o padrão) não ganha destaque
   const bt = (c, txt) => `<button type="button" class="cOrdB${c && o.col===c?' on':''}" data-o="${c}" aria-pressed="${o.col===c}">${txt}${seta(c)}</button>`;
   const ch = (c, txt) => `<button type="button" class="fchip${o.col===c?' on':''}" data-o="${c}" aria-pressed="${o.col===c}">${txt}${seta(c)}</button>`;
@@ -2822,7 +2838,7 @@ function cardIncItem(k, rotas){
   const rs = rotasInc(k, rotas);
   if(!rs.length) return `<div class="ind off" data-inc-off="${esc(k)}"><div class="tit">${esc(rotuloInd(k))}</div>
     <div class="semdado">${msgSemMetaInc(k)}</div></div>`;
-  return linha(k, agrega(rs).ind[k], rs);
+  return linha(k, agrega(rs).ind[k], rs, {bateu:true});
 }
 // cascata do item: a do ICS GC (primeiro nível pelo filtro), só com as rotas com meta dele
 function abreIncentivo(k){
@@ -2833,7 +2849,223 @@ function abreIncentivo(k){
   pintaCascata();
 }
 
-/* ---------- botão "Clientes" (abas Volume, ICS GC, Novos Negócios e Todos a Bordo) ----------
+/* ---------- aba Prêmia Band (chave PREMIA; KO, 09/12/2026) ----------
+   Itens = os do programa PREMIA BAND da planilha de segmentação (caderno_planilha_cv.js, cargo CONSULTOR, e
+   caderno_planilha.js, cargo SUPERVISOR: as duas listas são iguais; o GERENTE COMERCIAL não tem o programa), na ordem
+   da planilha, um card por par (fonte, chave). NENHUMA conta nova:
+   - fonte 'ind' (KS TT): o MESMO indicador do ICS GC (agrega().ind[k]), com o card do ICS (linha()): online,
+     oportunidades, cascata até os clientes e o botão Clientes, como CERVEJAS no Todos a Bordo (R-INC-01);
+   - fontes 'itv'/'itc'/'itf' (chave CADERNO_ITENS, IND_VOL/IND_COB/IND_FAT, posição sempre pelo NOME): a soma das rotas
+     do escopo que têm o item (null não soma e não vira 0), pela MESMA conta do NUCLEO.agrega (agregaPb monta nós com
+     esses números e chama o NUCLEO.agrega: % Real ÷ Meta e a régua do PACE_ONTEM_PCT, o gap da R-COB-06; volume com a
+     tendência e a meta do dia, R-MES-08 no fechamento), como o blocoItem do Caderno. Sem online (o online.json não traz
+     esses itens), sem oportunidades e sem lista de clientes: "online e lista de clientes: em construção".
+   Rota com o item = o item existe na rota (KS TT: o indicador disponível; os outros: o par não nulo da chave). A chave
+   NÃO separa mista e segmentada (os itens de volume vêm em quase todas as rotas): o escopo soma TODAS as rotas com o item,
+   como o Caderno soma a folha — premissa declarada no PR. "· n rotas" quando nem todas as rotas do escopo têm o item.
+   Sem CADERNO_ITENS: a aba não aparece (no fechamento, aparece com "Indisponível no fechamento"). */
+const PREMIA = 'PREMIA';
+const PB_FONTES = {itv:{tab:'IND_VOL', campo:'v'}, itc:{tab:'IND_COB', campo:'c'}, itf:{tab:'IND_FAT', campo:'f'}};
+const ROT_ABA_PB = {'REFRI SS':'Refri SS', 'REFRI SABORES ZERO':'Refri Sabores Zero', 'SUCOS':'Sucos', 'POWERADE':'Powerade',
+  'ARTD KO':'Artd KO', 'SPRITE INDIVIDUAL':'Sprite Individual'};
+const PB_CONSTR = 'online e lista de clientes: em construção (depende do gerador)';
+let _pbItens = null, _pbP = null, _pbNos = null;
+// itens do programa na planilha: [{key, fonte, chave, tipo, rot}] (memo por payload; sem a planilha, nenhum)
+function itensPremia(){
+  if(_pbItens && _pbP===P) return _pbItens;
+  const linhas = [];
+  if(typeof CAD_PLANILHA_CV!=='undefined' && CAD_PLANILHA_CV && Array.isArray(CAD_PLANILHA_CV.itens)) linhas.push(...CAD_PLANILHA_CV.itens);
+  if(typeof CAD_PLANILHA!=='undefined' && CAD_PLANILHA && Array.isArray(CAD_PLANILHA.itens)) linhas.push(...CAD_PLANILHA.itens);
+  const out = [];
+  for(const l of linhas){
+    if(l.programa!=='PREMIA BAND' || !(l.fonte==='ind' || PB_FONTES[l.fonte])) continue;
+    if(out.some(x => x.fonte===l.fonte && x.chave===l.chave)) continue;
+    const key = l.fonte==='ind' ? l.chave : `PB ${l.fonte} ${l.chave}`;
+    const base = ROT_ABA_PB[l.chave] || (l.fonte==='ind' ? rotuloInd(l.chave) : titulo(l.item || l.chave));
+    const rot = l.chave==='B2B' ? (l.fonte==='itf' ? 'B2B · faturamento (R$)' : 'B2B · clientes') : l.fonte==='ind' ? rotuloInd(l.chave) : base;
+    out.push({key, fonte:l.fonte, chave:l.chave, tipo:l.tipo, rot});
+  }
+  _pbP = P; _pbNos = null;
+  return (_pbItens = out);
+}
+const premiaAtivo = () => CONFIG.PREMIA_ATIVO !== false && !!P && itensPremia().length > 0 && (!!P.CADERNO_ITENS || !!P.FECHAMENTO);
+const premiaSemChave = () => !P.CADERNO_ITENS;            // só no fechamento a aba aparece assim
+const itemPb = key => itensPremia().find(it => it.key===key);
+// nó da rota com os itens da CADERNO_ITENS no formato dos indicadores (memo por payload): só os pares não nulos
+function nosPb(){
+  if(_pbNos && _pbP===P) return _pbNos;
+  itensPremia();
+  const C = P.CADERNO_ITENS || {}, R = C.ROTAS || {}, nos = {};
+  for(const r of Object.keys(R)){
+    const ind = {};
+    for(const it of itensPremia()){
+      const f = PB_FONTES[it.fonte]; if(!f || !Array.isArray(C[f.tab])) continue;
+      const i = C[f.tab].indexOf(it.chave), par = i < 0 ? null : ((R[r] || {})[f.campo] || [])[i];
+      if(par==null) continue;
+      ind[it.key] = it.fonte==='itv'
+        ? {meta:par[0], real:par[1], negRestante:par[2], metaDia:par[3], tendencia:par[4]}
+        : {meta:par[0], real:par[1]};
+    }
+    nos[r] = {indicators: ind};
+  }
+  return (_pbNos = nos);
+}
+function temItemPb(it, r){
+  if(it.fonte!=='ind') return !!((nosPb()[r] || {}).indicators || {})[it.key];
+  const b = ((nodo(sel.gc, r) || {}).indicators || {})[it.chave];
+  return !!b && !b.unavailable;
+}
+const rotasPb = (it, rotas) => rotas.filter(r => temItemPb(it, r));
+/* bloco do item nas rotas (que têm o item): KS TT = agrega() do painel; os outros = NUCLEO.agrega sobre os nós da chave,
+   com os itens de volume no grupo de volume e os de cobertura e faturamento no de cobertura (a mesma conta do card) */
+function bPb(it, rotas){
+  if(!rotas.length) return null;
+  if(it.fonte==='ind') return agrega(rotas).ind[it.chave];
+  const its = itensPremia().filter(x => x.fonte!=='ind'), nos = nosPb();
+  const G = {VOLUME: its.filter(x => x.fonte==='itv').map(x => x.key), ICS_GC: its.filter(x => x.fonte!=='itv').map(x => x.key),
+             NOVOS_NEG: []};
+  const Pf = Object.assign({}, P, {GROUPS: G, VOLUME_EXTRA: {}});
+  return NUCLEO.agrega(Pf, rotas, r => nos[r] || {indicators:{}}).ind[it.key];
+}
+const fmtRs = v => `R$ ${Math.round(v || 0).toLocaleString('pt-BR')}`;
+// itens da Prêmia Band com dado por cliente (o KS TT do ICS GC): os quadrinhos da ficha da busca
+const itensPremiaCli = () => itensPremia().filter(it=>it.fonte==='ind').map(it=>it.chave);
+// "· n rotas": só quando nem todas as rotas (fora as virtuais) do escopo têm o item
+function nRotasPb(rs, rotas){
+  const n = rs.filter(r => !ehVirtual(r)).length, tot = rotas.filter(r => !ehVirtual(r)).length;
+  return n < tot ? ` · ${nRotas(rs.filter(r => !ehVirtual(r)))}` : '';
+}
+// selo do card nas abas de incentivo: Meta > 0 e Real + online de hoje >= Meta (sem online, fechamento ou item sem online:
+// só o Real). O número do item não muda.
+const SELO_BATEU = '<div class="acao bateu" data-bateu="1"><span class="bateuSelo">✓ BATEU!</span></div>';
+const bateuItem = (b, ro) => !!b && !b.unavailable && b.meta > 0 && (ro==null ? b.real : ro) >= b.meta;
+
+function cardPb(it, rotas){
+  const rs = rotasPb(it, rotas), tit = `<div class="tit">${esc(it.rot)}${rs.length ? `<span class="pbRotas">${esc(nRotasPb(rs, rotas))}</span>` : ''}</div>`;
+  if(!rs.length) return `<div class="ind off" data-pb-off="${esc(it.key)}">${tit}<div class="semdado">Sem meta</div></div>`;
+  if(it.fonte==='ind') return linha(it.chave, bPb(it, rs), rs, {bateu:true, tit:nRotasPb(rs, rotas), pb:it.key});
+  const b = bPb(it, rs);
+  if(!b || b.unavailable) return `<div class="ind off" data-pb-off="${esc(it.key)}">${tit}<div class="semdado">Sem meta</div></div>`;
+  const vol = it.fonte==='itv', fat = it.fonte==='itf', fech = !!P.FECHAMENTO, bom = b.onPace, bat = bateuItem(b, null);
+  const f = fat ? fmtRs : vol ? fmt0 : fmtN;
+  const d = b.real - b.meta, dv = vol || fat ? Math.round(d) : d;
+  const ini = `<div class="ind pb ${vol?'vol ':''}${bom?'ok':''}" data-k="${esc(it.key)}" data-pb="${it.fonte}" data-meta="${b.meta}"`+
+    ` data-real="${b.real}"${vol ? ` data-tend="${b.tendencia==null?'':b.tendencia}" data-md="${b.metaDia==null?'':b.metaDia}"` : ''}`+
+    ` data-bateu="${bat?1:0}" role="button" tabindex="0">`;
+  const dif = `<div class="dif ${d>=0?'pos':'neg'}">Diferença ${d>0?'+':''}${fat ? fmtRs(dv) : dv.toLocaleString('pt-BR')}</div>`;
+  const cl = `<div class="cl"><div>Meta ${f(b.meta)}</div><div>Real ${f(b.real)}</div>${dif}</div>`;
+  const obs = `<div class="pbObs">${PB_CONSTR}</div>`;
+  if(vol){
+    const big = fech ? b.pctReal : b.pctTendencia;
+    const acao = bat ? SELO_BATEU
+      : `<div class="acao">${fech ? (bom?'meta batida':'abaixo da meta') : (bom? 'no ritmo' : 'abaixo da tendência')}</div>`;
+    const md = b.metaDia;
+    const caixa = fech ? `<div class="obox nd"><b>—</b><span>sem meta do dia no fechamento</span></div>`
+      : md==null ? `<div class="obox nd"><b>—</b><span>meta do dia —</span></div>`
+      : semDiaUtil() ? `<div class="obox nd"><b>—</b><span>${rotuloSemMetaDia()}</span></div>`
+      : metaBatida(md) ? `<div class="obox ok"><b>✓</b><span>${META_BATIDA}</span></div>`
+      : `<div class="obox nd">${numObox(fmt0(md))}<span>sem online do item</span></div>`;
+    return `${ini}${tit}<div class="row">${cl}
+      <div class="cm"><div class="big" data-fit="" data-fit-min="18"><span class="seta">${bom?'▲':'▼'}</span>${big==null?'—':big+'%'}</div>
+        ${acao}<div class="opo">${fech ? 'realizado no mês' : `${b.pctReal==null?0:b.pctReal}% real · tendência ${fmt0(b.tendencia)}`}</div></div>
+      <div class="cr"><div class="olab">Meta do dia</div>${caixa}</div></div>${obs}</div>`;
+  }
+  const acao = bat ? SELO_BATEU : fat ? `<div class="acao">${bom ? 'no ritmo' : 'abaixo do ritmo'}</div>`
+    : `<div class="acao ${b.gap>0?'falta':''}">${b.gap>0? `faltam ${b.gap} hoje` : 'no ritmo'}</div>`;
+  return `${ini}${tit}<div class="row pbSemCr">${cl}
+    <div class="cm"><div class="big" data-fit="" data-fit-min="18"><span class="seta">${bom?'▲':'▼'}</span>${b.pct==null?'—':b.pct+'%'}</div>
+      ${acao}</div></div>${obs}</div>`;
+}
+// cascata do item: KS TT = a do ICS GC (até os clientes); os outros = gerências -> supervisões -> rotas, sem clientes
+function abrePremia(key){
+  const it = itemPb(key);
+  if(!it || !rotasPb(it, rotasAtuais()).length) return;
+  if(it.fonte==='ind') return abreIndicador(it.chave);
+  CASC = {k:key, pb:it, pilha:[ctxInicial()], ord:{col:'', dir:-1}};
+  abre('', '', '');
+  $('drw').dataset.casc = '';
+  pintaCascataPb();
+}
+function metricasPb(it, rotas){
+  const b = bPb(it, rotas);
+  if(!b || b.unavailable) return null;
+  const vol = it.fonte==='itv', fech = !!P.FECHAMENTO;
+  return {b, vol, fat:it.fonte==='itf', onl:null, ro:b.real, md:vol && !fech ? b.metaDia : null,
+          dir:vol ? (fech ? b.pctReal : b.pctTendencia) : b.pct};
+}
+function resumoPb(it, b){
+  if(!b || b.unavailable) return 'indisponível';
+  const f = it.fonte==='itf' ? fmtRs : it.fonte==='itv' ? fmt0 : fmtN;
+  if(it.fonte==='itv') return `Meta ${f(b.meta)} · Real ${f(b.real)} · ` +
+    (P.FECHAMENTO ? `${b.pctReal==null?'—':b.pctReal+'%'} realizado` : `tendência ${b.pctTendencia==null?'—':b.pctTendencia+'%'}`);
+  return `Meta ${f(b.meta)} · Real ${f(b.real)} · ${b.pct==null?'—':b.pct+'%'} da meta · sem online e sem lista de clientes`;
+}
+function linhaCascataPb(g, m, i, clic){
+  const {b, dir, vol, fat, md} = m, f = fat ? fmtRs : vol ? fmt0 : fmtN, fech = !!P.FECHAMENTO;
+  const bat = linhaBatida(b, null), d = b.real - b.meta, v = vol || fat ? Math.round(d) : Math.round(d*10)/10 || 0;
+  const rot = vol ? (fech ? 'realizado' : 'tendência') : 'real da meta';
+  const meio = !vol ? `<span class="cOn nd">—</span><small>online em construção</small>`
+    : md==null ? `<span class="cOn nd">—</span><small>${fech ? 'sem meta do dia no fechamento' : 'meta do dia —'}</small>`
+    : semDiaUtil() ? `<span class="cOn nd">—</span><small>${rotuloSemMetaDia()}</small>`
+    : `<span class="cOn nd">—</span><small>${metaBatida(md) ? META_BATIDA : 'meta do dia '+fmt0(md)}</small>`;
+  return `<div class="cLin v3 ${b.onPace?'ok':'no'}${bat?' bat':''}"${clic ? ` role="button" tabindex="0" data-i="${i}"` : ` data-j="${i}"`}
+      data-meta="${b.meta}" data-real="${b.real}" data-dir="${dir==null?'':dir}" data-onl=""
+      data-ro="" data-dif="${d}" data-bat="${bat?1:0}">
+    <div class="cNome"><div class="cNomeL"><b>${esc(g.nome)}</b>${bat?' <span class="cSelo">✓ Meta batida</span>':''}</div><small>${esc(g.info)}</small></div>
+    <div class="cEsq"><span>Meta ${f(b.meta)}</span><span>Real ${f(b.real)}</span></div>
+    <div class="cRo"><span>${f(b.real)}</span><small>sem online do item</small></div>
+    <div class="cPct"><b>${dir==null?'—':dir+'%'}</b><small>${rot}</small></div>
+    <div class="cDif ${v>=0?'pos':'neg'}"><b>${v>0?'+':''}${fat ? fmtRs(v) : f(v)}</b><small>Real − Meta</small></div>
+    <div class="cMeio">${meio}</div></div>`;
+}
+function notaVirtuaisPb(it, gc){
+  const f = it.fonte==='itf' ? fmtRs : it.fonte==='itv' ? fmt0 : fmtN;
+  const nota = (rs, texto) => { const b = bPb(it, rs);
+    return !b || b.unavailable ? '' : `<div class="cNota" data-meta="${b.meta}" data-real="${b.real}">${texto(b)}</div>`; };
+  const todas = rotasPb(it, rotasDe(gc, '').filter(ehVirtual));
+  return nota(todas.filter(r => !ehEventual(r)), b => `Inclui rotas virtuais: Meta ${f(b.meta)} · Real ${f(b.real)}`)
+    + nota(todas.filter(ehEventual), b => `Inclui clientes de rotas eventuais (EV*): Real ${f(b.real)}`);
+}
+function pintaCascataPb(){
+  const {pb:it, pilha} = CASC, ctx = pilha[pilha.length-1], k = it.key;
+  $('dTit').textContent = `${it.rot} · ${ctx.nome}`;
+  $('dSub').textContent = resumoPb(it, bPb(it, rotasPb(it, ctx.rotas)));
+  const volta = pilha.length>1 ? `<button class="cVolta" id="cVolta">${VOLTAR[pilha[pilha.length-2].nivel]}</button>` : '';
+  if(ctx.nivel==='cli'){
+    $('dCorpo').innerHTML = volta + `<div class="vazio pbCli">Lista de clientes: em construção (depende do gerador).</div>`;
+  } else {
+    const gs = gruposDo(ctx, k).filter(g => !g.off && rotasPb(it, g.rotas).length).map(g => {
+      const rs = rotasPb(it, g.rotas);
+      return {...g, info: g.info + nRotasPb(rs, g.rotas)};
+    });
+    const grupos = gs.map((g, i) => ({g, i, m: metricasPb(it, rotasPb(it, g.rotas))})).filter(x => x.m);
+    const nota = ctx.nivel!=='sv' ? '' : notaVirtuaisPb(it, ctx.gc);
+    const vis = ordenaGrupos(grupos, CASC.ord);
+    $('dCorpo').innerHTML = volta + (grupos.length ? ordemCascata(k, ctx.nivel, it.fonte==='itv') : '') +
+      `<div class="cLista">${vis.map(x => linhaCascataPb(x.g, x.m, x.i, x.g.filho && x.g.filho.nivel!=='cli')).join('')
+      || '<div class="vazio">Nada neste filtro.</div>'}${nota}</div>`;
+    $('dCorpo').querySelectorAll('.cLin[data-i]').forEach(el => clicavel(el, () => {
+      pilha.push(grupos.find(x => x.i===Number(el.dataset.i)).g.filho); pintaCascataPb();
+    }));
+    $('dCorpo').querySelectorAll('[data-o]').forEach(el => el.onclick = () => {
+      const c = el.dataset.o, o = CASC.ord, chip = el.classList.contains('fchip');
+      if(!c){ o.col = ''; o.dir = -1; } else if(o.col===c) o.dir = -o.dir; else { o.col = c; o.dir = -1; }
+      pintaCascataPb();
+      const de = $('dCorpo').querySelector(`${chip ? '.fchip' : '.cOrdB'}[data-o="${c}"]`);
+      if(de) de.focus({preventScroll:true});
+    });
+  }
+  if($('cVolta')) $('cVolta').onclick = () => { pilha.pop(); pintaCascataPb(); };
+  $('dCorpo').scrollTop = 0;
+}
+// card do topo da aba: "x / n itens na meta" com os itens da Prêmia Band (KS TT com o online pela realMaisOnline; os da
+// chave só com o Real, que não têm online)
+function paresPb(rotas){
+  return itensPremia().map(it => { const rs = rotasPb(it, rotas);
+    return [it.key, rs, bPb(it, rs), it.fonte==='ind' ? () => realMaisOnline(it.chave, rs) : () => null]; });
+}
+
+/* ---------- botão "Clientes" (abas Volume, ICS GC, Novos Negócios, Todos a Bordo e Prêmia Band) ----------
    Gaveta com a lista de clientes por agrupador para o filtro atual: a MESMA do último nível da cascata (listaVolume,
    listaCobertura, listaVendaZero; mesmas rotas, ordem e textos), com uma linha de botões (um por agrupador, no estilo
    .dchip) e a busca por cliente (nome ou PV, sem acento; aplicada antes do limite da lista). Agrupadores = os cards da
@@ -2848,6 +3080,9 @@ function agrupadoresCli(indAtual){       // indAtual = agrega(rotasAtuais()).ind
   if(aba===EXEC || !P) return [];
   const rotas = rotasAtuais();
   if(aba==='INCENTIVO') return incentivoAtivo() ? itensInc().filter(k=>rotasInc(k, rotas).length) : [];
+  // Prêmia Band: só o KS TT (o do ICS GC) tem lista de clientes; os itens da CADERNO_ITENS não têm o dado por cliente
+  if(aba===PREMIA) return premiaAtivo() && !premiaSemChave()
+    ? itensPremia().filter(it=>it.fonte==='ind' && rotasPb(it, rotas).length).map(it=>it.chave) : [];
   const ind = indAtual || agrega(rotas).ind;
   return cardsDaAba(rotas, ind).filter(k=>ind[k] && !ind[k].unavailable);
 }
@@ -2889,10 +3124,12 @@ function pintaClientes(){
 }
 $('btnClientes').onclick = abreClientes;
 
-/* Linha "Status" do card do topo (abas Todos a Bordo e Novos Negócios): "-" até todos os itens com meta no escopo
-   estarem em 100%, então "✓" verde. Item em 100%: Real >= Meta (clientes distintos do mês, como o % do ICS); com
-   CONFIG.STATUS_INCLUI_ONLINE, clientes distintos no Real ou no online de hoje >= Meta (fora do fechamento, em que o
-   online já é do mês novo). Sem item com meta no escopo: sem a linha. */
+/* Linha "Status" do card do topo (abas Todos a Bordo, Novos Negócios e Prêmia Band): "-" até todos os itens com meta no
+   escopo estarem na meta, então "BATEU!" verde em destaque e o card com a faixa verde (até 09/12/2026, "✓"). Item na
+   meta: Real >= Meta (clientes distintos do mês, como o % do ICS); com CONFIG.STATUS_INCLUI_ONLINE (true desde
+   09/12/2026, decisão da KO) e só no card do topo das abas (op.topo), clientes distintos no Real ou no online de hoje >=
+   Meta (fora do fechamento, em que o online já é do mês novo) — o mesmo critério do selo "BATEU!" do card do item. A
+   Executiva e o Back Office chamam sem op.topo e continuam só com o Real. Sem item com meta no escopo: sem a linha. */
 // clientes distintos no Real (COBERTOS) ou no online de hoje: quem já está no Real e comprou hoje conta uma vez
 function realMaisOnline(k, rotas){
   return rotas.reduce((a, r)=>{
@@ -2903,24 +3140,37 @@ function realMaisOnline(k, rotas){
     return a + (b.real || 0) + hoje.filter(pv=>!cob.has(pv)).length;
   }, 0);
 }
-// pares [item, rotas do item] -> {n: itens com meta, nOk: itens em 100%}
-function itensEm100(pares){
-  const online = CONFIG.STATUS_INCLUI_ONLINE === true && !P.FECHAMENTO;
+/* pares [item, rotas do item] (ou [item, rotas, bloco, () => Real + online | null], na Prêmia Band, cujos itens da chave
+   CADERNO_ITENS não estão no agrega) -> {n: itens com meta, nOk: itens na meta}; op.topo = card do topo das abas */
+function itensEm100(pares, op){
+  const online = !!(op && op.topo) && CONFIG.STATUS_INCLUI_ONLINE === true && !P.FECHAMENTO;
   let n = 0, nOk = 0;
-  pares.forEach(([k, rs])=>{
-    const b = rs.length ? agrega(rs).ind[k] : null;
+  pares.forEach(([k, rs, bx, roFn])=>{
+    const b = bx!==undefined ? bx : rs.length ? agrega(rs).ind[k] : null;
     if(!b || b.unavailable || !(b.meta > 0)) return;
     n++;
-    if(b.real >= b.meta || (online && realMaisOnline(k, rs) >= b.meta)) nOk++;
+    if(b.real >= b.meta) { nOk++; return; }
+    if(!online) return;
+    const ro = roFn ? roFn() : realMaisOnline(k, rs);
+    if(ro!=null && ro >= b.meta) nOk++;
   });
   return {n, nOk};
 }
-// st = itensEm100() ou null (aba sem a linha)
+// card do topo das abas Todos a Bordo e Prêmia Band: "x / n itens na meta" + a linha Status
+function topoItensNaMeta(st, xDeN){
+  $('lRitmo').textContent = 'Itens na meta';
+  $('nRitmo').innerHTML = xDeN(st.nOk, st.n);
+  $('nRitmo').className = 'n ' + (st.n ? (st.nOk===st.n?'ok':'no') : '');
+  $('xRitmo').textContent = !st.n ? 'sem meta' : st.nOk===st.n ? 'todos na meta' : 'abaixo da meta';
+  linhaStatus(st);
+}
+// st = itensEm100() ou null (aba sem a linha). Todos na meta: "BATEU!" e o card do topo com a faixa verde (.stBateu)
 function linhaStatus(st){
   const el = $('stRitmo'), ok = !!st && st.nOk===st.n;
   el.hidden = !st || !st.n;
   el.dataset.status = el.hidden ? '' : ok ? 'ok' : 'parcial';
-  el.innerHTML = el.hidden ? '' : `Status <span class="stMarca ${ok?'ok':''}">${ok ? '✓' : '-'}</span>`;
+  el.innerHTML = el.hidden ? '' : `Status <span class="stMarca ${ok?'ok':''}">${ok ? 'BATEU!' : '-'}</span>`;
+  $('cRitmo').classList.toggle('stBateu', !el.hidden && ok);
 }
 
 /* ---------- entrada com perfis (Diretoria / Gerência / Supervisão / Rota / Back Office), por seleção ----------
@@ -3468,7 +3718,7 @@ function buscaCliente(){
     $('cli').innerHTML='';return;
   }
   const kstt = ehKstt(achado);
-  const grupo = aba==='INCENTIVO' ? itensInc() : P.COV_GRUPO[aba];              // só os itens da aba ativa
+  const grupo = aba==='INCENTIVO' ? itensInc() : aba===PREMIA ? itensPremiaCli() : P.COV_GRUPO[aba];   // só os itens da aba ativa
   let chips;
   if(aba==='VOLUME'){
     // Volume não tem cobertura binária: usa a barra de status de meta por cliente (VOLUME_CLIENTE + online de hoje)
@@ -3515,7 +3765,7 @@ function gdmRede(membros){
 function renderRede(rede){
   const membros = rede.membros;                  // [[rota,cid], ...]
   const rotasUnicas = [...new Set(membros.map(m=>m[0]))];
-  const grupo = aba==='INCENTIVO' ? itensInc() : P.COV_GRUPO[aba];
+  const grupo = aba==='INCENTIVO' ? itensInc() : aba===PREMIA ? itensPremiaCli() : P.COV_GRUPO[aba];
   let chips;
   if(aba==='VOLUME'){
     const ks = [...grupo, ...volExtras().filter(k=>rotasUnicas.some(r=>volDaRota(r).includes(k)))];

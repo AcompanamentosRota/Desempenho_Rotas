@@ -817,7 +817,7 @@ online hh:mm". Seções, com o número à direita:
 | Visão geral | Resumo (ICS) |
 | Clientes | Base de clientes (base) · Análise sem compra (sem compra no mês) |
 | Volume | Tendência por categoria (x/5) · Cliente · canal · marca · KA (em construção) · Evolução mês e ano (em construção) |
-| Coberturas | ICS GC (x/n) · Novos Negócios (x/n) · Todos a Bordo 3.0 (itens em 100%) |
+| Coberturas | ICS GC (x/n) · Novos Negócios (x/n) · Todos a Bordo 3.0 (itens na meta) |
 | Outros | Venda Zero (a reverter) · Estrutura comercial (n rotas) |
 | Já existentes | Tabela por categoria · Caderno de Vendas |
 
@@ -1067,7 +1067,7 @@ Karen: **online cujo dia de trabalho não é o de hoje é tratado como "sem onli
   - Regras de dado do ICS: meta de cobertura por rota; Real = clientes distintos com cobertura no mês; online =
     clientes com compra hoje. **O Real segue o ICS** (PN-50, 11/11/2026; R-INC-01): rota com linha de meta do item com
     META_COBERTURA **0** entra com Meta 0 e o Real dela (como nos itens do ICS), nas somas, na cascata, no botão Clientes,
-    no "x / n itens em 100%", no bloco do Resumo e no online do item; rota **sem linha** de meta do item fica fora de todas
+    no "x / n itens na meta", no bloco do Resumo e no online do item; rota **sem linha** de meta do item fica fora de todas
     as somas e listas dele. **O escopo não precisa de rota com meta** (PN-68, 24/11/2026; decisão da Karen): o item com
     meta 0 em todas as rotas do escopo aparece com Meta 0 e o Real, como no ICS GC — "Exclusivo portfólio Full" /
     "Sem meta" fica só para o item **sem linha de meta** em todas elas (as BARRACUDA sem CD da Heineken).
@@ -1081,22 +1081,52 @@ Karen: **online cujo dia de trabalho não é o de hoje é tratado como "sem onli
     Online com a meta do dia do ICS ("meta do dia X" / "no ritmo" / "Meta batida!"). Escopo em que o item está
     **indisponível** em todas as rotas (sem linha de meta na fonte): **"Exclusivo portfólio Full"** (Heineken e
     Heineken - 600ml) ou **"Sem meta"** (os outros). Escopo com o item e **meta 0 em todas as rotas** (PN-68): o card
-    aparece com Meta 0 e o Real, `%` = "—", sem "Meta batida!" (precisa de Meta > 0) e fora do "x / n itens em 100%";
+    aparece com Meta 0 e o Real, `%` = "—", sem "Meta batida!" (precisa de Meta > 0) e fora do "x / n itens na meta";
     o Resumo e a tabela de coberturas da Executiva continuam "—" nessa célula, porque a célula dos dois precisa de
     Meta > 0 — a mesma regra dos itens do ICS GC com meta 0. Escopo misto
     (ex.: G2, SV.G2.1): as rotas com meta e as de meta 0 com o Real ("· n com meta" conta só as de meta > 0). A aba começa direto nos cinco cards (não há mais card de Status).
-  - Card do topo: **"x / n itens em 100%"** (n = itens com meta no escopo; x = os com Real >= Meta) e, embaixo, a
-    linha menor **"Status"**: "-" enquanto algum desses itens não está em 100%; "✓" verde quando todos estão. Sem item
-    com meta no escopo: "0 / 0", sem a linha. Sem "puxa a média" nesta aba.
+  - Card do topo: **"x / n itens na meta"** (n = itens com meta no escopo; x = os com Real >= Meta, ou Real + online,
+    abaixo) e, embaixo, a linha menor **"Status"**: "-" enquanto algum desses itens não está na meta; **"BATEU!"** (selo
+    verde) e o card com a **faixa verde** à esquerda quando todos estão (09/12/2026; era "✓" e "itens em 100%"). Sem
+    item com meta no escopo: "0 / 0", sem a linha. Sem "puxa a média" nesta aba.
+  - **Selo "✓ BATEU!" por item** (09/12/2026): no lugar do "faltam X hoje" / "no ritmo" do card, quando Meta > 0 e
+    Real + online de hoje (clientes distintos, a mesma conta da Diferença do card) >= Meta; sem online e no
+    fechamento, só o Real. Só nas abas de incentivo (Novos Negócios, Todos a Bordo e Prêmia Band): o ICS GC e o Volume
+    não mudam. Nenhum número muda: só o texto da ação.
   - Cascatas: as do ICS (gerências → supervisões → rotas → clientes que faltam comprar, com os chips de dia de
     visita), só com os grupos e rotas com meta do item ("· n com meta" no grupo misto); a linha "Neutraliza" e a nota
     das virtuais como no ICS. Linhas + nota = card.
   - Fechamento do mês: igual ao ICS (Meta e Real do mês anterior); o Status usa só o Real.
 - **Linha "Status" em Novos Negócios**: o card do topo "Ritmo de coberturas x / y" (contagem e texto iguais) ganha a
   mesma linha "Status": "-" até todos os itens de Novos Negócios com meta no escopo terem Real >= Meta, então "✓" verde.
-  O ICS GC e o Volume não têm a linha. `CONFIG.STATUS_INCLUI_ONLINE` (padrão `false`): com `true`, um item conta como
-  100% também quando os clientes distintos no Real ou no online de hoje alcançam a Meta (quem já está no Real e comprou
-  de novo hoje conta uma vez); no fechamento, só o Real. Vale para Todos a Bordo e Novos Negócios.
+  O ICS GC e o Volume não têm a linha. `CONFIG.STATUS_INCLUI_ONLINE` (padrão **`true`** desde 09/12/2026): um item
+  conta como "na meta" também quando os clientes distintos no Real ou no online de hoje alcançam a Meta (quem já está no
+  Real e comprou de novo hoje conta uma vez); no fechamento, só o Real. Vale SÓ para o card do topo das abas Todos a
+  Bordo, Novos Negócios e Prêmia Band: o "Todos a Bordo · x/n" das Coberturas da Executiva e o Back Office para staff
+  continuam contando só o Real (decisão de escopo da etapa: as duas telas ficam byte a byte).
+- **Aba Prêmia Band** (09/12/2026; chave `PREMIA`, `CONFIG.PREMIA_ATIVO`; só front; proposta de regra **R-INC-05**):
+  depois do Todos a Bordo, com o mesmo desenho. Itens = os do programa **PREMIA BAND** da planilha de segmentação
+  (`caderno_planilha_cv.js`, cargo CONSULTOR, e `caderno_planilha.js`, cargo SUPERVISOR: listas iguais; o GERENTE
+  COMERCIAL não tem o programa), na ordem da planilha, um card por par (fonte, chave): B2B · clientes, B2B · faturamento
+  (R$), Sprite Individual, KS TT, Powerade, Sucos, Artd KO, Refri SS e Refri Sabores Zero. **Nenhuma conta nova**:
+  - **KS TT** é o MESMO card do ICS GC (`linha()`, com online, oportunidades, cascata até os clientes e o botão
+    Clientes, que nesta aba só lista o KS TT).
+  - Os outros vêm da chave `CADERNO_ITENS` (posição sempre pelo NOME em `IND_VOL`/`IND_COB`/`IND_FAT`): a soma das
+    rotas do escopo que têm o item (`null` não soma e não vira 0), pela MESMA conta do `NUCLEO.agrega` — cobertura com
+    o % e a régua do ritmo, a Diferença e o "faltam X hoje" (gap da R-COB-06); faturamento em **R$**, que pode ser
+    **negativo** (devolução); volume com a tendência, a meta do dia ("Meta batida!" com a meta do dia <= 0, R-UI-11) e
+    nunca somado a outro item ou macro. Sem caixa Online, sem oportunidades e sem lista de clientes: a linha **"online
+    e lista de clientes: em construção (depende do gerador)"**; a cascata vai gerências → supervisões → rotas.
+  - "· n rotas" no título quando nem todas as rotas do escopo têm o item. **Premissa**: a chave não separa mista e
+    segmentada (os itens de volume vêm em quase todas as rotas), então o escopo soma TODAS as rotas com o item, como a
+    folha do Caderno (KS TT da Prêmia = KS TT do ICS e as somas = os cartões do Caderno de GC e SV, conferido com dado
+    real). Um filtro pelo segmento seria uma troca numa função só (`rotasPb`).
+  - Card do topo "x / n itens na meta" + Status, como no Todos a Bordo; o selo "✓ BATEU!" por item.
+  - Fechamento (R-MES-08): sem tendência e meta do dia; sem a chave no fechamento, um card "Indisponível no
+    fechamento"; payload sem `CADERNO_ITENS` fora do fechamento = sem a aba.
+  - Executiva, Resumo, Painel de Ritmo e Back Office **não** trazem a Prêmia Band (precisariam: na Executiva, uma aba nas
+    Coberturas por unidade com os itens da chave; no Resumo, um bloco com a soma por coluna; no Ritmo, as linhas na
+    página; no BO, uma tabela por categoria — cada uma é etapa própria).
 - **Del Valle Frut** (agrupador "Del Valle Frut"): card de volume só na G2 (inclusive por supervisor e rota), com
   as mesmas regras de volume e nunca somado aos 5 agrupadores; fora do Resumo e da Diretoria. Sem META_VOLUME
   nem META_NEG do agrupador na G2, o card não aparece e o gerador avisa no log.
@@ -1726,7 +1756,7 @@ GC.IT+MO, SV.AP.1, Neutraliza). Nenhum número é recalculado por fora: tudo sai
     desenho do Mapa com dado real" do `conferencia_real.test.js`).
 - **Coberturas por unidade** (07/12/2026; no lugar da tabela de antes, que tinha as unidades nas linhas): **abas** "ICS GC ·
   x/n", "Novos Neg. · x/n" e "Todos a Bordo · x/n" (a última só com a aba Todos a Bordo ligada; x/n = os itens no ritmo, a
-  conta do card "Ritmo de coberturas"; no Todos a Bordo, os itens em 100%, a do card "x / n itens em 100%" da aba — a coluna
+  conta do card "Ritmo de coberturas"; no Todos a Bordo, os itens na meta, a do card "x / n itens na meta" da aba (contada só com o Real) — a coluna
   "Status" de antes virou esse x/n). Linhas = os **itens** do grupo, do **pior para o melhor** pelo % do total ("—" no fim);
   colunas = o **total** e as unidades (as mesmas do Mapa; na Diretoria, as 16 gerências, com rolagem lateral dentro do
   bloco e a 1ª coluna presa). Célula = o % real do mês (o mesmo número da tabela de antes: `agrega().ind[k].pct`; Todos a
@@ -1801,7 +1831,7 @@ Desde a Etapa 4 (21/10/2026), o alto de cada aba é organizado assim (os número
   caixa some ao tirar o mouse, no ESC, tocando de novo, tocando fora ou rolando a página. Sem subtítulo.
 - **Linha de resumo**: o **card de ritmo** (card branco: rótulo, ícone, "x / n", legenda), com a mesma regra e as mesmas
   cores de antes: no Volume, "Categorias na tendência" (era "Ritmo de coberturas"; só o nome mudou); no ICS GC e em Novos
-  Negócios, "Ritmo de coberturas"; no Todos a Bordo, "Itens em 100%" com a linha "Status". Ao lado, o **"puxa a média"**
+  Negócios, "Ritmo de coberturas"; no Todos a Bordo e na Prêmia Band, "Itens na meta" com a linha "Status". Ao lado, o **"puxa a média"**
   (a mesma escolha de antes) num quadro de destaque: ícone "!", "Gerência / Supervisão / Rota que mais puxa a média para
   baixo", o nome em vermelho e "x de n indicadores no ritmo" (antes, "na meta"); sem ele no Todos a Bordo e na Rota. Por
   último, a **busca de clientes** (a mesma), com o rótulo "Busca por cliente" (pequeno, caixa alta, cinza de apoio) acima

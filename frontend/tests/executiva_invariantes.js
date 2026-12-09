@@ -14,7 +14,7 @@
      qualquer dia (data-pct exato; % com 1 casa; "Real + Online", sem online "real" e Real / Meta) e o quadro Meta | Real | Online,
      com as TRÊS CAIXAS LADO A LADO em qualquer largura (12/11/2026), sem número nem rótulo cortado;
    - coberturas (tabela nova, 07/12/2026): % da coluna de total = % dos cards do ICS GC, Novos Negócios e Todos a Bordo ("—" =
-     card sem meta); o x/n da aba Todos a Bordo = "x / n itens em 100%" do card da aba;
+     card sem meta); o x/n da aba Todos a Bordo = "x / n itens na meta" do card da aba (contado só com o Real);
    - Sem compra (coluna do Mapa): soma das unidades = total = KPI; % = sem compra / base;
    - Agenda: soma das unidades = total; restam = sem compra hoje - pediram online hoje (por linha e recontado do payload e do
      online); "sem compra hoje" do total = itens da gaveta Sem compra; "pediram" = os riscados (Venda Online) dela.
