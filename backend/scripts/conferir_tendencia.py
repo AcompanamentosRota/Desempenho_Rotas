@@ -4775,7 +4775,8 @@ def itens_online_conferencia(rel: Relatorio, cons: Consulta, estado: dict, anome
               f"{len(chave.get('faturamento') or {})} com faturamento · "
               f"{len(saida.serializar(chave)) / 1000:.1f} KB.")
     rel.anexos[ARQ_E19] = {
-        "hoje": hoje.isoformat(), "corte": corte.isoformat() if corte else None, "anomes": anomes_hoje,
+        "hoje": hoje.isoformat(), "hora": calmod.agora().strftime("%H:%M"),
+        "corte": corte.isoformat() if corte else None, "anomes": anomes_hoje,
         "com_b2b": com_b2b, "com_faturamento": com_fat,
         "tempos": {"itens_s": round(t_itens, 1), "b2b_s": None if t_b2b is None else round(t_b2b, 1),
                    "macros_s": round(t_macros, 1)},
@@ -4804,6 +4805,16 @@ def secao_itens_online_payload(rel: Relatorio, payload: dict | None, online: dic
     ordem = [g for g in M.GC_NOMES if g in set(gc_rota.values())]
     if d is not None:
         rel.h3("E19c · a chave `itensCaderno` do online.json x a consulta direta")
+        hora_arq, hora_ref = (online.get("updatedAt") or "")[11:16], (ref or {}).get("hora")
+        if hora_ref and hora_arq and hora_ref != hora_arq:
+            rel.p(f"**O online de hoje muda a cada minuto** (pedido novo entra, pedido faturado sai da linha "
+                  f"'WF Online' e vai para o Real): o `online.json` é de **{hora_arq}** e a consulta da E19b "
+                  f"rodou às **{hora_ref}**, então o resíduo abaixo é o que se moveu entre os dois momentos, não "
+                  "erro de conta. Com os dois da MESMA rodada o resíduo é 0 em todo item (é o que o teste "
+                  "`test_o_residuo_contra_a_consulta_direta_e_zero` trava, e as duas somas saem da mesma "
+                  "agregação).")
+        elif not (ref or {}).get("por_gc"):
+            rel.p("(sem o anexo da E19b nesta pasta: a coluna da consulta direta fica vazia.)")
         somas: dict = defaultdict(lambda: [0.0, 0])
         for campo, tipo in (("volume", "vol"), ("clientes", "cob")):
             for r, ks in (d.get(campo) or {}).items():
