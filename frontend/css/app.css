@@ -528,25 +528,121 @@ select{flex:1 1 0;min-width:0;background:var(--escuro-1);color:#fff;border:1px s
 .tCobU td.no{background:var(--rosa);color:var(--vermelho2)}
 /* fim do Mapa por unidade */
 .exec{font-variant-numeric:lining-nums tabular-nums}
-/* ---------- Executiva no escopo de uma rota (PN-60): só os blocos novos, todas as classes com prefixo .exr ----------
-   A caixa .exr é criada pelo app.js e removida fora do escopo de rota; os blocos dentro dela usam o .bloco/.bCab de
-   sempre. Os cinzas de .item/.vazio (listas de cliente) vivem no escopo .drw: aqui a caixa redefine os mesmos valores,
-   sem tocar na gaveta. */
-.exr{display:flex;flex-direction:column;gap:12px;--cinza:#8a8a8f;--cinza-escuro:#6c6c72}
-.exrLista{max-height:430px;overflow-y:auto;overscroll-behavior:contain}
-.exrSit{display:inline-block;border-radius:999px;padding:1px 7px;font-size:10px;font-weight:700;
-  text-transform:uppercase;letter-spacing:.02em;white-space:nowrap}
-.exrSit.ja{background:#ececef;color:var(--txt-apoio)}
-.exrSit.ped{background:rgba(29,158,117,.16);color:var(--verdeE)}
-.exrSit.resta{background:rgba(198,40,40,.12);color:var(--vermelho2)}
-.exrPv{white-space:nowrap}
-/* as listas de cliente (.item) ficam fora da gaveta: aqui o lado direito empilha a situação e o PV e o lado do nome
-   pode encolher, para nada passar da caixa a 360 px */
+/* ---------- Executiva no escopo de uma rota: a tela da rota (PN-60; mais leve desde 08/12/2026) ----------
+   Só classes próprias (.exr* e .rl*). A caixa .exr (blocos da rota) e a .rlTopo (cabeçalho e faixa) são criadas pelo
+   app.js e removidas fora do escopo de rota; os blocos dentro delas usam o .bloco/.bCab de sempre. Os cinzas de
+   .item/.vazio (listas de cliente) vivem no escopo .drw: aqui as caixas redefinem os mesmos valores, sem tocar na gaveta. */
+.exr,.rlTopo{--cinza:#8a8a8f;--cinza-escuro:#6c6c72}
+/* os quadros Foco e Meta do dia saem na rota (o app.js põe hidden na .exFocos, que tem display:grid) */
+.exFocos[hidden]{display:none!important}
+.exr{display:flex;flex-direction:column;gap:12px}
+.exrLista,.rlLista{max-height:430px;overflow-y:auto;overscroll-behavior:contain}
 .exr .item>div:first-child{min-width:0}
 .exr .item .nm,.exr .item .sb{overflow-wrap:anywhere}
 .exr .item .bd{display:flex;flex-direction:column;align-items:flex-end;gap:3px}
-/* "O que falta hoje": meta do dia | online de hoje | falta, nos 5 macros */
-.exrTab{width:100%;border-collapse:collapse;font-size:var(--fs-ex-cel);min-width:320px}
+/* cabeçalho da rota (uma linha) e faixa estreita */
+.rlTopo{display:flex;flex-direction:column;gap:6px}
+.rlCab{display:flex;align-items:center;gap:8px;min-width:0}
+.rlId0{flex:1 1 auto;min-width:0}
+.rlTit{margin:0;font-size:var(--fs-ex-bloco);font-weight:800;line-height:1.2;color:var(--preto);overflow-wrap:anywhere}
+.rlSub{display:block;font-size:var(--fs-ex-mini);color:var(--txt-apoio);line-height:1.3;overflow-wrap:anywhere}
+.rlLupa{flex:none;width:34px;height:34px;padding:0;display:grid;place-items:center;border:1px solid var(--linha);
+  border-radius:999px;background:var(--branco);color:var(--preto);cursor:pointer}
+.rlLupa svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+.rlLupa:hover,.rlLupa:focus-visible{border-color:var(--preto)}
+.rlDia{flex:none;font-size:var(--fs-ex-cel);font-weight:700;color:var(--txt)}
+.rlRitmo{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:62px;
+  padding:5px 9px;border-radius:10px;background:var(--preto);color:#fff;line-height:1}
+.rlRitmo b{font-family:var(--serif);font-size:22px;font-weight:700}
+.rlRitmo small{font-size:9.5px;margin-top:2px;white-space:nowrap}
+.rlFaixa{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.rlF{min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:4px 6px;
+  border:1px solid var(--linha);border-radius:10px;background:var(--branco);font:inherit;font-size:var(--fs-ex-mini);
+  color:var(--txt);line-height:1.15;text-align:center;overflow-wrap:anywhere}
+@media (min-width:700px){ .rlF{flex-direction:row;align-items:baseline;gap:4px;border-radius:999px} }
+.rlF b{font-size:var(--fs-ex-cel);font-weight:800;color:var(--preto)}
+.rlF.ok b{color:var(--verdeE)} .rlF.no b{color:var(--vermelho2)}
+button.rlF{cursor:pointer} button.rlF:hover,button.rlF:focus-visible{border-color:var(--preto)}
+/* medidores compactos: 3 por linha no celular (2 linhas para os 5), 5 a partir de 700 px */
+.gauges.rlGauges{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+@media (min-width:700px){ .gauges.rlGauges{grid-template-columns:repeat(5,minmax(0,1fr));gap:8px} }
+.bloco:has(>.gauges.rlGauges){padding:10px 10px 8px}
+.bloco:has(>.gauges.rlGauges)>.bCab{margin-bottom:8px}
+.rlGauges .gCard.rlG{padding:7px 4px 6px;border-radius:10px}
+.rlGauges .rlG .gTit{font-size:9.5px;letter-spacing:.02em}
+.rlGauges .rlG .gSvg{max-width:86px;margin-top:2px}
+.rlGauges .rlG .gPct{font-size:16px;margin-top:-20px}
+.rlGauges .rlG .gPct small{font-size:9px;margin-top:1px}
+.rlGT{display:flex;align-items:center;justify-content:center;gap:4px;margin-top:4px;font-size:11.5px;font-weight:800;line-height:1}
+.rlBola{display:inline-grid;place-items:center;width:15px;height:15px;border-radius:50%;font-size:8px;color:#fff}
+.rlGT.ok{color:var(--verdeE)} .rlGT.ok .rlBola{background:var(--verdeE)}
+.rlGT.no{color:var(--vermelho2)} .rlGT.no .rlBola{background:var(--vermelho2)}
+.rlGauges .rlGDia{font-size:9.5px;margin-top:4px;line-height:1.25}
+/* listas de cliente da rota: o cliente é um botão que abre a ficha */
+.rlCli{display:flex;align-items:center;gap:8px;width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer;
+  background:var(--branco);border:1px solid var(--linha);border-radius:9px;padding:7px 10px;margin-bottom:5px}
+.rlCli:hover,.rlCli:focus-visible{border-color:var(--preto)}
+.rlCliT{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
+.rlNm{font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.rlId{font-size:11px;color:var(--txt-apoio);overflow-wrap:anywhere}
+.rlEt,.rlDiaC{flex:none;border-radius:999px;padding:2px 7px;font-size:10px;font-weight:700;white-space:nowrap}
+.rlDiaC{font-weight:600;color:var(--txt-apoio);background:var(--zebra)}
+.rlEt.sc{background:var(--rosa);color:var(--vermelho2)}
+.rlEt.ped{background:rgba(29,158,117,.16);color:var(--verdeE)}
+.rlEt.jaon{background:var(--menta);color:var(--verdeE)}
+.rlEt.ja{background:#ececef;color:var(--txt-apoio)}
+.rlGr+.rlGr{margin-top:8px}
+.rlGrT{margin:2px 0 6px;font-size:var(--fs-ex-th);font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--txt-apoio)}
+.rlNota{margin:0 0 8px;font-size:var(--fs-legenda);color:var(--txt-apoio);line-height:1.4}
+/* "Clientes de hoje": cabeçalho com a seta de recolher e a legenda das contagens */
+.rlCabB{margin-bottom:6px}
+.rlRec{display:flex;align-items:center;gap:8px;width:100%;padding:0;border:0;background:none;font:inherit;text-align:left;
+  cursor:pointer;color:inherit;letter-spacing:inherit;line-height:inherit}
+.rlRecT{flex:1 1 auto}
+.rlTot{letter-spacing:0}
+.rlSeta{width:14px;height:14px;flex:none;fill:none;stroke:var(--preto);stroke-width:1.8;transition:transform .15s ease}
+.rlRec[aria-expanded="false"] .rlSeta{transform:rotate(-90deg)}
+.rlTot{flex:none;font-size:var(--fs-ex-cel);font-weight:700;color:var(--txt)}
+.rlLeg{padding-top:0}
+.rlLg i{display:inline-block;width:10px;height:10px;border-radius:3px}
+.rlLg.sc i{background:var(--vermelho2)} .rlLg.ped i{background:var(--verde)}
+.rlLg.jaon i{background:var(--verdeE)} .rlLg.ja i{background:#c9c9cf}
+.rlLg b{color:var(--txt)}
+/* "O que falta hoje": mapa de calor na Falta (intensidade = falta ÷ meta do dia) */
+.rlFalta td.rlQ{font-weight:700;color:var(--ruim);background:rgba(198,40,40,calc(.06 + var(--rl-i,0) * .34))!important}
+.rlFalta td.rlQ.ok{color:var(--verdeE);background:var(--menta)!important}
+.exr .bCab:has(.agSelo){flex-direction:row;align-items:center;justify-content:space-between;gap:8px}
+/* "Sem compra no mês por dia de visita": barras (o dia de hoje em vermelho) e a lista do dia escolhido */
+.rlBarras{display:flex;align-items:flex-end;gap:8px;height:128px;padding:0 2px 4px;border-bottom:1px solid var(--linha);margin-bottom:10px}
+.rlBar{flex:1 1 0;min-width:0;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;
+  padding:0;border:0;background:none;font:inherit;color:var(--txt);cursor:pointer;border-radius:6px}
+.rlBn{font-size:var(--fs-ex-cel);font-weight:800}
+.rlBt{width:70%;max-width:44px;flex:1 1 auto;display:flex;align-items:flex-end}
+.rlBt i{display:block;width:100%;min-height:2px;border-radius:5px 5px 0 0;background:#b9b9c0}
+.rlBar.hoje .rlBt i{background:var(--vermelho2)} .rlBar.hoje .rlBd{color:var(--vermelho2)}
+.rlBd{font-size:var(--fs-ex-mini);font-weight:700}
+.rlBar.on .rlBd{text-decoration:underline;text-underline-offset:3px}
+.rlBar.on .rlBt i{box-shadow:0 0 0 2px var(--preto)}
+.rlBar:focus-visible{outline:2px solid var(--preto);outline-offset:2px}
+/* "Coberturas: Oportunidades": um chip por item (com os selos dos programas) e a lista do item escolhido */
+.rlCobs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.rlCob{display:flex;flex-wrap:wrap;align-items:center;gap:3px 6px;max-width:100%;padding:5px 8px;border:1px solid var(--linha);
+  border-radius:10px;background:var(--branco);font:inherit;font-size:var(--fs-ex-mini);color:var(--txt);cursor:pointer;text-align:left}
+.rlCob.on{border-color:var(--preto);box-shadow:inset 0 0 0 1px var(--preto)}
+.rlCob:hover,.rlCob:focus-visible{border-color:var(--preto)}
+.rlCobN{font-weight:600;overflow-wrap:anywhere}
+.rlSelos{display:flex;flex-wrap:wrap;gap:3px}
+.rlSelo{border-radius:4px;padding:1px 5px;font-size:9px;font-weight:700;background:var(--zebra);color:var(--txt-apoio)}
+.rlSelo.pb{background:var(--preto);color:#fff}
+.rlRes{margin:0 0 6px;font-size:var(--fs-ex-cel)}
+.rlRes .no{color:var(--vermelho2)} .rlRes .ok{color:var(--verdeE)}
+/* "Venda Zero": resumo, chips por dia e os equipamentos */
+.rlVzRes{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;margin-bottom:6px}
+.rlVzRes .exrVz{margin:0}
+.rlVzK{font-size:var(--fs-ex-mini);color:var(--txt-apoio)} .rlVzK b{font-size:var(--fs-ex-cel);color:var(--txt)}
+.rlVzChips .dchip.hoje:not(.on){border-color:var(--vermelho2);color:var(--vermelho2)}
+.rlVzI.rev{opacity:.75}
+.exrTab{width:100%;border-collapse:collapse;font-size:var(--fs-ex-cel);min-width:300px}
 .exrTab th,.exrTab td{padding:7px 8px;text-align:right;border-bottom:1px solid var(--linha);white-space:nowrap}
 .exrTab thead th{font-size:var(--fs-ex-th);text-transform:uppercase;letter-spacing:.03em;color:var(--txt-apoio);
   font-weight:700;border-bottom:1.5px solid var(--preto)}
@@ -557,27 +653,36 @@ select{flex:1 1 0;min-width:0;background:var(--escuro-1);color:#fff;border:1px s
 .exrNo{color:var(--vermelho2);font-weight:700}
 .exrOk{color:var(--verdeE);font-weight:700}
 .exrNd{color:var(--txt-apoio)}
-/* "Venda Zero da rota": o "reverter N" do Painel de Ritmo, sem percentual e sem medidor */
 .exrVz{display:flex;align-items:baseline;gap:8px;margin-bottom:10px}
 .exrSeta{font-size:var(--fs-ex-valor);line-height:1;flex:none}
 .exrSeta.ok{color:var(--verdeE)} .exrSeta.no{color:var(--vermelho2)}
 .exrN{font-size:var(--fs-ex-gtit);font-weight:800;line-height:1;letter-spacing:-.01em}
 .exrRot{font-size:var(--fs-ex-mini);color:var(--txt-apoio)}
-/* "Cobertura: quem falta": um <details> por item do ICS GC com meta na rota */
-.exrDet{border-bottom:1px solid var(--linha)}
-.exrDet:last-child{border-bottom:0}
-.exrSum{display:flex;align-items:baseline;gap:8px;padding:9px 2px;cursor:pointer;list-style:none}
-.exrSum::-webkit-details-marker{display:none}
-.exrSum::before{content:'\25B8';flex:none;color:var(--txt-apoio);font-size:11px;line-height:1;
-  display:inline-block;transition:transform .15s ease}
-.exrDet[open]>.exrSum::before{transform:rotate(90deg)}
-.exrItem{flex:1 1 auto;min-width:0;font-size:var(--fs-ex-cel);font-weight:600}
-.exrQt{flex:none;font-size:var(--fs-ex-valor);font-weight:800}
-.exrQt.no{color:var(--vermelho2)} .exrQt.ok{color:var(--verdeE)}
-.exrDet>.exrLista{margin:0 0 10px}
-@media(prefers-reduced-motion:reduce){.exrSum::before{transition:none}}
-@media (hover:hover){.exrSum:hover{background:var(--zebra)}}
-@media (min-width:1000px){ .exr{gap:16px} }
+/* Evolução na rota: o desenho compacto e a linha do ano anterior */
+.rlEvo .evLin{padding-top:4px;padding-bottom:4px}
+.rlAno{font-weight:700;color:var(--txt)}
+/* ficha do cliente da rota (dentro da gaveta: só classes próprias) */
+.rlFicha .exrTab{font-size:12.5px}
+.rlFcs{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:5px}
+.rlFc{display:flex;justify-content:space-between;gap:6px;padding:6px 8px;border:1px solid var(--linha);border-radius:8px;font-size:12px}
+.rlFc b{white-space:nowrap}
+.rlFc.ok{background:var(--menta);color:var(--verdeE);border-color:var(--verdeE)}
+.rlFc.on{background:rgba(29,158,117,.10);color:var(--verdeE)}
+.rlFc.no{background:var(--rosa);color:var(--vermelho2)}
+.rlFc.nd{color:#6c6c72}
+.rlGdm{margin:0;font-size:12.5px} .rlGdm.no b{color:var(--vermelho2)} .rlGdm.ok b{color:var(--verdeE)} .rlGdm.pace b{color:#8a5a00}
+@media(prefers-reduced-motion:reduce){.rlSeta{transition:none}}
+@media (min-width:1000px){ .exr{gap:16px} .rlBarras{height:150px}
+  .rlGauges .rlG .gSvg{max-width:118px} .rlGauges .rlG .gPct{font-size:20px;margin-top:-26px} }
+/* sem a linha do título da aba e sem o "Abrir por" (09/12/2026): o #rlTopo já tem a busca, o dia e o ritmo. O #abaTopo
+   some inteiro e volta só com a busca aberta pela lupa da rota (#rlLupa), só com o campo, na largura toda */
+.abaTopo.exec.rlSemCab:not(.buscaAberta){display:none}
+.abaTopo.exec.rlSemCab .abCab{display:block}
+.abaTopo.exec.rlSemCab .abCab>:not(.exFer),.abaTopo.exec.rlSemCab .exFer>:not(.exBusca),
+.abaTopo.exec.rlSemCab .exLupa{display:none!important}
+.abaTopo.exec.rlSemCab .exFer,.abaTopo.exec.rlSemCab .exBusca{display:block}
+.abaTopo.exec.rlSemCab .exCampo{display:block}
+/* fim da tela da rota */
 @media (min-width:700px){ .gauges{grid-template-columns:repeat(3,minmax(0,1fr))} }
 /* abaixo de 1000 px: Tendência x Meta mostra só a categoria em análise (os chips trocam) */
 @media (max-width:999px){ .divs .dv:not(.sel){display:none} }
