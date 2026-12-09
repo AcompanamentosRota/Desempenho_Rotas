@@ -78,6 +78,11 @@ const CONFIG = Object.freeze({
      duas na lista. null = todas. A Diretoria vê todas. */
   GC_LIBERADAS: ['G1', 'G2', 'G3', 'AP', 'IT', 'MO'],
   LIMITE_LISTA: 400,
+  /* Fechamentos dos 3 meses anteriores (Back Office para staff, página "Fechamentos"; fechamentos.js): a data em que o Flash
+     de Vendas fechou oficialmente cada mês, {"AAAAMM": "AAAA-MM-DD"}. A Karen preenche quando o Flash fechar (entre os dias
+     09 e 12 do mês seguinte). Mês com data = selo "Fechado oficialmente em dd/mm"; sem data = "Prévia". O número nunca é
+     congelado: é sempre o da fonte de hoje; o selo só explica a diferença para o Flash. */
+  FLASH_FECHAMENTO_OFICIAL: Object.freeze({}),
   CDN: {
     html2canvas: {
       src: 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js',
