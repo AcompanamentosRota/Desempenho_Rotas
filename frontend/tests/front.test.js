@@ -50,6 +50,8 @@ function montaTrapCaderno(p){
 }
 
 const RAIZ = path.resolve(__dirname, '..', '..');
+// Fechamentos dos meses anteriores (Etapa B; Parte BF): recontagem independente e o arquivo sintético
+const FECH_INV = require('./fechamentos_invariantes.js');
 /* Fronts antigos servidos só pelo app.js (com ou sem o app.css): até o Mapa por unidade (07/12/2026) eles rodavam sobre o
    index.html de hoje, mas o app.js de antes escreve nos blocos que o Mapa trocou (#exSemc, a linha .dupla). Então esse lado
    antigo ganha o index.html (e, sem app.css próprio, o app.css) da main de antes do Mapa: é exatamente a página que a main
@@ -420,6 +422,14 @@ before(async () => {
     fs.writeFileSync(path.join(dir, 'payload.json'), JSON.stringify(pp));
     fs.copyFileSync(path.join(DADOS[origem], 'online.json'), path.join(dir, 'online.json'));
     DADOS[nome] = dir;
+  }
+  /* Fechamentos dos meses anteriores (Etapa B; Parte BF): todo conjunto de dados ganha um fechamentos.json sintético,
+     montado do próprio payload (fechamentos_invariantes.js), como a main publica ao lado do payload desde a Etapa A. Sem
+     ele a página "Fechamentos" do Back Office pediria um arquivo inexistente (404 no console) em todo teste do BO. */
+  for(const nome of Object.keys(DADOS)){
+    const f = path.join(DADOS[nome], 'fechamentos.json'), pl = path.join(DADOS[nome], 'payload.json');
+    if(fs.existsSync(pl) && !fs.existsSync(f))
+      fs.writeFileSync(f, JSON.stringify(FECH_INV.sintetico(JSON.parse(fs.readFileSync(pl, 'utf-8')))));
   }
   browser = await pw.chromium.launch(CHROMIUM ? {executablePath: CHROMIUM} : {});
 });
@@ -14977,7 +14987,8 @@ describe('Parte AT — Back Office para staff', {skip: pular}, () => {
   };
   const vai = async (page, t) => { await page.click(`#bosMenu [data-tela="${t}"]`);
     await page.waitForFunction(t => BOS.estado().tela === t, t); };
-  const SECOES = ['Visão geral', 'Clientes', 'Volume', 'Coberturas', 'Outros', 'Já existentes'];
+  // a seção "Fechamentos" (Etapa B, 08/12/2026; Parte BF) entra depois de Volume
+  const SECOES = ['Visão geral', 'Clientes', 'Volume', 'Fechamentos', 'Coberturas', 'Outros', 'Já existentes'];
 
   test('(1) a senha abre direto no Resumo; menu com as seções e as telas na ordem e os números da recontagem', async () => {
     const {page, ctx, erros} = await abreBo('vol5');
@@ -14989,7 +15000,7 @@ describe('Parte AT — Back Office para staff', {skip: pular}, () => {
       rit: document.getElementById('bosMRit').textContent, cred: document.querySelector('.bosMCred').textContent,
       gc: BOS.estado().gc, topo: !!document.querySelector('.boTopo').offsetParent, faixa: !!document.getElementById('bosFaixa').offsetParent}));
     assert.deepEqual(m.secs, SECOES);
-    assert.deepEqual(m.itens.map(i => i[0]), ['resumo', 'base', 'semcompra', 'tendencia', 'dim', 'evolucao', 'ics', 'nn', 'tab', 'vz',
+    assert.deepEqual(m.itens.map(i => i[0]), ['resumo', 'base', 'semcompra', 'tendencia', 'dim', 'evolucao', 'fechamentos', 'ics', 'nn', 'tab', 'vz',
       'estrutura', 'tabela', 'caderno']);
     assert.deepEqual([m.on, m.cur, m.tit], ['resumo', 'resumo', 'Resumo da gerência']);
     assert.equal(m.marca, 'Comercial Bandeirantes');
@@ -16504,6 +16515,352 @@ describe('Parte BA — Online de outro dia não entra nos números', {skip: pula
       await ctx.close();
     });
   }
+});
+
+/* =====================================================================
+   Parte BF — Fechamentos dos 3 meses anteriores no Back Office para staff (Etapa B, KO, 08/12/2026; fechamentos.js).
+   O fechamentos.json sintético (FECH_INV.sintetico, gravado no before() ao lado de cada payload) e a recontagem
+   INDEPENDENTE (FECH_INV.esperado, sem nenhuma função do front): cada célula da tela = o arquivo, nos 3 meses, em cada
+   gerência, em cada supervisão e numa rota; o total da gerência = o GC do ARQUIVO (o sintético põe +0,1 cx em
+   Refrigerantes para provar que não é a soma das linhas). Selo (Prévia x Fechado oficialmente), abas e teclado, filtro
+   gerência/supervisão/rota, sem o arquivo, Excel (tela e completo), larguras e o antes x depois contra a main de antes
+   da etapa (REF_PRE_FECH): nenhuma outra página do Back Office muda e o painel fica igual.
+   ===================================================================== */
+const REF_PRE_FECH = 'a7a4569';
+const FRONT_PRE_FECH = (() => {
+  try {
+    const arq = f => execSync(`git show ${REF_PRE_FECH}:frontend/${f}`, {cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore']}).toString();
+    const t = {};
+    for(const f of ['index.html', 'css/app.css', 'js/config.js', 'js/backoffice_staff.js']) { const x = arq(f); t['/' + f] = () => x; }
+    return t;
+  } catch(e) { return null; }
+})();
+describe('Parte BF — Fechamentos dos 3 meses anteriores no Back Office', {skip: pular}, () => {
+  const abreBo = (nome, op = {}) => abre(nome, {entrar: {perfil: 'bo', gc: op.gc || '', tela: null}, aba: null,
+    largura: op.largura || 1440, altura: op.altura || 900, ...(op.troca ? {troca: op.troca} : {})});
+  const lido = (dir) => JSON.parse(fs.readFileSync(path.join(DADOS[dir], 'fechamentos.json'), 'utf-8'));
+  const vaiFech = async page => {
+    await page.click('#bosMenu [data-tela="fechamentos"]');
+    await page.waitForFunction(() => BOS.estado().tela === 'fechamentos' &&
+      (!!document.getElementById('fchPainel') || !!document.querySelector('#fchAviso:not(.fchCarga)')));
+  };
+  const gcMenu = async (page, gc) => { await page.selectOption('#bosGcMenu', 'gc:' + gc);
+    await page.waitForFunction(g => BOS.estado().gc === g && !!document.querySelector('#fchPainel, #fchAviso:not(.fchCarga)'), gc); };
+  const faixa = async (page, {sv = '', rota = ''} = {}) => {
+    await page.selectOption('#bosSv', sv);
+    await page.waitForFunction(v => BOS.estado().sv === v, sv);
+    await page.selectOption('#bosRota', rota);
+    await page.waitForFunction(v => BOS.estado().rota === v, rota);
+  };
+  const mes = async (page, anomes) => { await page.click(`#fchAba-${anomes}`);
+    await page.waitForFunction(a => (document.getElementById('fchPainel') || {}).dataset.anomes === a, anomes); };
+  const ordem = F => F.MESES.map(m => m.ANOMES).sort().reverse();
+  const confere = async (page, F, P, e, tab, rot) => {
+    for(const a of ordem(F)){
+      await mes(page, a);
+      const x = FECH_INV.esperado(F, P, e, a), r = FECH_INV.compara(x, await page.evaluate(FECH_INV.LE));
+      assert.deepEqual(r.dif, [], `${rot} ${a}`);
+      tab.push([rot, a, x.nivel, r.n]);
+    }
+  };
+
+  test('(1) menu: seção "Fechamentos" depois de Volume; abas M-1 · M-2 · M-3 pelo MES_LABEL; selo Prévia; cada célula = o arquivo em cada gerência', async () => {
+    const {page, ctx, erros} = await abreBo('vol5');
+    const F = lido('vol5'), P = await page.evaluate(() => P);
+    const m = await page.evaluate(() => ({secs: [...document.querySelectorAll('#bosMenu .bosMSecT')].map(s => s.textContent),
+      it: (document.querySelector('#bosMenu [data-tela="fechamentos"]') || {}).id}));
+    assert.deepEqual(m.secs.slice(0, 4), ['Visão geral', 'Clientes', 'Volume', 'Fechamentos']);
+    assert.equal(m.it, 'bosIt-fechamentos');
+    await vaiFech(page);
+    const ab = await page.evaluate(() => [...document.querySelectorAll('.fchAbas [role="tab"]')].map(b =>
+      [b.dataset.fm, b.firstChild.textContent, b.querySelector('small').textContent, b.getAttribute('aria-selected')]));
+    const ms = F.MESES.slice().sort((a, b) => b.ANOMES.localeCompare(a.ANOMES));
+    assert.deepEqual(ab, ms.map((x, j) => [x.ANOMES, x.MES_LABEL, `M-${j + 1}`, String(j === 0)]));
+    assert.equal(await page.textContent('#bosTit'), 'Fechamentos da gerência · 3 meses anteriores');
+    const s = (await page.evaluate(FECH_INV.LE)).selo;
+    assert.equal(s.tipo, 'previa');
+    assert.match(s.cls, /fchPrevia/);
+    assert.equal(s.texto, 'Prévia · atualiza até o fechamento oficial do Flash (entre os dias 09 e 12)');
+    assert.equal(s.sub, 'O painel atualiza a cada rodada e o Flash uma vez por dia (06:40); até o fechamento oficial, pequenas diferenças são acertos de NF lançados hoje.');
+    const c = ms[0].CONSULTADO_EM;
+    assert.ok(s.cons.includes(`consultado em ${c.slice(8, 10)}/${c.slice(5, 7)} ${c.slice(11, 16)}`), s.cons);
+    const tab = [];
+    for(const gc of P.GC_ATIVAS){
+      await gcMenu(page, gc);
+      await confere(page, F, P, {gc, sv: '', rota: ''}, tab, 'GC.' + gc);
+      // evolução: o % do total em cada mês, do mais antigo para o mais recente, com o número visível
+      const ev = await page.evaluate(FECH_INV.LE_EVO), xe = FECH_INV.evolucao(F, P, {gc});
+      assert.deepEqual(ev.map(c => c.k), xe.map(c => c.k));
+      xe.forEach((c, j) => c.meses.forEach((q, i) => {
+        assert.equal(ev[j].meses[i].anomes, q.anomes);
+        assert.ok(q.pct == null ? ev[j].meses[i].pct == null : Math.abs(ev[j].meses[i].pct - q.pct) < 1e-9, `${gc} ${c.k} ${q.anomes}`);
+        assert.equal(ev[j].meses[i].txt, FECH_INV.tPct(q.pct));
+      }));
+    }
+    // o total é o GC do arquivo: no sintético ele fica 0,1 cx acima da soma das rotas em Refrigerantes
+    const x = FECH_INV.esperado(F, P, {gc: 'G2'}), ref = x.cats[0];
+    const tudo = Object.keys(ms[0].ROTAS).filter(r => ms[0].GC_DA_ROTA[r] === 'G2' && ms[0].ROTAS[r][0])
+      .reduce((a, r) => a + ms[0].ROTAS[r][0][1], 0);
+    assert.ok(Math.abs(ref.total.real - tudo - 0.1) < 1e-6, 'total = GC do arquivo, não a soma');
+    console.log('# Parte BF (1) | escopo | mês | nível | células |\n' + tab.map(t => `# | ${t.join(' | ')} |`).join('\n'));
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(2) o mês manda: supervisão do MÊS (M-2), rota extinta (M-3), EV* e virtuais em nota, gerência sem dado no mês', async () => {
+    const {page, ctx, erros} = await abreBo('vol5', {gc: 'G2'});
+    const F = lido('vol5'), P = await page.evaluate(() => P), [m1, m2, m3] = ordem(F);
+    await vaiFech(page); await gcMenu(page, 'G2');
+    const M2 = F.MESES.find(m => m.ANOMES === m2), svs = Object.keys(P.DATA.G2).filter(s => !/EV$/.test(s)).sort((a, b) => a.localeCompare(b, 'pt-BR', {numeric: true}));
+    const r0 = Object.keys(P.DATA.G2[svs[0]]).sort((a, b) => a.localeCompare(b, 'pt-BR', {numeric: true}))[0];
+    assert.equal(M2.SV_DA_ROTA[r0], svs[1], 'o sintético mudou a rota de supervisão no M-2');
+    // a supervisão de hoje da rota no M-2 é a do mês: filtrando a supervisão de hoje, a rota NÃO aparece no M-2
+    await faixa(page, {sv: svs[0]});
+    await mes(page, m2);
+    let l = await page.evaluate(FECH_INV.LE);
+    assert.ok(!l.cats[0].linhas.some(x => x.u === r0), `${r0} fica fora da ${svs[0]} no M-2`);
+    await mes(page, m1);
+    l = await page.evaluate(FECH_INV.LE);
+    assert.ok(l.cats[0].linhas.some(x => x.u === r0), `${r0} está na ${svs[0]} no M-1`);
+    // M-3: a rota extinta X99 entra na supervisão dela; a oculta G2-EV vira a nota "Inclui clientes de rotas eventuais"
+    await faixa(page, {sv: svs[0]});
+    await mes(page, m3);
+    l = await page.evaluate(FECH_INV.LE);
+    assert.ok(l.cats[0].linhas.some(x => x.u === 'X99'), 'rota extinta na linha da supervisão do mês');
+    await faixa(page, {});
+    await mes(page, m3);
+    const notas = await page.$$eval('#fchPainel .fchCat[data-k="VOL REFRIGERANTES"] .fchNota', ns => ns.map(n => [n.dataset.tipo, n.textContent]));
+    assert.ok(notas.some(([t, txt]) => t === 'ev' && /^Inclui clientes de rotas eventuais \(EV\*\): Real /.test(txt)), JSON.stringify(notas));
+    assert.ok(!(await page.evaluate(FECH_INV.LE)).cats[0].linhas.some(x => /-EV$/.test(x.u) || x.u === 'SV.G2.EV'), 'EV* sem linha própria');
+    // Neutraliza: a última linha, em itálico (fchNeu), sempre depois das supervisões
+    const neu = await page.$$eval('#fchPainel .fchCat:first-child tbody tr', trs => trs.map(t => [t.dataset.u, t.classList.contains('fchNeu')]));
+    const iN = neu.findIndex(x => x[0] === 'Neutraliza');
+    if((P.NEUTRALIZA_ROTAS || []).some(r => F.MESES.find(m => m.ANOMES === m3).GC_DA_ROTA[r] === 'G2')){
+      assert.equal(iN, neu.length - 1); assert.equal(neu[iN][1], true);
+    }
+    // a última gerência ativa não tem dado no M-3 do sintético: aviso, sem tabela, e a evolução com "—" nele
+    const gz = P.GC_ATIVAS[P.GC_ATIVAS.length - 1];
+    await gcMenu(page, gz); await mes(page, m3);
+    assert.equal(await page.textContent('#fchVazio'), 'sem dados desta gerência neste mês');
+    assert.equal(await page.$$eval('#fchPainel .fchCat', x => x.length), 0);
+    assert.ok((await page.evaluate(FECH_INV.LE_EVO)).every(c => c.meses[0].txt === '—'));
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(3) filtro: cada supervisão (e "Neutraliza") = as rotas dela no mês, total = a soma; uma rota = só ela; nos 3 meses', async () => {
+    const {page, ctx, erros} = await abreBo('vol5', {gc: 'G2'});
+    const F = lido('vol5'), P = await page.evaluate(() => P), tab = [];
+    await vaiFech(page);
+    for(const gc of ['G2', 'G1']){
+      await gcMenu(page, gc);
+      const svs = await page.$$eval('#bosSv option', os => os.map(o => o.value).filter(Boolean));
+      assert.ok(svs.length > 0);
+      for(const sv of svs){ await faixa(page, {sv}); await confere(page, F, P, {gc, sv, rota: ''}, tab, sv); }
+      await faixa(page, {sv: svs[0]});
+      const rota = (await page.$$eval('#bosRota option', os => os.map(o => o.value).filter(Boolean)))[0];
+      await faixa(page, {sv: svs[0], rota});
+      await confere(page, F, P, {gc, sv: svs[0], rota}, tab, 'Rota ' + rota);
+      const l = await page.evaluate(FECH_INV.LE);
+      assert.equal(l.nivel, 'rota'); assert.ok(l.cats.every(c => c.linhas.length === 1));
+      await faixa(page, {});
+    }
+    // o título acompanha o nível
+    await faixa(page, {sv: (await page.$$eval('#bosSv option', os => os.map(o => o.value).filter(Boolean)))[0]});
+    assert.equal(await page.textContent('#bosTit'), 'Fechamentos da supervisão · 3 meses anteriores');
+    console.log('# Parte BF (3) | escopo | mês | nível | células |\n' + tab.map(t => `# | ${t.join(' | ')} |`).join('\n'));
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(4) selo: mês com data no CONFIG = "Fechado oficialmente em dd/mm" (verde, texto); sem data ou data inválida = Prévia', async () => {
+    const F = lido('vol5'), [m1, m2, m3] = ordem(F);
+    const troca = {'/js/config.js': t => t.replace('FLASH_FECHAMENTO_OFICIAL: Object.freeze({})',
+      `FLASH_FECHAMENTO_OFICIAL: Object.freeze({"${m2}": "2026-09-11", "${m3}": "11/08/2026"})`)};
+    const {page, ctx, erros} = await abreBo('vol5', {troca});
+    assert.ok(await page.evaluate(m => CONFIG.FLASH_FECHAMENTO_OFICIAL[m] === '2026-09-11', m2), 'config trocado');
+    await vaiFech(page);
+    const selo = async a => { await mes(page, a); return (await page.evaluate(FECH_INV.LE)).selo; };
+    let s = await selo(m2);
+    assert.equal(s.tipo, 'fechado'); assert.match(s.cls, /fchFechado/); assert.equal(s.data, '2026-09-11');
+    assert.equal(s.texto, 'Fechado oficialmente em 11/09');
+    assert.equal(s.sub, 'O painel continua recebendo os ajustes de NF depois do fechamento (a base é usada em análises); diferenças para o Flash após essa data são notas canceladas ou ajustadas depois do fechamento.');
+    // a cor não é a única pista: o texto muda, e as cores do selo são as de sempre (menta/verde x creme/âmbar)
+    const cor = await page.evaluate(() => getComputedStyle(document.querySelector('#fchSelo .fchSeloT')).color);
+    s = await selo(m1); assert.equal(s.tipo, 'previa');
+    const cor2 = await page.evaluate(() => getComputedStyle(document.querySelector('#fchSelo .fchSeloT')).color);
+    assert.notEqual(cor, cor2);
+    s = await selo(m3); assert.equal(s.tipo, 'previa', 'data fora do formato AAAA-MM-DD = Prévia');
+    // o número nunca é congelado: as células do mês fechado são as do arquivo de hoje
+    const P = await page.evaluate(() => P), gc = await page.evaluate(() => BOS.estado().gc);
+    await mes(page, m2);
+    assert.deepEqual(FECH_INV.compara(FECH_INV.esperado(F, P, {gc}, m2), await page.evaluate(FECH_INV.LE)).dif, []);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(5) sem o arquivo (404) ou com o arquivo inválido: "Fechamentos indisponíveis" e o resto do Back Office funciona', async () => {
+    for(const caso of ['404', 'invalido']){
+      const {page, ctx, erros} = await abreBo('vol5');
+      await page.route('**/data/fechamentos.json*', r => caso === '404' ? r.fulfill({status: 404, body: ''})
+        : r.fulfill({status: 200, contentType: 'application/json', body: '{"MESES": "não"}'}));
+      await vaiFech(page);
+      assert.equal(await page.textContent('#fchAviso'), 'Fechamentos indisponíveis', caso);
+      assert.equal(await page.$('#fchPainel'), null);
+      for(const t of ['resumo', 'tendencia', 'tabela']){
+        await page.click(`#bosMenu [data-tela="${t}"]`);
+        await page.waitForFunction(t => BOS.estado().tela === t, t);
+      }
+      assert.ok(await page.evaluate(() => document.getElementById('boCorpo').innerHTML !== ''));
+      assert.deepEqual(erros.filter(e => !/status of 404/.test(e)), [], caso);
+      await ctx.close();
+    }
+  });
+
+  test('(6) teclado: abas dos meses com Tab, ← → Home End e Enter; o foco segue a aba escolhida', async () => {
+    const {page, ctx, erros} = await abreBo('vol5');
+    const [m1, m2, m3] = ordem(lido('vol5'));
+    await vaiFech(page);
+    await page.focus(`#fchAba-${m1}`);
+    const em = () => page.evaluate(() => [document.activeElement.id, document.getElementById('fchPainel').dataset.anomes,
+      [...document.querySelectorAll('.fchAbas [role="tab"]')].map(b => b.tabIndex).join()]);
+    await page.keyboard.press('ArrowRight');
+    assert.deepEqual(await em(), [`fchAba-${m2}`, m2, '-1,0,-1']);
+    await page.keyboard.press('End');
+    assert.deepEqual((await em()).slice(0, 2), [`fchAba-${m3}`, m3]);
+    await page.keyboard.press('ArrowRight');
+    assert.deepEqual((await em()).slice(0, 2), [`fchAba-${m1}`, m1]);
+    await page.keyboard.press('ArrowLeft');
+    assert.deepEqual((await em()).slice(0, 2), [`fchAba-${m3}`, m3]);
+    await page.keyboard.press('Home');
+    assert.deepEqual((await em()).slice(0, 2), [`fchAba-${m1}`, m1]);
+    // o painel aponta para a aba (tabpanel) e a aba para o painel
+    assert.deepEqual(await page.evaluate(() => [document.getElementById('fchPainel').getAttribute('role'),
+      document.getElementById('fchPainel').getAttribute('aria-labelledby'), document.activeElement.getAttribute('aria-controls')]),
+    ['tabpanel', `fchAba-${m1}`, 'fchPainel']);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(7) Excel: a tela e o completo; uma aba por mês com Mês · Gerência · Supervisão · Rota · Categoria · Meta · Real · Dif · %; Metadados com o selo', {skip: !LIB_XLSX && 'sem exceljs'}, async () => {
+    const F = lido('vol5'), [m1, m2] = ordem(F);
+    const troca = {'/js/config.js': t => t.replace('FLASH_FECHAMENTO_OFICIAL: Object.freeze({})',
+      `FLASH_FECHAMENTO_OFICIAL: Object.freeze({"${m2}": "2026-09-11"})`)};
+    const {page, ctx, erros} = await abreBo('vol5', {troca});
+    await page.unroute(/cdnjs\.cloudflare\.com/);
+    await page.route(/cdnjs\.cloudflare\.com\/.*exceljs/, r => r.fulfill({status: 200, contentType: 'text/javascript',
+      headers: {'access-control-allow-origin': '*'}, body: fs.readFileSync(LIB_XLSX.arq)}));
+    const P = await page.evaluate(() => P), gc = await page.evaluate(() => BOS.estado().gc), dia = await page.evaluate(() => RT.diaArq());
+    await vaiFech(page);
+    const le = async b => { const wb = new LIB_XLSX.mod.Workbook(); await wb.xlsx.load(b); return wb; };
+    const baixa = async sel => { const [d] = await Promise.all([page.waitForEvent('download'), page.click(sel)]);
+      return [d.suggestedFilename(), await le(fs.readFileSync(await d.path()))]; };
+    let [arq, wb] = await baixa('#bosXlsx');
+    assert.equal(arq, `BackOffice_Fechamentos_${gc}_${dia}.xlsx`);
+    const ms = F.MESES.slice().sort((a, b) => b.ANOMES.localeCompare(a.ANOMES));
+    const nomes = ms.map(m => `Fechamento ${m.MES_LABEL.replace('/', '-')}`);
+    assert.deepEqual(wb.worksheets.map(w => w.name), [...nomes, 'Metadados']);
+    const r1 = v => v == null ? null : Math.round(v * 10) / 10 || 0;
+    ms.forEach((m, j) => {
+      const ws = wb.getWorksheet(nomes[j]), x = FECH_INV.esperado(F, P, {gc}, m.ANOMES), linhas = [];
+      ws.eachRow((r, i) => { if(i > 1) linhas.push(Array.from({length: 9}, (_, q) => r.values[q + 1] === undefined ? null : r.values[q + 1])); });
+      assert.deepEqual(ws.getRow(1).values.slice(1), ['Mês', 'Gerência', 'Supervisão', 'Rota', 'Categoria', 'Meta', 'Real', 'Dif', '%']);
+      const esp = [];
+      x.cats.forEach(c => {
+        const rot = c.k === 'VOL DEST+ART+CND' ? 'Novos Negócios' : P.LABELS[c.k];   // rótulos do painel (rotuloFront)
+        [c.total, ...c.linhas].forEach((l, i) => esp.push([m.MES_LABEL, 'GC.' + gc, i === 0 ? null : l.u, null, rot, r1(l.meta), r1(l.real), r1(l.dif), r1(l.pct)]));
+      });
+      assert.equal(linhas.length, esp.length, nomes[j]);
+      linhas.forEach((l, i) => {
+        assert.deepEqual([l[0], l[1], l[2] || null, l[4]], [...esp[i].slice(0, 3), esp[i][4]], `${nomes[j]} linha ${i}`);
+        assert.deepEqual(l.slice(5), esp[i].slice(5), `${nomes[j]} linha ${i}: números`);
+        l.slice(5).forEach(v => assert.ok(v === null || typeof v === 'number', 'número como número'));
+      });
+      // a Neutraliza leva as rotas na coluna Rota; as demais linhas de supervisão, vazia
+      linhas.filter(l => l[2] === 'Neutraliza').forEach(l => assert.ok(l[3]));
+    });
+    for(const w of wb.worksheets) w.eachRow(r => r.eachCell(c => { assert.ok(!c.formula); assert.notEqual(c.value, '—'); }));
+    const meta = []; wb.getWorksheet('Metadados').eachRow(r => meta.push(r.values.slice(1)));
+    assert.ok(meta.some(r => r[0] === nomes[0] && r[1] === 'Selo' && r[2] === 'Prévia · atualiza até o fechamento oficial do Flash (entre os dias 09 e 12)'));
+    assert.ok(meta.some(r => r[0] === nomes[1] && r[1] === 'Selo' && r[2] === 'Fechado oficialmente em 11/09'));
+    assert.ok(meta.some(r => r[0] === nomes[1] && r[1] === 'Fechamento oficial do Flash' && r[2] === '2026-09-11'));
+    const c = ms[0].CONSULTADO_EM;
+    assert.ok(meta.some(r => r[0] === nomes[0] && r[1] === 'Consultado em' && r[2] === `${c.slice(8, 10)}/${c.slice(5, 7)} ${c.slice(11, 16)}`));
+    // o completo: as abas dos meses entram junto das outras telas
+    await page.waitForFunction(() => !document.getElementById('bosXlsx').disabled);
+    [arq, wb] = await baixa('#bosTudo');
+    assert.equal(arq, `BackOffice_Completo_${gc}_${dia}.xlsx`);
+    const todas = wb.worksheets.map(w => w.name);
+    for(const n of nomes) assert.ok(todas.includes(n), n);
+    assert.ok(todas.includes('Tendência') && todas[todas.length - 1] === 'Metadados');
+    assert.deepEqual(erros.filter(e => !/net::ERR_FAILED|cdnjs/.test(e)), []);
+    await ctx.close();
+  });
+
+  test('(8) 360/390/1000/1440 px: sem rolagem lateral da página, nenhum número cortado, nos 3 meses e na supervisão', async () => {
+    for(const largura of [360, 390, 1000, 1440]){
+      const {page, ctx, erros} = await abreBo('vol5', {largura, gc: 'G2'});
+      await vaiFech(page); await gcMenu(page, 'G2');
+      for(const sv of ['', (await page.$$eval('#bosSv option', os => os.map(o => o.value).filter(Boolean)))[0]]){
+        await faixa(page, {sv});
+        for(const a of ordem(lido('vol5'))){
+          await mes(page, a);
+          const g = await page.evaluate(() => ({sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth,
+            corta: [...document.querySelectorAll('#fchPainel td, #fchPainel th, .fchEvoP, .fchAba, .fchSeloT')]
+              .filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent)}));
+          assert.ok(g.sw <= g.cw, `${largura} ${sv} ${a}: rolagem lateral (${g.sw} > ${g.cw})`);
+          assert.deepEqual(g.corta, [], `${largura} ${sv} ${a}: cortado`);
+        }
+      }
+      assert.deepEqual(erros, []);
+      await ctx.close();
+    }
+  });
+
+  test('(9) antes x depois (main a7a4569): as outras páginas do Back Office, a Tabela, o Caderno e o painel iguais; o menu só ganha a seção', {skip: !FRONT_PRE_FECH && 'sem o histórico do git'}, async () => {
+    const telas = ['resumo', 'base', 'semcompra', 'tendencia', 'dim', 'evolucao', 'ics', 'nn', 'tab', 'vz', 'estrutura'];
+    const fotos = async troca => {
+      const {page, ctx, erros} = await abreBo('vol5', {gc: 'G2', ...(troca ? {troca} : {})});
+      const out = {};
+      for(const gc of ['G2', 'G1']){
+        await page.selectOption('#bosGcMenu', 'gc:' + gc);
+        await page.waitForFunction(g => BOS.estado().gc === g, gc);
+        const sv = (await page.$$eval('#bosSv option', os => os.map(o => o.value).filter(Boolean)))[0];
+        for(const s of ['', sv]){
+          await page.selectOption('#bosSv', s); await page.waitForFunction(v => BOS.estado().sv === v, s);
+          for(const t of telas){
+            await page.evaluate(t => BOS.vai(t), t);
+            await page.waitForFunction(t => BOS.estado().tela === t, t);
+            out[`${gc}|${s}|${t}`] = await page.evaluate(() => document.getElementById('bosCorpo').innerHTML);
+          }
+        }
+        await page.selectOption('#bosSv', ''); await page.waitForFunction(() => BOS.estado().sv === '');
+      }
+      await page.evaluate(() => BOS.vai('tabela'));
+      await page.waitForFunction(() => document.getElementById('boCorpo').innerHTML !== '' && !!document.getElementById('boCorpo').offsetParent);
+      out.tabela = await page.evaluate(() => document.getElementById('boCorpo').innerHTML);
+      out.menu = await page.evaluate(() => { const m = document.getElementById('bosMenu').cloneNode(true);
+        [...m.querySelectorAll('.bosMSec')].filter(s => s.querySelector('[data-tela="fechamentos"]')).forEach(s => s.remove());
+        return m.innerHTML; });
+      await ctx.close();
+      return {out, erros};
+    };
+    const novo = await fotos(null), velho = await fotos(FRONT_PRE_FECH);
+    assert.deepEqual(Object.keys(novo.out), Object.keys(velho.out));
+    for(const k of Object.keys(novo.out)) assert.equal(novo.out[k], velho.out[k], k);
+    assert.deepEqual(novo.erros, []); assert.deepEqual(velho.erros, []);
+    // o painel (Executiva, cards e cascata) com o mesmo payload
+    const painel = async troca => {
+      const {page, ctx} = await abre('vol5', {entrar: 'gc', aba: null, largura: 1440, ...(troca ? {troca} : {})});
+      const ex = await execHtml(page);
+      await vaiAba(page, 'VOLUME');
+      await page.waitForFunction(() => document.querySelector('.tab.on').dataset.g === 'VOLUME');
+      const cards = await page.evaluate(() => document.getElementById('lista').innerHTML);
+      await ctx.close(); return [ex, cards];
+    };
+    const [a, b] = [await painel(null), await painel(FRONT_PRE_FECH)];
+    assert.equal(a[0], b[0], '#exec'); assert.equal(a[1], b[1], 'cards do Volume');
+  });
 });
 
 /* ---------- Parte PB — aba Prêmia Band e o selo "BATEU!" das abas de incentivo (KO, 09/12/2026) ----------

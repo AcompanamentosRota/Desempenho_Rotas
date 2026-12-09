@@ -2184,6 +2184,41 @@ body.cadSelAberto{overflow:hidden}
 .tAg th.agBar{position:relative}
 .prIr+.prIr{margin-top:0}
 /* fim da Agenda de hoje por unidade */
+/* Fechamentos dos meses anteriores (Back Office para staff, Etapa B; fechamentos.js). Só .fch*, sempre dentro do #bosCorpo;
+   tabelas e blocos são os .bosTab/.bosBloco de sempre. */
+.fchSelo{display:flex;flex-direction:column;gap:3px;padding:10px 13px;border-radius:12px;border:1px solid;margin-bottom:14px}
+.fchPrevia{background:var(--creme);border-color:#ecd9a4;color:var(--ambar)}
+.fchFechado{background:var(--menta);border-color:#b9dccb;color:var(--verdeE)}
+.fchSeloT{font-size:13px;font-weight:800}
+.fchSeloS{font-size:11px;color:var(--txt)}
+.fchCons{font-size:11px;color:var(--txt-apoio)}
+.fchAbas{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 -6px}
+.fchAba{font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;border-radius:9px;padding:7px 13px;display:flex;align-items:baseline;gap:6px;
+  border:1px solid var(--linha-forte);background:var(--branco);color:var(--txt)}
+.fchAba small{font-size:10px;font-weight:600;color:var(--txt-apoio)}
+.fchAba:hover{border-color:var(--preto)}
+.fchAba.on{background:var(--preto);border-color:var(--preto);color:#fff}
+.fchAba.on small{color:#d6d6dc}
+.fchAba:focus-visible{outline:2px solid var(--vermelho);outline-offset:2px}
+.fchPainel{min-width:0}
+.fchCats{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+@media (min-width:1300px){ .fchCats{grid-template-columns:repeat(2,minmax(0,1fr))} }
+.fchTab tbody th{font-size:11.5px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--txt);border-bottom:1px solid var(--linha)}
+.fchTab tbody th small{font-weight:400;color:var(--txt-apoio)}
+.fchTab tr.fchTot{background:#e8e8ec}
+.fchTab tr.fchTot th,.fchTab tr.fchTot td{font-weight:800}
+.fchTab tr.fchNeu th,.fchTab tr.fchNeu td{font-style:italic;color:var(--txt-apoio)}
+.fchTab td.fchPos,.fchEvoP.fchPos{color:var(--verdeE)}
+.fchTab td.fchNeg,.fchEvoP.fchNeg{color:var(--vermelho2)}
+.fchNota{margin:6px 0 0;font-size:11px;color:var(--txt-apoio)}
+.fchEvoG{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+.fchEvoC{border:1px solid var(--linha);border-radius:10px;padding:8px 10px;min-width:0}
+.fchEvoT{margin:0 0 6px;font-size:12px;font-weight:700;color:var(--txt)}
+.fchEvoL{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.fchEvoM{display:flex;flex-direction:column;gap:1px;min-width:0}
+.fchEvoR{font-size:9.5px;color:var(--txt-apoio);overflow-wrap:anywhere}
+.fchEvoP{font-family:var(--serif);font-size:15px;font-weight:700;white-space:nowrap}
+/* fim dos Fechamentos dos meses anteriores */
 
 /* Prêmia Band e o selo BATEU! das abas de incentivo (09/12/2026; só classes próprias: .bateu*, .pb*, .stBateu) */
 .ind .acao.bateu{margin-top:4px}

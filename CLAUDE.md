@@ -5,8 +5,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
 
 ## Estrutura e comandos
 
-- `frontend/`: site publicado. JS clássico (sem build, sem módulos ES): `config.js` → `nucleo.js` → `prioridades.js` → `app.js` → `resumo.js` → `ritmo.js` → `backoffice_staff.js` → `backoffice.js` → `caderno_planilha.js` (dados da planilha de segmentação, gerado) → `caderno_planilha_cv.js` (a do caderno do vendedor, cargo CONSULTOR, gerado) → `caderno_vendedor.js` → `caderno.js` → `main.js`,
-  todos com `defer` e compartilhando globais (`P`, `DATA`, `sel`, `RS`, `RT`, `BOS`, `BO`, `CAD`, `NUCLEO`, `PRIO`...). Dados em `frontend/data/` (gerados, não editar à mão).
+- `frontend/`: site publicado. JS clássico (sem build, sem módulos ES): `config.js` → `nucleo.js` → `prioridades.js` → `app.js` → `resumo.js` → `ritmo.js` → `fechamentos.js` → `backoffice_staff.js` → `backoffice.js` → `caderno_planilha.js` (dados da planilha de segmentação, gerado) → `caderno_planilha_cv.js` (a do caderno do vendedor, cargo CONSULTOR, gerado) → `caderno_vendedor.js` → `caderno.js` → `main.js`,
+  todos com `defer` e compartilhando globais (`P`, `DATA`, `sel`, `RS`, `RT`, `FECH`, `BOS`, `BO`, `CAD`, `NUCLEO`, `PRIO`...). Dados em `frontend/data/` (gerados, não editar à mão).
 - `backend/`: `odata/` (cópia do kit `C:\Users\luan.arantes\Documents\Teste_ODATA`, sem pandas), `gerador/`, `scripts/`, `tests/`.
 - Testes (sem rede, stdlib `unittest`): `cd backend && python -m unittest discover -s tests -t .`
 - Gerar dados: `cd backend && python scripts/gerar.py --forcar` (fora de 07:00-18:59 BRT só roda com `--forcar`).
@@ -730,8 +730,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   (10%), Dest+Art+Cnd 251,9 (23%), Cervejas 6,8 (1%); DI 42% do Refri, GU 27%, PA 15%. Testes:
   `backend/tests/test_online_dia.py` (19). Conferência: seção E17 do `conferir_tendencia.py` (abaixo).
 - **Fechamentos dos meses anteriores (Etapa A, 08/12/2026; `gerador/fechamentos.py`; README, "Fechamentos dos meses
-  anteriores")**: ARQUIVO À PARTE `frontend/data/fechamentos.json` (fora do payload; nenhuma tela lê ainda; payload e
-  online byte a byte). M-1, M-2 e M-3, só os 5 macros. **Regra do Flash (R-FNT-14), diferente de propósito da
+  anteriores")**: ARQUIVO À PARTE `frontend/data/fechamentos.json` (fora do payload; quem lê é a página "Fechamentos"
+  do Back Office, Etapa B, abaixo; payload e online byte a byte). M-1, M-2 e M-3, só os 5 macros. **Regra do Flash (R-FNT-14), diferente de propósito da
   `MES_ANTERIOR`/`MES_ANT_CHEIO`** (que vão pela rota ATUAL do cliente): Real (`FX_VOL_PADRAO_FAT`, `M.STATUS_NF_REAL`)
   pela gerência da META (`M.COL_GC_META` = `DS_GERENCIA_COM_Chave_Meta_SAP`) e rota da META, sem chave de meta fora,
   EV* na oculta `<GC>-EV`, gerência fora das 16 fora; todas as rotas da meta do mês (extintas também); SV/GC da chave
@@ -743,6 +743,27 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   derruba a rodada. Sem consulta na `--so-online` e na `--rota`. `validacao.validar_fechamentos` só avisa (mês ausente,
   BAND 0, queda > 1% do M-1); NaN/inf = o arquivo não é gravado. No fechamento, o log compara o M-1 com o Real do
   payload (gerência x macro, > 0,5 cx). O `atualizar-dados.yml` faz `git add` do arquivo quando ele existe.
+- **Fechamentos na tela (Etapa B, KO, 08/12/2026; `frontend/js/fechamentos.js`, global `FECH`; README, "A tela dos
+  fechamentos no Back Office")**: só front. Item "Fechamentos" (seção própria depois de Volume) no menu do Back Office
+  para staff (`TELAS`/`MONTA.fechamentos` = `telaFechamentos` no `backoffice_staff.js`; `S.fm` = ANOMES da aba aberta).
+  `fetch` no-store do `data/fechamentos.json` na 1ª abertura (`FECH.precisa`/`carrega`; de novo após `PAYLOAD_POLL_MS`;
+  `BOS.entra` zera); falha/forma inválida = "Fechamentos indisponíveis" (`#fchAviso`), resto intacto; o `exporta` espera
+  o `FECH.garante()` antes de montar as abas. `FECH.monta(F, P, {gc, sv, rota}, {ks, rotulo, oficiais})` é PURA. Linhas:
+  gerência = total = `GC` do arquivo (nunca soma) + supervisões DO MÊS (`SV_DA_ROTA`) só com as rotas normais +
+  "Neutraliza" por último; virtuais e EV* (`EVENTUAIS_ROTAS` ou sufixo `-EV`) sem linha, com `.fchNota` "Inclui ...";
+  supervisão = as rotas dela no mês (total = soma); rota = só ela. Neutraliza/virtuais pelas listas do payload de HOJE
+  (premissa). Total − (Σ linhas + notas) = só o arredondamento do arquivo (≤ 0,4 cx em 09/12/2026). Selo:
+  `CONFIG.FLASH_FECHAMENTO_OFICIAL` {"AAAAMM": "AAAA-MM-DD"} (a Karen preenche; começa VAZIO) = `.fchFechado` "Fechado
+  oficialmente em dd/mm", senão `.fchPrevia` "Prévia · ..."; o mês nunca é congelado. Abas `role=tab` (`#fchAba-<AAAAMM>`,
+  ← → Home End), `#fchPainel` (`data-anomes`, `data-nivel`), linhas `tr[data-u][data-meta][data-real]` (`.fchTot`,
+  `.fchNeu`), evolução `#fchEvo .fchEvoC .fchEvoM[data-pct]` (M-3, M-2, M-1). Excel: uma aba por mês "Fechamento
+  <Mês>-<aa>" (Mês · Gerência · Supervisão · Rota · Categoria · Meta · Real · Dif · %), selo/consultado/notas nas regras
+  da aba Metadados; `BackOffice_Fechamentos_<GC>_AAAAMMDD.xlsx`. CSS: bloco no fim do `app.css` entre `/* Fechamentos dos
+  meses anteriores` e `/* fim dos Fechamentos dos meses anteriores */`, só `.fch*`. Testes: Parte BF do front.test.js
+  (o `before()` grava um `fechamentos.json` SINTÉTICO, `FECH_INV.sintetico`, ao lado de todo payload de teste: sem ele o
+  Back Office pediria um arquivo inexistente; antes x depois contra `a7a4569`, `REF_PRE_FECH`), a Parte AT com a seção
+  nova no menu e o bloco "Fechamentos dos meses anteriores com dado real" do `conferencia_real.test.js`
+  (`FECHAMENTOS_REAL`).
 - **Online na janela de recarga** (`online.manter_publicado`): dia útil, 07:00-18:45, consulta sem nenhum cliente online
   e `online.json` publicado do mesmo dia com dados -> o publicado fica (não grava o vazio), aviso no log, e o payload da
   rodada calcula os revertidos com o online publicado (`online.do_publicado`). Fora disso, grava como sempre.
