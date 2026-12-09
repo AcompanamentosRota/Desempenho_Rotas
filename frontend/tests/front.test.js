@@ -9438,7 +9438,8 @@ describe('Parte AG — cascata com Dif (Real + Online), selo e cards com Diferen
 
   test('lista de clientes de volume: Cliente | Meta | Real (faturado) | Online | Dif. Abs | %; Dif = Real + Online − Meta; sem rolagem lateral', async () => {
     for(const largura of [1440, 1000, 390, 360]){
-      const {page, ctx, erros} = await abre('normal', {entrar: {perfil: 'rota', gc: 'G1', rota: 'G111'}, largura, aba: null});
+      // (a Rota abre na aba Rota desde 08/12/2026: os cards ficam no Volume)
+      const {page, ctx, erros} = await abre('normal', {entrar: {perfil: 'rota', gc: 'G1', rota: 'G111'}, largura, aba: 'VOLUME'});
       await page.click('#lista .ind[data-k="VOL REFRIGERANTES"]');
       const r = await CASC_INV.confereLista(page, `${largura}`);
       assert.ok(r.clientes > 0 && r.comOnline > 0, `${largura}: com cliente online`);
@@ -9696,7 +9697,7 @@ describe('Parte AH — botão "Clientes" por agrupador, com busca', {skip: pular
     await page.hover('#btnClientes');
     await page.waitForTimeout(250);     // a transição da borda (.12s)
     assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('btnClientes')).borderTopColor), est.preto, 'hover --preto');
-    // perfil Rota: sem Executiva, o botão no Volume e nas demais abas
+    // perfil Rota: o botão no Volume e nas demais abas (a aba Rota, que abre primeiro, não tem o botão)
     await vaiPara(page, {perfil: 'rota', gc: 'G1', rota: 'G111'}, null);
     for(const ab of ABAS_CLI){
       await filtra(page, {aba: ab});
