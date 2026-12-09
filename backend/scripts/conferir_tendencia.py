@@ -86,6 +86,7 @@ from gerador.mes_anterior import (  # noqa: E402, F401
     consulta_volume, corte_do_dia, corte_mes_anterior, dias_uteis_do_mes, filtro_ate, linhas_do_mes,
     meta_volume_por_rota, real_por_rota)
 from gerador import caderno, saida  # noqa: E402
+from gerador import itens_online as IO  # noqa: E402
 from gerador import fechamentos as fech  # noqa: E402
 from gerador.mes_anterior import _paralelo  # noqa: E402
 from gerador import mapeamento as M  # noqa: E402
@@ -4601,6 +4602,349 @@ def main_e18(caminho: Path, pasta: Path, payload: Path | None = None, pasta_sac:
     return 0
 
 
+# ------------------------------------------------------------------ E19: online de hoje dos itens da planilha
+# Etapa A da aba Prêmia Band (09/12/2026): a chave `itensCaderno` do online.json (gerador/itens_online.py) e a
+# COBERTOS_CADERNO do payload (caderno_itens.cobertos_caderno). A parte com rede (`itens_online_conferencia`) roda
+# as PRÓPRIAS consultas do gerador, mede o tempo de cada uma e soma o online de hoje por gerência e BAND, com o
+# online dos MACROS ao lado (o item é RECORTE do macro: item <= macro, R-VOL-01/02); grava ARQ_E19 para a parte sem
+# rede (`secao_itens_online_payload`), que confere as duas chaves gravadas contra ela e mede o peso em KB.
+# Só itens, contagens, totais e códigos de rota — nunca nome nem código de cliente.
+ARQ_E19 = "e19_itens_online.json"
+TOL_E19 = 0.1               # caixas: arredondamento de 4 casas do online, com folga
+E19_MAX_ROTAS = 40
+# Os itens da Prêmia Band que NÃO são do painel (o KS TT já tem tudo): é por eles que a etapa existe. A chave traz
+# todos os itens da CADERNO_ITENS; esta lista só marca, no relatório, quais a aba precisa.
+E19_PREMIA = {"vol": ["POWERADE", "SUCOS", "ARTD KO", "REFRI SS", "REFRI SABORES ZERO"],
+              "cob": ["SPRITE INDIVIDUAL", "B2B"], "fat": ["B2B"]}
+
+
+def _e19_marca(tipo: str, k: str) -> str:
+    return M.rotulo_item_caderno(k) + (" *" if k in E19_PREMIA.get(tipo, ()) else "")
+
+
+def consulta_online_macros(cons: Consulta, anomes: str, gcs: list[str], data_ontem: date | None) -> list[dict]:
+    """Volume online de hoje por rota x agrupador dos MACROS, com o MESMO filtro do online dos itens: é o
+    denominador da checagem item <= macro na FONTE (só a E19 faz esta consulta)."""
+    sel = fontes._colunas(cons, M.OBJ_META, [CM.ROTA, CM.AGRUPADOR, CM.VOL_ONLINE])
+    filtro = e(eq(CM.ANOMES, anomes), ou(CM.AGRUPADOR, M.AGRUPADORES_VOLUME_CONSULTA),
+               IO.filtro_base(cons, data_ontem))
+    return IO._linhas(cons, sel, filtro, gcs, None)
+
+
+def _e19_por_gc(d, gc_da_rota: dict[str, str]) -> dict:
+    """{(gerência ou 'BAND', (tipo, item)): [valor, nº de rotas]} do online dos itens (itens_online.Dados)."""
+    out: dict = defaultdict(lambda: [0.0, 0])
+    def soma(gc, chave, v):
+        for onde in (gc, "BAND"):
+            out[(onde, chave)][0] += v
+            out[(onde, chave)][1] += 1
+    for r, ks in d.volume.items():
+        gc = gc_da_rota.get(r)
+        if gc:
+            for k, v in ks.items():
+                soma(gc, ("vol", k), v)
+    for r, ks in d.clientes.items():
+        gc = gc_da_rota.get(r)
+        if gc:
+            for k, pvs in ks.items():
+                soma(gc, ("cob", k), len(pvs))
+    for r, v in d.faturamento.items():
+        gc = gc_da_rota.get(r)
+        if gc:
+            soma(gc, ("fat", M.ITEM_CADERNO_B2B), v)
+    return dict(out)
+
+
+def itens_online_conferencia(rel: Relatorio, cons: Consulta, estado: dict, anomes_hoje: str, hoje: date) -> None:
+    """Seção E19 (com rede): o online de hoje dos itens pelas funções do gerador, por gerência e BAND."""
+    cal = estado["cal_ref"]
+    corte = cal.data_ontem
+    gcs, gc_da_rota = estado["gcs"], estado["gc_rota_painel"]
+    rel.p(f"Online de hoje dos itens da planilha (chave `{M.CHAVE_ITENS_ONLINE}`), pelas funções do "
+          f"`gerador/itens_online.py`: mês de HOJE {anomes_hoje} (no fechamento também), "
+          f"`FONTE eq 'WF Online'`, `SITUACAO_Pedido eq 'Inc. e Exp.'` e corte "
+          + (f"`DATA_MOVIMENTO gt {corte:%d/%m/%Y}`" if corte else "**sem corte** (sem DATA_ONTEM)")
+          + f". {len(IO.VOL)} itens de volume, {len(IO.COB)} de cobertura e {len(IO.FAT)} de faturamento; "
+            "`*` marca os itens que a aba Prêmia Band precisa (os que não são do painel).")
+    t0 = time.monotonic()
+    linhas_itens = IO.consulta_itens(cons, anomes_hoje, gcs, None, corte)
+    t_itens = time.monotonic() - t0
+    colunas = set(cons.colunas(M.OBJ_META))
+    com_b2b = CM.ORIGEM_PEDIDO in colunas
+    com_fat = com_b2b and CM.FATURAMENTO_ONLINE in colunas
+    t_b2b = None
+    linhas_b2b: list[dict] = []
+    if com_b2b:
+        t0 = time.monotonic()
+        linhas_b2b = IO.consulta_b2b(cons, anomes_hoje, gcs, None, corte, com_fat)
+        t_b2b = time.monotonic() - t0
+    else:
+        rel.p(f"\n**`{CM.ORIGEM_PEDIDO}` fora do $metadata**: os dois itens de B2B ficam fora da chave.")
+    if com_b2b and not com_fat:
+        rel.p(f"\n**`{CM.FATURAMENTO_ONLINE}` fora do $metadata**: o faturamento online do B2B fica fora da "
+              "chave (a cobertura do B2B continua).")
+    t0 = time.monotonic()
+    macros = consulta_online_macros(cons, anomes_hoje, gcs, corte)
+    t_macros = time.monotonic() - t0
+
+    d = IO.Dados(com_faturamento=com_fat, com_b2b=com_b2b)
+    d.volume, d.volume_cliente, d.clientes = IO.agregar(linhas_itens)
+    if com_b2b:
+        cob_b2b, d.faturamento = IO.agregar_b2b(linhas_b2b, com_fat)
+        for r, pvs in cob_b2b.items():
+            d.clientes.setdefault(r, {})[M.ITEM_CADERNO_B2B] = pvs
+    # as rotas EV* nunca entram no online (como o `volume`/`clientes` de hoje): o gerador as descarta em
+    # fontes._itens_online_so_painel, e aqui a soma por gerência já as deixa fora (não estão no gc_rota_painel)
+    ev = sorted({r for r in (set(d.volume) | set(d.clientes) | set(d.faturamento))
+                 if M.rota_eventual(r)})
+    fora = sorted({r for r in (set(d.volume) | set(d.clientes) | set(d.faturamento))
+                   if r not in gc_da_rota and not M.rota_eventual(r)})
+    rel.h3("E19a · as consultas")
+    rel.tabela(["consulta", "linhas", "segundos"],
+               [["itens com agrupador (rota x cliente x agrupador)", len(linhas_itens), f"{t_itens:.1f}"],
+                ["B2B (rota x cliente, sem agrupador)", len(linhas_b2b),
+                 "—" if t_b2b is None else f"{t_b2b:.1f}"],
+                ["macros de volume (só a E19: denominador do item <= macro)", len(macros), f"{t_macros:.1f}"]])
+    rel.p(f"\nRotas do online dos itens: {len(set(d.volume) | set(d.clientes))} · rotas EV* "
+          f"(ficam fora do online.json): {len(ev)}{(' — ' + ', '.join(ev[:E19_MAX_ROTAS])) if ev else ''} · "
+          f"outras rotas fora do painel: {len(fora)}"
+          + ((" — " + ", ".join(fora[:E19_MAX_ROTAS])) if fora else "") + ".")
+
+    vol_macro: dict = defaultdict(lambda: defaultdict(float))
+    for l in macros:
+        r, k = fontes._rota(l.get(CM.ROTA)), M.indicador_volume(l.get(CM.AGRUPADOR))
+        gc = gc_da_rota.get(r)
+        if gc and k:
+            v = numero(l.get(CM.VOL_ONLINE))
+            vol_macro[gc][k] += v
+            vol_macro["BAND"][k] += v
+    somas = _e19_por_gc(d, gc_da_rota)
+    ordem = [g for g in M.GC_NOMES if g in set(gc_da_rota.values())]
+
+    rel.h3("E19b · online de hoje por item (BAND) e item <= macro")
+    linhas = []
+    for tipo in ("vol", "cob", "fat"):
+        for k in {"vol": IO.VOL, "cob": IO.COB, "fat": IO.FAT}[tipo]:
+            if tipo == "fat" and not com_fat:
+                continue
+            valor, nrotas = somas.get(("BAND", (tipo, k)), [0.0, 0])
+            macro = M.MACRO_DO_ITEM_CADERNO.get(k) if tipo == "vol" else None
+            vm = vol_macro["BAND"].get(macro) if macro else None
+            linhas.append([_e19_marca(tipo, k), E15_TIPOS[tipo],
+                           _n(valor, 2 if tipo == "fat" else (1 if tipo == "vol" else 0)), nrotas,
+                           M.LABELS.get(macro, macro) if macro else None,
+                           _n(vm, 1) if vm is not None else None,
+                           None if vm is None else ("ok" if valor <= vm + TOL_E19 else "**MAIOR QUE O MACRO**")])
+    rel.tabela(["item", "medida", "online de hoje", "rotas com o item", "macro", "online do macro",
+                "item <= macro"], linhas)
+    for tipo in ("vol", "cob", "fat"):
+        ks = [k for k in {"vol": IO.VOL, "cob": IO.COB, "fat": IO.FAT}[tipo]
+              if somas.get(("BAND", (tipo, k)), [0.0, 0])[1]]
+        if not ks or (tipo == "fat" and not com_fat):
+            continue
+        casas = 2 if tipo == "fat" else (1 if tipo == "vol" else 0)
+        rel.p(f"\n{E15_TIPOS[tipo].capitalize()} online de hoje por gerência:")
+        linhas_gc = []
+        for g in ordem:
+            linha = [g]
+            for k in ks:
+                linha.append(_n(somas.get((g, (tipo, k)), [0.0, 0])[0], casas))
+            linhas_gc.append(linha)
+        total = ["**BAND**"] + [_n(somas.get(("BAND", (tipo, k)), [0.0, 0])[0], casas) for k in ks]
+        rel.tabela(["gerência"] + [_e19_marca(tipo, k) for k in ks], linhas_gc + [total])
+    acima = []
+    for g in ordem:
+        for k in IO.VOL:
+            macro = M.MACRO_DO_ITEM_CADERNO.get(k)
+            if not macro:
+                continue
+            v = somas.get((g, ("vol", k)), [0.0, 0])[0]
+            if v > vol_macro[g].get(macro, 0.0) + TOL_E19:
+                acima.append(f"{g}/{M.rotulo_item_caderno(k)}")
+    rel.p(f"\nItem acima do macro por gerência: **{len(acima)}**"
+          + ((" — " + ", ".join(acima[:20])) if acima else " (nenhum: o item é recorte do macro, como esperado)")
+          + ".")
+    chave, avisos = IO.chave(d)
+    for a in avisos:
+        rel.p(f"\n**{a}**")
+    rel.p(f"\nO que a chave vai trazer: {len(chave['volume'])} rotas com volume, "
+          f"{len(chave['volumeCliente'])} com volume por cliente, {len(chave['clientes'])} com cobertura e "
+          f"{len(chave.get('faturamento') or {})} com faturamento · "
+          f"{len(saida.serializar(chave)) / 1000:.1f} KB.")
+    rel.anexos[ARQ_E19] = {
+        "hoje": hoje.isoformat(), "corte": corte.isoformat() if corte else None, "anomes": anomes_hoje,
+        "com_b2b": com_b2b, "com_faturamento": com_fat,
+        "tempos": {"itens_s": round(t_itens, 1), "b2b_s": None if t_b2b is None else round(t_b2b, 1),
+                   "macros_s": round(t_macros, 1)},
+        "linhas": {"itens": len(linhas_itens), "b2b": len(linhas_b2b), "macros": len(macros)},
+        "tamanho_kb": round(len(saida.serializar(chave)) / 1000, 1),
+        "por_gc": {f"{g}|{tipo}|{k}": [v, n] for (g, (tipo, k)), (v, n) in somas.items()},
+        "macro": {g: dict(ks) for g, ks in vol_macro.items()},
+        "rotas_ev": ev, "rotas_fora": fora,
+    }
+
+
+def secao_itens_online_payload(rel: Relatorio, payload: dict | None, online: dict | None = None,
+                               ref: dict | None = None, tempo: float | None = None) -> None:
+    """Seção E19 (arquivos gerados): a chave `itensCaderno` do online.json e a COBERTOS_CADERNO do payload, contra
+    a consulta direta da E19b (ARQ_E19) e contra a CADERNO_ITENS. Sem rede; só totais e códigos de rota."""
+    if online is None:
+        rel.p("online.json não gerado: E19 (arquivos) sem dados.")
+        return
+    d = online.get(M.CHAVE_ITENS_ONLINE)
+    if d is None:
+        rel.p(f"online.json sem a chave `{M.CHAVE_ITENS_ONLINE}` (a carga do online dos itens falhou ou passou "
+              "do limite): a aba Prêmia Band fica sem o online e NENHUMA outra chave muda.")
+    gc_rota = {r: gc for gc, svs in ((payload or {}).get("DATA") or {}).items()
+               for rotas in svs.values() for r in rotas}
+    eventuais = set((payload or {}).get("EVENTUAIS_ROTAS") or [])
+    ordem = [g for g in M.GC_NOMES if g in set(gc_rota.values())]
+    if d is not None:
+        rel.h3("E19c · a chave `itensCaderno` do online.json x a consulta direta")
+        somas: dict = defaultdict(lambda: [0.0, 0])
+        for campo, tipo in (("volume", "vol"), ("clientes", "cob")):
+            for r, ks in (d.get(campo) or {}).items():
+                gc = gc_rota.get(r)
+                if not gc:
+                    continue
+                for k, v in ks.items():
+                    val = float(v) if tipo == "vol" else len(v)
+                    for onde in (gc, "BAND"):
+                        somas[(onde, (tipo, k))][0] += val
+                        somas[(onde, (tipo, k))][1] += 1
+        for r, v in (d.get("faturamento") or {}).items():
+            gc = gc_rota.get(r)
+            if gc:
+                for onde in (gc, "BAND"):
+                    somas[(onde, ("fat", M.ITEM_CADERNO_B2B))][0] += float(v)
+                    somas[(onde, ("fat", M.ITEM_CADERNO_B2B))][1] += 1
+        linhas = []
+        for tipo in ("vol", "cob", "fat"):
+            for k in d.get(f"IND_{tipo.upper()}") or []:
+                casas = 2 if tipo == "fat" else (1 if tipo == "vol" else 0)
+                val, nrotas = somas.get(("BAND", (tipo, k)), [0.0, 0])
+                direto = ((ref or {}).get("por_gc") or {}).get(f"BAND|{tipo}|{k}")
+                macro = M.MACRO_DO_ITEM_CADERNO.get(k) if tipo == "vol" else None
+                vm = ((ref or {}).get("macro") or {}).get("BAND", {}).get(macro) if macro else None
+                if not nrotas and direto is None:
+                    continue
+                linhas.append([_e19_marca(tipo, k), E15_TIPOS[tipo], _n(val, casas), nrotas,
+                               None if direto is None else _n(direto[0], casas),
+                               None if direto is None else _sinal(val - direto[0], casas),
+                               None if vm is None else ("ok" if val <= vm + TOL_E19 else "**MAIOR QUE O MACRO**")])
+        rel.tabela(["item", "medida", "na chave (BAND)", "rotas", "consulta direta (E19b)", "resíduo",
+                    "item <= macro"], linhas or [["nenhum item com pedido online hoje", None, None, None,
+                                                  None, None, None]])
+        for tipo in ("vol", "cob"):
+            ks = [k for k in d.get(f"IND_{tipo.upper()}") or [] if somas.get(("BAND", (tipo, k)), [0.0, 0])[1]]
+            if not ks:
+                continue
+            casas = 1 if tipo == "vol" else 0
+            rel.p(f"\n{E15_TIPOS[tipo].capitalize()} online de hoje na chave, por gerência:")
+            rel.tabela(["gerência"] + [_e19_marca(tipo, k) for k in ks],
+                       [[g] + [_n(somas.get((g, (tipo, k)), [0.0, 0])[0], casas) for k in ks] for g in ordem]
+                       + [["**BAND**"] + [_n(somas.get(("BAND", (tipo, k)), [0.0, 0])[0], casas) for k in ks]])
+        macro_online = online.get("volume") or {}
+        acima = [f"{r}/{M.rotulo_item_caderno(k)}"
+                 for r, ks in (d.get("volume") or {}).items() for k, v in ks.items()
+                 if M.MACRO_DO_ITEM_CADERNO.get(k)
+                 and float(v) > (macro_online.get(r) or {}).get(M.MACRO_DO_ITEM_CADERNO[k], 0.0) + TOL_E19]
+        rel.p(f"\nContra o `volume` do próprio online.json (item <= macro por ROTA): **{len(acima)}** caso(s)"
+              + ((" — " + ", ".join(sorted(acima)[:20])) if acima else "") + ".")
+    # ---- COBERTOS_CADERNO x o Real da CADERNO_ITENS
+    rel.h3(f"E19d · `{M.CHAVE_COBERTOS_CADERNO}` x o Real da `{M.CHAVE_CADERNO_ITENS}`")
+    cob = (payload or {}).get(M.CHAVE_COBERTOS_CADERNO)
+    itens = (payload or {}).get(M.CHAVE_CADERNO_ITENS)
+    if payload is None:
+        rel.p("payload.json não gerado: sem a conferência da compra do mês por cliente.")
+    elif cob is None:
+        rel.p(f"payload sem a chave `{M.CHAVE_COBERTOS_CADERNO}` (a carga dos itens falhou, ou nenhuma rota tem "
+              "os itens): a lista 'quem falta' e as oportunidades do dia ficam de fora.")
+    else:
+        ind = (itens or {}).get("IND_COB") or []
+        por_gc: dict = defaultdict(lambda: defaultdict(lambda: [0, 0, 0]))   # gc -> item -> [PVs, Real, rotas]
+        difs = []
+        for r, ks in cob.items():
+            gc = gc_rota.get(r)
+            for k, pvs in ks.items():
+                real = None
+                if k in ind:
+                    vals = ((itens.get("ROTAS") or {}).get(r) or {}).get("c") or []
+                    i = ind.index(k)
+                    real = (vals[i] or [None, None])[1] if len(vals) > i else None
+                if gc:
+                    por_gc[gc][k][0] += len(pvs)
+                    por_gc[gc][k][1] += real or 0
+                    por_gc[gc][k][2] += 1
+                if real is not None and len(pvs) != real:
+                    difs.append(f"{r}/{M.rotulo_item_caderno(k)} ({len(pvs)} x {real})")
+        rel.p(f"Itens na chave: {', '.join(M.rotulo_item_caderno(k) for k in M.ITENS_CADERNO_COBERTOS)} · "
+              f"{len(cob)} rotas ({len([r for r in cob if r in eventuais])} ocultas das EV*). Mesma regra da "
+              "cobertura do mês (FX_COBERTURA_REALIZADO > 0, sem NF cancelada, pela rota da venda): a soma das "
+              "listas de uma rota TEM de ser o Real daquele item na `CADERNO_ITENS` (as duas saem da mesma "
+              "consulta).")
+        linhas = []
+        for g in ordem:
+            for k in M.ITENS_CADERNO_COBERTOS:
+                pvs, real, nr = por_gc.get(g, {}).get(k, [0, 0, 0])
+                if not nr:
+                    continue
+                linhas.append([g, M.rotulo_item_caderno(k), nr, pvs, real, _sinal(pvs - real, 0)])
+        tot = {k: [sum(por_gc[g][k][i] for g in por_gc) for i in range(3)] for k in M.ITENS_CADERNO_COBERTOS}
+        linhas += [["**BAND**", M.rotulo_item_caderno(k), v[2], v[0], v[1], _sinal(v[0] - v[1], 0)]
+                   for k, v in tot.items()]
+        rel.tabela(["gerência", "item", "rotas", "Σ das listas", "Real da CADERNO_ITENS", "resíduo"], linhas)
+        rel.p(f"\nRotas x item com diferença: **{len(difs)}**"
+              + ((" — " + ", ".join(sorted(difs)[:E19_MAX_ROTAS])) if difs
+                 else " (a lista e o Real batem em todas)") + ".")
+        vazias = sorted(r for r, ks in cob.items() if not any(ks.values()))
+        if vazias:
+            rel.p(f"\nRotas com lista vazia: {len(vazias)} — {', '.join(vazias[:E19_MAX_ROTAS])}.")
+    # ---- peso e tempo
+    rel.h3("E19e · peso e tempo")
+    linhas = []
+    if online is not None:
+        com = len(saida.serializar(online))
+        sem = len(saida.serializar({k: v for k, v in online.items() if k != M.CHAVE_ITENS_ONLINE}))
+        linhas.append([f"online.json / `{M.CHAVE_ITENS_ONLINE}`", f"{com / 1e6:.2f} MB",
+                       f"{(com - sem) / 1000:.1f} KB",
+                       f"{(ref or {}).get('tamanho_kb', '—')} KB (E19b)"])
+    if payload is not None:
+        com = len(saida.serializar(payload))
+        sem = len(saida.serializar({k: v for k, v in payload.items()
+                                    if k != M.CHAVE_COBERTOS_CADERNO}))
+        linhas.append([f"payload.json / `{M.CHAVE_COBERTOS_CADERNO}`", f"{com / 1e6:.2f} MB",
+                       f"{(com - sem) / 1000:.1f} KB", "limite de atenção 8 MB"])
+    rel.tabela(["arquivo / chave", "tamanho", "a chave acrescenta", "nota"], linhas)
+    if ref:
+        t = ref.get("tempos") or {}
+        rel.p(f"\nConsultas da E19b: itens {t.get('itens_s')} s, B2B {t.get('b2b_s')} s, macros "
+              f"{t.get('macros_s')} s (linhas: {ref.get('linhas')}).")
+    if tempo is not None:
+        rel.p(f"\nNo gerar.py as duas consultas do online dos itens levaram **{tempo:.1f} s**, em paralelo com "
+              "as do mês (`itens_online_s`).")
+
+
+def main_e19(caminho: Path, pasta: Path, tempo: float | None) -> int:
+    """Acrescenta a seção E19 ao relatório da pasta, antes da seção 9 (se houver)."""
+    payload = json.loads(caminho.read_text(encoding="utf-8")) if caminho.exists() else None
+    arq_online = caminho.parent / "online.json"
+    online = json.loads(arq_online.read_text(encoding="utf-8")) if arq_online.exists() else None
+    arq = pasta / ARQ_E19
+    ref = json.loads(arq.read_text(encoding="utf-8")) if arq.exists() else None
+    rel = Relatorio()
+    rel.h(f"E19 (arquivos). `{M.CHAVE_ITENS_ONLINE}` do online.json e `{M.CHAVE_COBERTOS_CADERNO}` do payload")
+    secao_itens_online_payload(rel, payload, online, ref, tempo)
+    pasta.mkdir(parents=True, exist_ok=True)
+    destino = pasta / "relatorio_tendencia.md"
+    novo = "\n".join(rel.linhas) + "\n"
+    atual = destino.read_text(encoding="utf-8") if destino.exists() else ""
+    marca = "\n## 9. Tempo das consultas"
+    i = atual.find(marca)
+    destino.write_text(atual[:i] + novo + atual[i:] if i >= 0 else atual + novo, encoding="utf-8")
+    return 0
+
+
 def conferir(cons: Consulta, hoje: date, rotas_extra: list[str] | None = None,
              simulado: bool = False, pasta_sac: Path = PASTA_SAC,
              payload_base: Path | None = PAYLOAD_PUBLICADO,
@@ -5357,6 +5701,10 @@ def conferir(cons: Consulta, hoje: date, rotas_extra: list[str] | None = None,
     rel.h(f"E18. Fechamentos dos meses anteriores ({M.ARQ_FECHAMENTOS}, regra do Flash)")
     etapa("E18 fechamentos", lambda: fechamentos_conferencia(rel, cons, estado, hoje, pasta_sac))
 
+    # E19. online de HOJE dos itens da planilha (chave itensCaderno; Etapa A da aba Prêmia Band) ------------
+    rel.h(f"E19. Online de hoje dos itens da planilha (chave `{M.CHAVE_ITENS_ONLINE}`)")
+    etapa("E19 online dos itens", lambda: itens_online_conferencia(rel, cons, estado, anomes_hoje, hoje))
+
     # 9. tempos --------------------------------------------------------------------------
     total = time.monotonic() - inicio
     rel.h("9. Tempo das consultas")
@@ -5419,8 +5767,15 @@ def main() -> int:
                     help=f"a E18 do {M.ARQ_FECHAMENTOS} gravado (sem rede), inserida antes da seção 9; usa o {ARQ_E18} "
                          "da pasta do relatório e o payload.json ao lado. Com --e11 e sem --e18, roda sobre o "
                          f"{M.ARQ_FECHAMENTOS} ao lado do payload")
+    ap.add_argument("--e19", type=Path, metavar="PAYLOAD",
+                    help=f"a seção E19 (`{M.CHAVE_ITENS_ONLINE}` do online.json e `{M.CHAVE_COBERTOS_CADERNO}` "
+                         "deste payload.json), inserida no relatório antes da seção 9 (sem rede; lê o online.json "
+                         f"ao lado e o {ARQ_E19} da pasta do relatório). Com --e11 e sem --e19, roda sobre o mesmo "
+                         "payload")
+    ap.add_argument("--e19-tempo", type=float,
+                    help="segundos das consultas do online dos itens no gerar.py (itens_online_s)")
     args = ap.parse_args()
-    if args.e9 or args.e11 or args.e12 or args.e13 or args.e15 or args.e16 or args.e18:
+    if args.e9 or args.e11 or args.e12 or args.e13 or args.e15 or args.e16 or args.e18 or args.e19:
         if args.e9:
             main_e9(args.e9, args.saida, args.e9_duracao)
         if args.e11:
@@ -5437,6 +5792,8 @@ def main() -> int:
         if args.e18 or args.e11:
             arq18 = args.e18 or args.e11.parent / M.ARQ_FECHAMENTOS
             main_e18(arq18, args.saida, arq18.parent / "payload.json", pasta_logs=PASTA_SAIDA / "logs")
+        if args.e19 or args.e11:
+            main_e19(args.e19 or args.e11, args.saida, args.e19_tempo)
         return 0
     configurar_log("conferir")
     cfg = carregar_config()

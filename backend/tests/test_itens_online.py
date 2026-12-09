@@ -19,6 +19,8 @@ O que estes testes travam:
   - COBERTOS_CADERNO: só os itens de M.ITENS_CADERNO_COBERTOS, a última chave do payload, o nº de clientes
     igual ao Real da CADERNO_ITENS e o payload byte a byte igual sem ela.
 """
+import contextlib
+import io
 import re
 import sys
 import time
@@ -415,6 +417,80 @@ class TestValidacao(unittest.TestCase):
         self.assertEqual(len(meus), 2, meus)
         self.assertTrue(any("maior que o do macro" in a for a in meus))
         self.assertTrue(any("fora do QUALQUER" in a for a in meus))
+
+
+# ---------------------------------------------------------------- a seção E19 do relatório (sem rede)
+class TestSecaoE19(unittest.TestCase):
+    """A parte da E19 que roda sobre os arquivos gerados: traz as duas chaves novas, não quebra sem elas e não
+    publica nome nem código de cliente (só itens, totais, contagens e códigos de rota)."""
+
+    @classmethod
+    def setUpClass(cls):
+        from tests.test_conferir import conferir_tendencia as ct
+        cls.ct = ct
+        cls.cons, cls.f, cls.o = _online()
+        cls.p = montar_payload(cls.f)
+
+    def _texto(self, payload, online, ref=None, tempo=None):
+        rel = self.ct.Relatorio()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.ct.secao_itens_online_payload(rel, payload, online, ref, tempo)
+        return rel.texto("teste")
+
+    def test_traz_as_duas_chaves_e_marca_os_itens_da_premia(self):
+        txt = self._texto(self.p, self.o, tempo=12.0)
+        self.assertIn(M.CHAVE_COBERTOS_CADERNO, txt)
+        # a tabela só lista item com dado (o cenário tem Powerade, Sucos, Sprite Individual e B2B); o `*` é a
+        # marca do item que a aba Prêmia Band precisa, e SABORES TT, que é só do Caderno, aparece sem ela
+        for k in (PWD, SUC, SPI, B2B):
+            self.assertIn(M.rotulo_item_caderno(k) + " *", txt)
+        self.assertIn(f"| {M.rotulo_item_caderno(SAB)} | volume |", txt)
+        self.assertEqual(self.ct.E19_PREMIA["fat"], [B2B])
+        self.assertIn("12.0 s", txt)
+        self.assertIn("item <= macro", txt)
+
+    def test_o_residuo_contra_a_consulta_direta_e_zero(self):
+        """O ARQ_E19 da parte com rede e a chave gravada saem da MESMA agregação: resíduo 0 em todo item."""
+        d = self.f.online.itens
+        somas = self.ct._e19_por_gc(d, {r: "G1" for r in d.rotas})
+        ref = {"por_gc": {f"{g}|{t}|{k}": v for (g, (t, k)), v in somas.items()}, "macro": {},
+               "tempos": {"itens_s": 1.0, "b2b_s": 2.0, "macros_s": 3.0}, "linhas": {}, "tamanho_kb": 1.0}
+        txt = self._texto(self.p, self.o, ref)
+        self.assertNotIn("MAIOR QUE O MACRO", txt)
+        grade = [l for l in txt.splitlines() if l.startswith(f"| {M.rotulo_item_caderno(PWD)} *")]
+        self.assertEqual(len(grade), 1, txt)
+        self.assertEqual(grade[0].split("|")[-3].strip(), "+0,0")          # resíduo zero contra a E19b
+
+    def test_a_soma_das_listas_e_o_real_da_caderno_itens(self):
+        txt = self._texto(self.p, self.o)
+        self.assertIn("a lista e o Real batem em todas", txt)
+
+    def test_item_acima_do_macro_por_rota_e_relatado(self):
+        """O sintético do front não tem online nos macros e o online dos itens é deste arquivo: a E19 RELATA os
+        casos (é o mesmo motivo do aviso da validação). Com dado real o esperado é 0."""
+        self.assertIn("item <= macro por ROTA): **3** caso(s)", self._texto(self.p, self.o))
+
+    def test_sem_as_chaves_e_sem_arquivo_nao_quebra(self):
+        sem_on = {k: v for k, v in self.o.items() if k != M.CHAVE_ITENS_ONLINE}
+        self.assertIn("a aba Prêmia Band fica sem o online", self._texto(self.p, sem_on))
+        sem_p = {k: v for k, v in self.p.items() if k != M.CHAVE_COBERTOS_CADERNO}
+        self.assertIn("ficam de fora", self._texto(sem_p, self.o))
+        self.assertIn("E19", self._texto(None, None))
+        self.assertIn("sem dados", self._texto(self.p, None))
+
+    def test_so_itens_totais_contagens_e_codigos_de_rota(self):
+        txt = self._texto(self.p, self.o, tempo=9.0)
+        nomes = {c[1] for rs in self.p["CLIENT_ROSTER"].values() for c in rs}
+        for nome in nomes:
+            if len(nome) > 4:
+                self.assertNotIn(nome, txt, nome)
+        pvs = {str(c[0]) for rs in self.p["CLIENT_ROSTER"].values() for c in rs}
+        self.assertEqual([pv for pv in pvs if pv in txt], [])
+
+    def test_o_tempo_do_gerar_py_sai_no_github_output(self):
+        """A E19 recebe o tempo por `--e19-tempo`; o gerar.py já publica todo `f.tempos`."""
+        self.assertIn("itens_online_s", self.f.tempos)
+        self.assertIn("itens_online_espera_s", self.f.tempos)
 
 
 if __name__ == "__main__":
