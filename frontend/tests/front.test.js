@@ -12039,7 +12039,7 @@ describe('Parte AQ — aba Executiva no escopo de uma rota (PN-60; tela da rota 
       titulo: e.title, aria: e.getAttribute('aria-label')}));
     assert.deepEqual(t, {hidden: false, nome: 'Rota', titulo: 'Rota', aria: 'Rota'});
     assert.equal(await page.$eval('#exec', e => e.hidden), false, 'a Executiva abre');
-    assert.equal(await page.$eval('#abTit', e => e.textContent), 'Rota', 'título do cabeçalho da aba');
+    assert.equal(await page.$eval('#abTit', e => e.textContent), 'Rota', 'título do cabeçalho da aba (escondido na rota)');
     assert.equal(await page.$eval('#lista', e => e.hidden), true, 'sem os cards por trás');
     // as outras abas continuam lá; trocar e voltar pela casa abre de novo na Rota
     await vaiAba(page, 'VOLUME');
@@ -12294,24 +12294,43 @@ describe('Parte AQ — aba Executiva no escopo de uma rota (PN-60; tela da rota 
     await ctx.close();
   });
 
-  /* ---- (i) "Abrir por" ---- */
-  test('(i) "Abrir por": na rota começa em Clientes e sem o chip do nível; fora dela, no nível, como hoje', async () => {
-    const {page, ctx, erros} = await abre('exrota', {entrar: ENTRA_ROTA, aba: 'EXEC'});
-    assert.deepEqual(await chipsAbrir(page), ['canal', 'cli*', 'ka'], 'sem o chip do nível, Clientes marcado');
-    await page.click('#exAbrir .fchip[data-ab="canal"]');
-    assert.deepEqual(await chipsAbrir(page), ['canal*', 'cli', 'ka']);
-    await vaiPara(page, ENTRA_ROTA, 'EXEC');
-    assert.deepEqual(await chipsAbrir(page), ['canal', 'cli*', 'ka'], 'cada entrada volta ao padrão');
-    // a lupa do cabeçalho da rota abre a busca da Executiva
-    await page.click('#rlLupa');
-    assert.equal(await page.evaluate(() => document.activeElement.id), 'exQ', 'a lupa leva à busca');
-    assert.deepEqual(erros, []);
-    await ctx.close();
+  /* ---- (i) cabeçalho da aba e "Abrir por" ---- */
+  // o que aparece do #abaTopo: a linha do título (título, lupa, etiqueta do dia), o "Abrir por" e o campo da busca
+  const cabAba = page => page.evaluate(() => {
+    const vis = s => { const e = document.querySelector(s); return !!e && e.getClientRects().length > 0 &&
+      getComputedStyle(e).visibility !== 'hidden'; };
+    return {topo: vis('#abaTopo'), tit: vis('#abTit'), lupa: vis('#exLupa'), dia: vis('#pilDia'), abrir: vis('#exAbrir'),
+      campo: vis('#exQ'), semCab: document.getElementById('abaTopo').classList.contains('rlSemCab')}; });
+  test('(i) rota: sem a linha do título da aba nem o "Abrir por"; a lupa da rota abre só a busca; fora da rota, como hoje', async () => {
+    for(const largura of [390, 1440]){
+      const {page, ctx, erros} = await abre('exrota', {entrar: ENTRA_ROTA, aba: 'EXEC', largura});
+      const onde = `${largura} px`;
+      assert.deepEqual(await cabAba(page), {topo: false, tit: false, lupa: false, dia: false, abrir: false, campo: false, semCab: true}, onde);
+      assert.deepEqual(await chipsAbrir(page), ['canal', 'cli*', 'ka'], onde + ': a rota fica em Clientes');
+      // a lupa do cabeçalho da rota abre (e fecha) só o campo da busca
+      assert.equal(await page.$eval('#rlLupa', e => e.getAttribute('aria-expanded')), 'false', onde);
+      await page.click('#rlLupa');
+      assert.equal(await page.evaluate(() => document.activeElement.id), 'exQ', onde + ': a lupa leva à busca');
+      assert.deepEqual(await cabAba(page), {topo: true, tit: false, lupa: false, dia: false, abrir: false, campo: true, semCab: true}, onde);
+      assert.equal(await page.$eval('#rlLupa', e => e.getAttribute('aria-expanded')), 'true', onde);
+      const sw = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(sw <= 0, `${onde}: rolagem lateral ${sw}`);
+      await page.click('#rlLupa');
+      assert.equal((await cabAba(page)).topo, false, onde + ': a lupa fecha a busca');
+      // outra aba: o cabeçalho de sempre
+      await vaiAba(page, 'VOLUME');
+      assert.equal((await cabAba(page)).semCab, false, onde + ': fora da Executiva');
+      assert.equal((await cabAba(page)).tit, true, onde);
+      assert.deepEqual(erros, [], onde);
+      await ctx.close();
+    }
     for(const [entrar, rot] of [['dir', 'Gerência'], [{perfil: 'gc', gc: 'G1'}, 'Supervisão'],
                                 [{perfil: 'sv', gc: 'G2', sv: '1'}, 'Rota']]){
       const b = await abre('exrota', {entrar, aba: 'EXEC'});
       const chips = await chipsAbrir(b.page);
       assert.equal(chips[0], 'nivel*', JSON.stringify(entrar) + ': ' + chips.join(' '));
+      const c = await cabAba(b.page);
+      assert.deepEqual([c.topo, c.tit, c.dia, c.abrir, c.semCab], [true, true, true, true, false], JSON.stringify(entrar) + ': cabeçalho de sempre');
       assert.equal(await b.page.$eval('#exAbrir .fchip[data-ab="nivel"]', e => e.textContent), rot);
       assert.deepEqual(b.erros, [], JSON.stringify(entrar));
       await b.ctx.close();

@@ -1449,10 +1449,17 @@ function pintaTopoRota(r, a, visitas){
     `<span class="rlF ${cor(v.n, v.ok)}" id="rlFCat" data-x="${v.x}" data-n="${v.n}"><b>${v.x}/${v.n}</b> categorias na tendência</span>`+
     `<span class="rlF ${cor(cn, okc)}" id="rlFCob" data-x="${cx}" data-n="${cn}"><b>${cx}/${cn}</b> coberturas no ritmo</span></div>`;
   _rlTopo.querySelector('#rlFVis').onclick = abreBase;
-  _rlTopo.querySelector('#rlLupa').onclick = () => {
-    const l = $('exLupa'), q = $('exQ');
-    if(l && l.getClientRects().length && l.getAttribute('aria-expanded')!=='true') l.click();
-    if(q){ q.scrollIntoView({block:'nearest'}); q.focus(); }
+  /* a linha do título da aba (título, lupa, etiqueta do dia) e o "Abrir por" ficam escondidos na rota (.rlSemCab, em
+     cabExec): a lupa daqui abre e fecha só o campo da busca da Executiva (#abaTopo.buscaAberta) */
+  const rl = _rlTopo.querySelector('#rlLupa'), ab0 = $('abaTopo').classList.contains('buscaAberta');
+  rl.setAttribute('aria-controls', 'exCampo'); rl.setAttribute('aria-expanded', String(ab0));
+  rl.onclick = () => {
+    const at = $('abaTopo'), q = $('exQ'), ab = !at.classList.contains('buscaAberta');
+    at.classList.toggle('buscaAberta', ab);
+    rl.setAttribute('aria-expanded', String(ab));
+    medeBarra();
+    if(ab && q){ q.focus({preventScroll:true}); at.scrollIntoView({block:'nearest'}); }
+    else if(!ab){ const sg = $('exSug'); if(sg) sg.classList.remove('on'); }
   };
 }
 
@@ -1850,10 +1857,11 @@ const AVISO_MARCA = '<div class="exAviso">Marca: depende da descoberta no Datasp
 let abrirPor = 'nivel';     // 'nivel' | 'canal' | 'marca' | 'cli' | 'ka'
 const ehDim = ab => ab==='canal' || ab==='cli' || ab==='ka';
 /* PN-60: no escopo de uma rota não existe o modo "por rota" (abrir a rota por rota é a própria rota), então o padrão
-   'nivel' cai em Clientes; os chips disponíveis são Canal, Clientes e Key Accounts (pintaAbrir). Fora da rota, nada muda:
+   'nivel' cai em Clientes; desde 09/12/2026 o "Abrir por" fica escondido na rota (.rlSemCab), então ela fica SEMPRE em
+   Clientes (os chips, ainda montados, são Canal, Clientes e Key Accounts; pintaAbrir). Fora da rota, nada muda:
    o padrão continua 'nivel' e o chip do nível continua lá. */
-const modoAbrir = () => ehDim(abrirPor) || (abrirPor==='marca' && sel.modo==='dir') ? abrirPor
-  : escopoRota() ? 'cli' : 'nivel';
+const modoAbrir = () => escopoRota() ? 'cli'
+  : ehDim(abrirPor) || (abrirPor==='marca' && sel.modo==='dir') ? abrirPor : 'nivel';
 const blocoNeg = (r, pv, i) => ((((P.VOLUME_CLIENTE || {})[r] || {})[pv]) || [])[i] || null;
 // clientes do roster das rotas com o bloco [Meta NEG, Real] da categoria i (sem bloco: fora)
 // (o: volume online de hoje do cliente na categoria, ONLINE.volumeCliente; 0 sem ele)
@@ -1972,10 +1980,19 @@ function cabExec(on){
     if(_exFer.parentNode!==cab) cab.insertBefore(_exFer, $('pilDia'));
     pintaEscopo();
     pintaAbrir();
+    /* escopo de uma rota: o cabeçalho da rota (#rlTopo) já tem a busca, o dia e o ritmo, então a linha do título da aba e
+       o "Abrir por" somem (.rlSemCab); a busca aparece só aberta pela lupa da rota. Fora da rota, nada muda. */
+    const at = $('abaTopo'), so = escopoRota();
+    if(at.classList.contains('rlSemCab')!==so){
+      at.classList.remove('buscaAberta');
+      _exFer.querySelector('#exLupa').setAttribute('aria-expanded', 'false');
+      _exFer.querySelector('#exSug').classList.remove('on');
+    }
+    at.classList.toggle('rlSemCab', so);
   } else if(_exFer.parentNode){
     _exFer.remove();
     _exFer.querySelector('#exSug').classList.remove('on');
-    $('abaTopo').classList.remove('buscaAberta', 'comEsc');
+    $('abaTopo').classList.remove('buscaAberta', 'comEsc', 'rlSemCab');
   }
   medeBarra();
 }

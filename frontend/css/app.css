@@ -674,6 +674,14 @@ button.rlF{cursor:pointer} button.rlF:hover,button.rlF:focus-visible{border-colo
 @media(prefers-reduced-motion:reduce){.rlSeta{transition:none}}
 @media (min-width:1000px){ .exr{gap:16px} .rlBarras{height:150px}
   .rlGauges .rlG .gSvg{max-width:118px} .rlGauges .rlG .gPct{font-size:20px;margin-top:-26px} }
+/* sem a linha do título da aba e sem o "Abrir por" (09/12/2026): o #rlTopo já tem a busca, o dia e o ritmo. O #abaTopo
+   some inteiro e volta só com a busca aberta pela lupa da rota (#rlLupa), só com o campo, na largura toda */
+.abaTopo.exec.rlSemCab:not(.buscaAberta){display:none}
+.abaTopo.exec.rlSemCab .abCab{display:block}
+.abaTopo.exec.rlSemCab .abCab>:not(.exFer),.abaTopo.exec.rlSemCab .exFer>:not(.exBusca),
+.abaTopo.exec.rlSemCab .exLupa{display:none!important}
+.abaTopo.exec.rlSemCab .exFer,.abaTopo.exec.rlSemCab .exBusca{display:block}
+.abaTopo.exec.rlSemCab .exCampo{display:block}
 /* fim da tela da rota */
 @media (min-width:700px){ .gauges{grid-template-columns:repeat(3,minmax(0,1fr))} }
 /* abaixo de 1000 px: Tendência x Meta mostra só a categoria em análise (os chips trocam) */

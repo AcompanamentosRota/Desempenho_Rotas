@@ -1685,8 +1685,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   sem `.gMR` nem `.gFalta`; fechamento sem seta nem rodapé. Fora da rota (`compacto` falsy) o HTML é o de sempre.
   Duas caixas montadas em JavaScript e REMOVIDAS fora da rota (`tiraRotaExec`), então em Diretoria, gerência, grupo e
   supervisão o `#exec` fica byte a byte o da main (Parte AQ (j) contra `f1565fe` e `f27ab58`): `#rlTopo.rlTopo` (1º filho
-  do `#exec`, `topoRotaExec`) = `#rlTit` "Rota r · primeiro nome", `.rlSub` "sv · GC.gc · MES_LABEL", `#rlLupa` (foco no
-  `#exQ`), `.rlDia` e `#rlRitmo[data-pace]` (DIA_HOJE ÷ TOTAL, title "Dia útil X de Y") + `#rlFaixa` (`#rlFVis[data-n]` =
+  do `#exec`, `topoRotaExec`) = `#rlTit` "Rota r · primeiro nome", `.rlSub` "sv · GC.gc · MES_LABEL", `#rlLupa` (abre e fecha
+  só o campo `#exQ`: `#abaTopo.buscaAberta`, `aria-expanded`), `.rlDia` e `#rlRitmo[data-pace]` (DIA_HOJE ÷ TOTAL, title "Dia útil X de Y") + `#rlFaixa` (`#rlFVis[data-n]` =
   VISITAS_DIA.geral, abre `abreBase`; `#rlFCat[data-x][data-n]` = `ritmoGrupo` VOLUME; `#rlFCob` = ICS + NN, ok com
   x×2 >= n); e `div.exr#exRota` (`caixaRotaExec`, antes do bloco do `#exDivs`) com, nesta ordem: `exrClientesHoje`
   (`h3#exrTHoje > button#rlHojeRec[aria-expanded]` recolhe o `#rlHojeCorpo`, aberto a cada chegada, `RL.hojeFechado` não é
@@ -1707,7 +1707,10 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `VENDAZERO_CLIENTES` com os revertidos, `#exrVzLista`; fora no fechamento e nas Neutraliza). Estado `RL` {rota,
   hojeFechado, dia, cob, vz} zerado ao trocar de rota e no `aplicaAcesso`; `trocaRl` redesenha só o bloco e devolve o
   foco. A Evolução ganha `.rlEvo` e a linha `#rlAno` "Ano anterior: em construção" (nenhuma conta). Busca: na rota,
-  `abreFichaEx` de um cliente da rota abre a `abreFichaRota`. "Abrir por": sem o chip do nível, padrão Clientes. CSS: bloco
+  `abreFichaEx` de um cliente da rota abre a `abreFichaRota`. Cabeçalho da aba na rota (09/12/2026): `cabExec` põe `.rlSemCab` no `#abaTopo`
+  só com `escopoRota()` — some a linha do título (`#abTit`, `#exLupa`, `#pilDia`) e o "Abrir por"; o `#abaTopo` inteiro
+  fica `display:none` e volta só com a busca aberta pelo `#rlLupa`; `modoAbrir()` = 'cli' fixo na rota. Fora da rota nada
+  muda. CSS: bloco
   entre `/* ---------- Executiva no escopo de uma rota: a tela da rota` e `/* fim da tela da rota */`, só `.rl*`/`.exr*`.
   Testes: Parte AQ do front.test.js (variantes 'exrota', 'exrotafech', `montaRotaExec`; 'sab'; 'cadvend'/'semcc' com a
   planilha do vendedor de teste para a Prêmia) com a recontagem INDEPENDENTE de `frontend/tests/rota_invariantes.js`

@@ -1466,7 +1466,9 @@ GC.IT+MO, SV.AP.1, Neutraliza). Nenhum número é recalculado por fora: tudo sai
   card) e do payload. Ordem da tela, de cima para baixo:
   1. **Cabeçalho** (`#rlTopo`, uma linha): "Rota 211 · <primeiro nome do consultor>", embaixo "SV · GC · mês"; a lupa (abre
      a busca da Executiva), o dia da semana e o **ritmo esperado hoje** = DIA_HOJE ÷ TOTAL_DIAS_UTEIS, numa caixa preta
-     (title "Dia útil X de Y").
+     (title "Dia útil X de Y"). Desde 09/12/2026 a **linha do título da aba** (título "Rota", lupa e etiqueta do dia) e o
+     **"Abrir por"** ficam escondidos na rota (`#abaTopo.rlSemCab`): este cabeçalho já tem a busca, o dia e o ritmo. A lupa
+     da rota (`#rlLupa`, `aria-expanded`) abre e fecha só o campo da busca, na largura toda. Fora da rota nada muda.
   2. **Faixa** (`#rlFaixa`) no lugar dos 4 KPIs: **visitas hoje** (abre a gaveta Base, como o KPI), **categorias na
      tendência x/5** (a regra do card) e **coberturas no ritmo x/n** (ICS GC + Novos Negócios; verde com x×2 >= n). Os
      quadros "Foco do fechamento" e "Meta do dia (SAP)" saem na rota.
@@ -1510,7 +1512,8 @@ GC.IT+MO, SV.AP.1, Neutraliza). Nenhum número é recalculado por fora: tudo sai
     (antes x depois byte a byte contra a main `f27ab58` na Parte AQ (j)).
   - **Fechamento do mês**: sem Clientes de hoje, O que falta hoje e Venda Zero; ficam cabeçalho, faixa, Categorias
     ("Real do mês fechado ÷ meta"), Sem compra por dia, Oportunidades e Evolução.
-  - **"Abrir por" na rota**: o botão do nível sai e o padrão é **Clientes**; ficam Canal · Clientes · Key Accounts.
+  - **"Abrir por" na rota**: escondido desde 09/12/2026; a rota fica SEMPRE em **Clientes** (o detalhe da Evolução e o
+    bloco por dimensão seguem esse modo).
   - Testes: Parte AQ do `front.test.js` (variantes 'exrota', 'exrotafech', 'sab', 'cadvend'/'semcc' para a Prêmia Band)
     com a recontagem independente de `frontend/tests/rota_invariantes.js` (`esperado`/`le`/`compara`) e, com dado real,
     o bloco "Tela da rota com dado real" do `conferencia_real.test.js`.
