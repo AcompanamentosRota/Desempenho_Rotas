@@ -23,9 +23,14 @@ const CONFIG = Object.freeze({
   // Aba Todos a Bordo (campanha "Todos a Bordo 3.0", cobertura de cervejas; chave interna INCENTIVO): false esconde
   // a aba. Sem o grupo INCENTIVO no payload (payload antigo), a aba fica oculta de qualquer jeito.
   INCENTIVO_ATIVO: true,
-  // Linha "Status" do card do topo (Todos a Bordo e Novos Negócios): false = item em 100% com Real >= Meta; true =
-  // também com os clientes distintos no Real ou no online de hoje >= Meta (no fechamento, só o Real)
-  STATUS_INCLUI_ONLINE: false,
+  // Aba Prêmia Band (programa PREMIA BAND da planilha de segmentação; chave interna PREMIA): false esconde a aba. Sem a
+  // chave CADERNO_ITENS no payload a aba também fica oculta (no fechamento, aparece com "Indisponível no fechamento")
+  PREMIA_ATIVO: true,
+  // Linha "Status" e "x / n itens na meta" do card do topo (Todos a Bordo, Novos Negócios e Prêmia Band): false = item na
+  // meta com Real >= Meta; true = também com os clientes distintos no Real ou no online de hoje >= Meta (volume: Real +
+  // online; no fechamento, só o Real). true desde 09/12/2026 (KO): o mesmo critério do selo "BATEU!" do card do item.
+  // Só o card do topo das abas: a Executiva e o Back Office continuam pelo Real
+  STATUS_INCLUI_ONLINE: true,
   // Aba Executiva: bloco "Evolução contra o mês anterior" (Etapa 8c; só Volume, pela chave MES_ANTERIOR do payload).
   // false = o bloco não aparece; payload sem a chave (antigo ou com a consulta do mês anterior falhando) também não
   EVOLUCAO_ATIVA: true,

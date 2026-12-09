@@ -22,6 +22,9 @@ const {senhasNoTexto, varre: varreSenhas, DIRS: DIRS_GUARDA, N_GRAMAS: N_GRAMAS_
 const CAD_INV = require('./caderno_invariantes.js');
 // Caderno do vendedor (Parte AS): a variante sintética e a recontagem independente da folha da rota
 const CV_INV = require('./caderno_vendedor_invariantes.js');
+const PB_INV = require('./premia_invariantes.js');
+// antes x depois contra fronts de antes da Prêmia Band: o selo "✓ BATEU!" e o card do topo voltam ao de antes (executiva_invariantes.js)
+const {desfazBateu} = require('./executiva_invariantes.js');
 /* HTML da Executiva SEM o bloco "Prioridades de hoje" (#exPrio, 07/12/2026): os antes x depois comparam o resto da
    aba byte a byte (o bloco é novo de propósito e tem a parte própria, a AW do front.test.js) */
 const MAPA_INV = require('./mapa_invariantes.js');
@@ -152,6 +155,19 @@ before(async () => {
     montaIncentivo(pi, oi);
     fs.writeFileSync(path.join(dir, 'payload.json'), JSON.stringify(pi));
     fs.writeFileSync(path.join(dir, 'online.json'), JSON.stringify(oi));
+    DADOS[nome] = dir;
+  }
+  // aba Prêmia Band (Parte PB): o 'inc' / 'incfech' com a CADERNO_ITENS da Prêmia montada (montaPremia: G1 com os itens de
+  // cobertura e o faturamento, um B2B negativo; G2 com os de volume); 'pbbat' = tudo batido na G1 e na G2; 'pbsem' e
+  // 'pbfechsem' = sem a chave CADERNO_ITENS
+  for(const [nome, origem, op] of [['pb', 'inc', {}], ['pbbat', 'inc', {bate: true}], ['pbsem', 'inc', {sem: true}],
+                                   ['pbfech', 'incfech', {}], ['pbfechsem', 'incfech', {sem: true}]]){
+    const dir = path.join(tmp, nome);
+    fs.mkdirSync(dir);
+    const pp = JSON.parse(fs.readFileSync(path.join(DADOS[origem], 'payload.json'), 'utf-8'));
+    montaPremia(pp, op);
+    fs.writeFileSync(path.join(dir, 'payload.json'), JSON.stringify(pp));
+    fs.copyFileSync(path.join(DADOS[origem], 'online.json'), path.join(dir, 'online.json'));
     DADOS[nome] = dir;
   }
   // cobertura dos clientes de rotas eventuais (EV*): o 'inc' com a SL-EV coberta em CCTM 2L Pet (ICS GC), Campari (Novos
@@ -2892,7 +2908,9 @@ const statusTopo = page => page.evaluate(() => {
   const verde = document.createElement('span');
   verde.style.color = 'var(--verde)'; el.appendChild(verde);
   const cor = getComputedStyle(verde).color; verde.remove();
-  return [el.dataset.status, el.textContent.replace(/\s+/g, ' ').trim(), getComputedStyle(m).color === cor];
+  // "BATEU!" = selo verde (fundo verde, letra branca); o "-" nunca é verde
+  return [el.dataset.status, el.textContent.replace(/\s+/g, ' ').trim(),
+          getComputedStyle(m).color === cor || getComputedStyle(m).backgroundColor === cor];
 });
 const visivelInc = page => page.isVisible('.tab[data-g="INCENTIVO"]');
 /* soma das linhas da gaveta (meta, real) e das notas */
@@ -2905,7 +2923,10 @@ const linhasInc = page => page.$$eval('#dCorpo .cLin', ls => ls.map(l => ({nome:
   dirTxt: (l.querySelector('.cPct') || l.querySelector('.cDir')).textContent.replace(/\s+/g, ' ').trim()})));
 const notasInc = page => page.$$eval('#dCorpo .cNota', ns => ns.map(n => ({meta: Number(n.dataset.meta),
   real: Number(n.dataset.real), texto: n.textContent})));
-const COM_ONLINE = {'/js/config.js': t => t.replace('STATUS_INCLUI_ONLINE: false', 'STATUS_INCLUI_ONLINE: true')};
+// desde a Prêmia Band (09/12/2026) o STATUS_INCLUI_ONLINE vem true no config.js: COM_ONLINE = o config.js como está e
+// SEM_ONLINE = a regra de antes (só o Real), para os testes que contam o "x / n itens na meta" sem o online
+const COM_ONLINE = {};
+const SEM_ONLINE = {'/js/config.js': t => t.replace('STATUS_INCLUI_ONLINE: true', 'STATUS_INCLUI_ONLINE: false')};
 
 // desde a Etapa 5, entrar de novo (casa + entrada) abre na aba inicial do perfil: vaiPara(..., 'INCENTIVO') continua nesta aba
 describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
@@ -2914,7 +2935,7 @@ describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
     // desde a Etapa 5 a Executiva é a primeira aba da barra (Parte W); Todos a Bordo continua ao lado de Novos Negócios
     assert.deepEqual(await page.$$eval('.tab', ts => ts.map(t => [t.dataset.g, t.textContent])),
                      [['EXEC', 'Diretoria'], ['VOLUME', 'Volume'], ['ICS_GC', 'ICS GC'], ['NOVOS_NEG', 'Novos Negócios'],
-                      ['INCENTIVO', 'Todos a Bordo']]);
+                      ['INCENTIVO', 'Todos a Bordo'], ['PREMIA', 'Prêmia Band']]);
     assert.equal(await page.getAttribute('.tab[data-g="INCENTIVO"]', 'aria-label'), 'Todos a Bordo');
     const ics = await page.evaluate(() => { document.querySelector('.tab[data-g="ICS_GC"]').click();
       return [...document.querySelectorAll('#lista .ind .tit')].map(t => t.textContent); });
@@ -2926,7 +2947,7 @@ describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
       // começa direto nos cinco cards, sem o card "Status Todos a Bordo 3.0"
       assert.deepEqual(await page.$$eval('#lista .ind .tit', t => t.map(x => x.textContent)), TITULOS_INC, JSON.stringify(entrar));
       assert.equal(await page.$$eval('#lista .incStatus', e => e.length), 0);
-      assert.equal((await terceiroCard(page))[0], 'Itens em 100%');
+      assert.equal((await terceiroCard(page))[0], 'Itens na meta');
       assert.ok(await statusTopo(page), 'linha Status ' + JSON.stringify(entrar));
       assert.equal(await page.innerHTML('#puxa'), '', 'sem "puxa a média" na aba Todos a Bordo');
     }
@@ -2970,7 +2991,7 @@ describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
     for(const k of Object.keys(c)){
       assert.ok(c[k].abre && c[k].obox && /^Meta \d+ Real \d+ Diferença [-+]?\d+$/.test(c[k].cl), k + ' ' + c[k].cl);
       assert.match(c[k].big, /^[▲▼]\d+%$/);
-      assert.match(c[k].acao, /^(faltam \d+ hoje|no ritmo)$/);
+      assert.match(c[k].acao, /^(faltam \d+ hoje|no ritmo|✓ BATEU!)$/);
       assert.equal(c[k].ef, null);
       assert.doesNotMatch(c[k].html, /real \+ hoje|data-ef/);
     }
@@ -2979,8 +3000,9 @@ describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
     const pace = await page.evaluate(() => P.PACE_ONTEM_PCT);
     assert.ok(pace <= 50);
     c = await cardsInc(page);
+    // desde 09/12/2026 o "no ritmo" vira o selo "✓ BATEU!": Real + online (2 clientes distintos) >= Meta
     assert.deepEqual([c['INC HEINEKEN'].cl, c['INC HEINEKEN'].big, c['INC HEINEKEN'].ok, c['INC HEINEKEN'].acao,
-                      c['INC HEINEKEN'].opo], ['Meta 2 Real 1 Diferença 0', '▲50%', true, 'no ritmo', 'oportunidades do dia 2']);
+                      c['INC HEINEKEN'].opo], ['Meta 2 Real 1 Diferença 0', '▲50%', true, '✓ BATEU!', 'oportunidades do dia 2']);
     // (Diferença = (Real + online de hoje) − Meta: Real [a] + online [a, b] = 2 clientes distintos; o % continua só o Real)
     assert.deepEqual(c['INC HEINEKEN'].obox, ['obox ok', '2', 'no ritmo']);
     // Real >= Meta: "Meta batida!" na caixa do Online (regra do ICS); 150% pela conta Real / Meta
@@ -3022,14 +3044,14 @@ describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
     await ctx.close();
   });
 
-  test('linha "Status" do card do topo: "-" parcial, "✓" verde com todos em 100% (Real >= Meta), sem meta, BARRACUDA fora da conta', async () => {
-    const {page, ctx, erros} = await abre('inc', {entrar: {perfil: 'rota', gc: 'IT+MO', rota: 'IT11'}});
+  test('linha "Status" do card do topo: "-" parcial, "BATEU!" verde com todos na meta (Real >= Meta), sem meta, BARRACUDA fora da conta', async () => {
+    const {page, ctx, erros} = await abre('inc', {entrar: {perfil: 'rota', gc: 'IT+MO', rota: 'IT11'}, troca: SEM_ONLINE});
     await filtra(page, {aba: 'INCENTIVO'});
-    // fonte visivelmente menor que a do rótulo "itens em 100%"
+    // fonte visivelmente menor que a do rótulo "itens na meta"
     const tam = await page.evaluate(() => ['lRitmo', 'stRitmo'].map(id => parseFloat(getComputedStyle(document.getElementById(id)).fontSize)));
     assert.ok(tam[1] <= tam[0] - 2, tam.join(' > '));
     // IT11: Heineken com Real 1 de 2 (o online não conta com STATUS_INCLUI_ONLINE = false): 4 / 5, "-"
-    assert.deepEqual(await terceiroCard(page), ['Itens em 100%', '4 / 5', 'n no', 'abaixo de 100%']);
+    assert.deepEqual(await terceiroCard(page), ['Itens na meta', '4 / 5', 'n no', 'abaixo da meta']);
     assert.deepEqual(await statusTopo(page), ['parcial', 'Status -', false]);
     // IT12: Heineken abaixo: 4 / 5
     await vaiPara(page, {perfil: 'rota', gc: 'IT+MO', rota: 'IT12'}, 'INCENTIVO');
@@ -3037,20 +3059,20 @@ describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
     assert.deepEqual(await statusTopo(page), ['parcial', 'Status -', false]);
     // G212 (BARRACUDA): os itens Heineken ficam fora da conta; os 3 com meta batidos: "✓" verde
     await vaiPara(page, {perfil: 'rota', gc: 'G2', rota: 'G212'}, 'INCENTIVO');
-    assert.deepEqual(await terceiroCard(page), ['Itens em 100%', '3 / 3', 'n ok', 'todos em 100%']);
-    assert.deepEqual(await statusTopo(page), ['ok', 'Status ✓', true]);
+    assert.deepEqual(await terceiroCard(page), ['Itens na meta', '3 / 3', 'n ok', 'todos na meta']);
+    assert.deepEqual(await statusTopo(page), ['ok', 'Status BATEU!', true]);
     // G311: nenhum item com meta: "0 / 0", sem a linha Status
     await vaiPara(page, {perfil: 'rota', gc: 'G3', rota: 'G311'}, 'INCENTIVO');
-    assert.deepEqual(await terceiroCard(page), ['Itens em 100%', '0 / 0', 'n', 'sem meta']);
+    assert.deepEqual(await terceiroCard(page), ['Itens na meta', '0 / 0', 'n', 'sem meta']);
     assert.equal(await statusTopo(page), null);
     // gerência BARRACUDA (AP): n = 3 (sem os Heineken); todos batidos depois de pôr Real = Meta: "✓"
     await vaiPara(page, {perfil: 'gc', gc: 'AP'}, 'INCENTIVO');
-    assert.deepEqual(await terceiroCard(page), ['Itens em 100%', '0 / 3', 'n no', 'abaixo de 100%']);
+    assert.deepEqual(await terceiroCard(page), ['Itens na meta', '0 / 3', 'n no', 'abaixo da meta']);
     assert.deepEqual(await statusTopo(page), ['parcial', 'Status -', false]);
     await ritmo(page, 'AP', await page.evaluate(() => rotasDe('AP', '')), 1);
     await filtra(page, {});
-    assert.deepEqual(await terceiroCard(page), ['Itens em 100%', '3 / 3', 'n ok', 'todos em 100%']);
-    assert.deepEqual(await statusTopo(page), ['ok', 'Status ✓', true]);
+    assert.deepEqual(await terceiroCard(page), ['Itens na meta', '3 / 3', 'n ok', 'todos na meta']);
+    assert.deepEqual(await statusTopo(page), ['ok', 'Status BATEU!', true]);
     // Diretoria e grupo: a mesma conta sobre o escopo
     await vaiPara(page, 'dir');
     await filtra(page, {aba: 'INCENTIVO'});
@@ -3065,7 +3087,7 @@ describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
     await filtra(page, {aba: 'INCENTIVO'});
     // IT11: Heineken Real [a] + online [a, b] = 2 clientes distintos = Meta: 5 / 5, "✓"
     assert.deepEqual((await terceiroCard(page)).slice(1, 3), ['5 / 5', 'n ok']);
-    assert.deepEqual(await statusTopo(page), ['ok', 'Status ✓', true]);
+    assert.deepEqual(await statusTopo(page), ['ok', 'Status BATEU!', true]);
     // o card não muda: % pelo Real (50%), como no ICS
     assert.equal((await cardsInc(page))['INC HEINEKEN'].big, '▲50%');
     // IT12: Heineken sem online continua abaixo
@@ -3075,13 +3097,13 @@ describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
     await page.evaluate(() => { ONLINE.clientes.IT12['INC HEINEKEN'] = [...COBERTOS.IT12['INC HEINEKEN']]; render(); });
     assert.deepEqual(await statusTopo(page), ['parcial', 'Status -', false]);
     await page.evaluate(() => { ONLINE.clientes.IT12['INC HEINEKEN'].push(987654); render(); });
-    assert.deepEqual(await statusTopo(page), ['ok', 'Status ✓', true]);
+    assert.deepEqual(await statusTopo(page), ['ok', 'Status BATEU!', true]);
     assert.deepEqual(erros, []);
     await ctx.close();
   });
 
   test('Novos Negócios: mesma linha "Status" no "Ritmo de coberturas" (contagem e texto iguais); ICS GC e Volume sem ela', async () => {
-    let {page, ctx, erros} = await abre('inc', {entrar: {perfil: 'rota', gc: 'IT+MO', rota: 'IT11'}});
+    let {page, ctx, erros} = await abre('inc', {entrar: {perfil: 'rota', gc: 'IT+MO', rota: 'IT11'}, troca: SEM_ONLINE});
     await filtra(page, {aba: 'NOVOS_NEG'});
     const antes = await terceiroCard(page);
     assert.deepEqual([antes[0], antes[3]], ['Ritmo de coberturas', 'abaixo do ritmo']);
@@ -3092,7 +3114,7 @@ describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
     await filtra(page, {aba: 'NOVOS_NEG'});
     const n = await page.evaluate(() => P.COV_GRUPO.NOVOS_NEG.length);
     assert.deepEqual(await terceiroCard(page), ['Ritmo de coberturas', `${n} / ${n}`, 'n ok', 'dentro do ritmo']);
-    assert.deepEqual(await statusTopo(page), ['ok', 'Status ✓', true]);
+    assert.deepEqual(await statusTopo(page), ['ok', 'Status BATEU!', true]);
     await filtra(page, {aba: 'ICS_GC'});
     assert.equal(await statusTopo(page), null);
     // um item abaixo de 100% (mesmo no ritmo): "-"
@@ -3109,7 +3131,7 @@ describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
     await filtra(page, {aba: 'NOVOS_NEG'});
     assert.deepEqual(await statusTopo(page), ['parcial', 'Status -', false], 'o mesmo cliente não conta duas vezes');
     await page.evaluate(() => { ONLINE.clientes.IT11.CAMPARI.push(222); render(); });
-    assert.deepEqual(await statusTopo(page), ['ok', 'Status ✓', true]);
+    assert.deepEqual(await statusTopo(page), ['ok', 'Status BATEU!', true]);
     // Diretoria: a linha também aparece
     await vaiPara(page, 'dir');
     await filtra(page, {aba: 'NOVOS_NEG'});
@@ -3204,7 +3226,7 @@ describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
     assert.deepEqual((await terceiroCard(page)).slice(1, 3), ['4 / 5', 'n no']);
     assert.deepEqual(await statusTopo(page), ['parcial', 'Status -', false]);
     await vaiPara(page, {perfil: 'rota', gc: 'G2', rota: 'G212'}, 'INCENTIVO');
-    assert.deepEqual(await statusTopo(page), ['ok', 'Status ✓', true]);
+    assert.deepEqual(await statusTopo(page), ['ok', 'Status BATEU!', true]);
     assert.deepEqual(erros, []);
     await ctx.close();
   });
@@ -3237,7 +3259,7 @@ describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
     // card da G2: meta só da G211, Real das duas
     let c = await cardsInc(page);
     assert.deepEqual([c[k].off, ...metaReal(c[k])], [false, b1.meta, b1.real + 2]);
-    // "x / n itens em 100%" = os cards com meta e Real >= Meta
+    // "x / n itens na meta" = os cards com meta e Real >= Meta
     const em100 = cs => Object.values(cs).filter(x => { const [m, r] = metaReal(x); return !x.off && m > 0 && r >= m; }).length;
     const n100 = Object.values(c).filter(x => !x.off).length;
     assert.equal((await terceiroCard(page))[1], `${em100(c)} / ${n100}`);
@@ -3361,7 +3383,7 @@ describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
     await ctx.close();
   });
 
-  test('PN-68 (e): o item de meta 0 não entra no "x / n itens em 100%" (nem no n nem no nOk)', async () => {
+  test('PN-68 (e): o item de meta 0 não entra no "x / n itens na meta" (nem no n nem no nOk)', async () => {
     const {page, ctx, erros} = await abre('incz', {entrar: {perfil: 'gc', gc: 'AP'}, aba: 'INCENTIVO'});
     const k = AP_K;
     // na AP: 3 itens com meta (Cervejas, Eisenbahn - 600ml, Cervejas 600ml Retornável), o Heineken com meta 0 e o
@@ -3438,7 +3460,7 @@ describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG']){
         for(const {page} of [novo, velho]) await filtra(page, {aba});
         assert.deepEqual(await novo.page.evaluate(CABECALHO), await velho.page.evaluate(CABECALHO), `${onde} ${aba}: cabeçalho`);
-        assert.equal(await novo.page.innerHTML('#lista'), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
+        assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
         const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
         if(k){
           for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
@@ -5262,8 +5284,11 @@ const CABECALHO = () => {
             nome: (s.querySelector('b') || t.querySelector('b')).textContent, ok: +m[1], tot: +m[2]};
   }
   const st = $('stRitmo'), semHoje = $('xSem').querySelector('b.no');
-  return {rotulo: txt('lRitmo'), n: txt('nRitmo'), cls: $('nRitmo').className.trim(), x: txt('xRitmo'),
-          status: st.hidden ? null : st.textContent.replace(/\s+/g, ' ').trim(), puxa,
+  // os nomes de antes da Prêmia Band (09/12/2026: "itens em 100%" e "✓" viraram "itens na meta" e "BATEU!"), lidos no nome de agora
+  const novo = t => ({'Itens em 100%': 'Itens na meta', 'todos em 100%': 'todos na meta', 'abaixo de 100%': 'abaixo da meta',
+                      'Status ✓': 'Status BATEU!'})[t] || t;
+  return {rotulo: novo(txt('lRitmo')), n: txt('nRitmo'), cls: $('nRitmo').className.trim(), x: novo(txt('xRitmo')),
+          status: st.hidden ? null : novo(st.textContent.replace(/\s+/g, ' ').trim()), puxa,
           base: txt('nBase'), lSem: txt('lSem'), sem: txt('nSem'), semCls: $('nSem').className.trim(),
           visitas: ($('xBase').querySelector('b') || {}).textContent, semHoje: semHoje ? semHoje.textContent : txt('xSem'),
           // (com a Diferença de antes, Real − Meta: desde 29/10/2026 o card mostra (Real + online) − Meta; trocada só para a
@@ -5272,7 +5297,13 @@ const CABECALHO = () => {
               const s = [el.textContent, el.className], d = Number(el.dataset.real) - Number(el.dataset.meta);
               el.textContent = `Diferença ${d > 0 ? '+' : ''}${(el.hasAttribute('data-vol') ? Math.round(d) : d).toLocaleString('pt-BR')}`;
               el.className = `dif ${d >= 0 ? 'pos' : 'neg'}`; return [el, s]; });
+            // e o selo "✓ BATEU!" do item na meta (09/12/2026) de volta à linha de antes, pelo data-gap que ele guarda
+            const ss = [...document.querySelectorAll('#lista .ind .acao.bateu[data-gap]')].map(el => {
+              const g = Number(el.dataset.gap), d = document.createElement('div');
+              d.className = `acao ${g > 0 ? 'falta' : ''}`; d.textContent = g > 0 ? `faltam ${g} hoje` : 'no ritmo';
+              el.replaceWith(d); return [d, el]; });
             const l = [...document.querySelectorAll('#lista .ind')].map(e => e.innerText.replace(/\s+/g, ' ').trim());
+            ss.forEach(([d, el]) => d.replaceWith(el));
             ds.forEach(([el, s]) => { el.textContent = s[0]; el.className = s[1]; }); return l; })()};
 };
 // mesma variedade de ritmo nos dois fronts: as rotas, em ordem, com 0, 50% e 150% da meta (coberturas e tendência)
@@ -5394,8 +5425,8 @@ describe('Parte V — cabeçalho das abas (Etapa 4)', {skip: pular}, () => {
             assert.match(p.s, /^.+ · \d+ de \d+ indicadores no ritmo$/, onde);
             assert.equal(p.cor, p.vermelho, `${onde}: nome em vermelho`);
           }
-          // Todos a Bordo: "Itens em 100%" com a linha Status (os itens com meta no escopo)
-          if(aba === 'INCENTIVO') assert.ok(g.rotulo === 'Itens em 100%' && g.st, `${onde}: Status`);
+          // Todos a Bordo: "Itens na meta" com a linha Status (os itens com meta no escopo)
+          if(aba === 'INCENTIVO') assert.ok(g.rotulo === 'Itens na meta' && g.st, `${onde}: Status`);
           else assert.equal(g.rotulo, aba === 'VOLUME' ? 'Categorias na tendência' : 'Ritmo de coberturas', onde);
           assert.ok(g.chips.top >= Math.max(g.busca.bottom, g.rit.bottom) && g.lista.top >= g.chips.bottom, `${onde}: filtro acima da grade`);
           assert.deepEqual(await page.evaluate(() => __vis.estouros('#abaTopo')), [], onde);
@@ -9630,8 +9661,8 @@ describe('Parte AG — cascata com Dif (Real + Online), selo e cards com Diferen
         if(!(await novo.page.$(`.tab[data-g="${aba}"]`))) continue;
         for(const {page} of [novo, velho]) await filtra(page, {aba});
         // cabeçalho das abas e cards: idênticos (sem nenhum desfaz)
-        assert.equal(await novo.page.innerHTML('#abaTopo'), await velho.page.innerHTML('#abaTopo'), `${quem} ${aba}: cabeçalho`);
-        assert.equal(await novo.page.innerHTML('#lista'), comOnlineFech(await velho.page.innerHTML('#lista'), dados), `${quem} ${aba}: cards`);
+        assert.equal(desfazBateu(await novo.page.innerHTML('#abaTopo')), await velho.page.innerHTML('#abaTopo'), `${quem} ${aba}: cabeçalho`);
+        assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), comOnlineFech(await velho.page.innerHTML('#lista'), dados), `${quem} ${aba}: cards`);
         for(const k of await novo.page.$$eval('#lista .ind[data-k]', els => els.map(e => e.dataset.k))){
           for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
           for(let nivel = 0; nivel < 5; nivel++){
@@ -10150,7 +10181,7 @@ describe('Parte AI — Executiva: cabeçalho fixo, "Abrir por" e busca', {skip: 
         for(const ab of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
           for(const {page} of [novo, velho]) await vaiAba(page, ab);
           const tela = p => p.evaluate(() => ({topo: document.getElementById('abaTopo').outerHTML, lista: document.getElementById('lista').innerHTML}))
-            .then(x => ({topo: semTam(x.topo), lista: semTam(x.lista)}));
+            .then(x => ({topo: semTam(desfazBateu(x.topo)), lista: semTam(desfazBateu(x.lista))}));  // (desfazBateu: no-op no front de antes)
           assert.deepEqual(await tela(novo.page), await tela(velho.page), `${onde} ${ab}: cabeçalho e cards`);
         }
         for(const {page} of [novo, velho]) await vaiAba(page, 'EXEC');
@@ -11173,8 +11204,8 @@ describe('Parte AN — medidor com Real + Online e coluna "Real + Online" na gav
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
         if(await novo.page.isHidden(`.tab[data-g="${aba}"]`)) continue;
         for(const {page} of [novo, velho]) await filtra(page, {aba});
-        assert.equal(await novo.page.innerHTML('#abaTopo'), await velho.page.innerHTML('#abaTopo'), `${quem} ${aba}: cabeçalho`);
-        assert.equal(await novo.page.innerHTML('#lista'), comOnlineFech(await velho.page.innerHTML('#lista'), dados), `${quem} ${aba}: cards`);
+        assert.equal(desfazBateu(await novo.page.innerHTML('#abaTopo')), await velho.page.innerHTML('#abaTopo'), `${quem} ${aba}: cabeçalho`);
+        assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), comOnlineFech(await velho.page.innerHTML('#lista'), dados), `${quem} ${aba}: cards`);
         for(const k of await novo.page.$$eval('#lista .ind[data-k]', els => els.map(e => e.dataset.k))){
           for(const {page} of [novo, velho]) await abreDrw(page, p => p.click(`#lista .ind[data-k="${k}"]`));
           for(let nivel = 0; nivel < 5; nivel++){
@@ -11379,8 +11410,8 @@ describe('Parte AN — medidor com Real + Online e coluna "Real + Online" na gav
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
         if(await novo.page.isHidden(`.tab[data-g="${aba}"]`)) continue;
         for(const {page} of [novo, velho]) await filtra(page, {aba});
-        assert.equal(await novo.page.innerHTML('#abaTopo'), await velho.page.innerHTML('#abaTopo'), `${quem} ${aba}: cabeçalho`);
-        assert.equal(await novo.page.innerHTML('#lista'), comOnlineFech(await velho.page.innerHTML('#lista'), dados), `${quem} ${aba}: cards`);
+        assert.equal(desfazBateu(await novo.page.innerHTML('#abaTopo')), await velho.page.innerHTML('#abaTopo'), `${quem} ${aba}: cabeçalho`);
+        assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), comOnlineFech(await velho.page.innerHTML('#lista'), dados), `${quem} ${aba}: cards`);
         for(const k of await novo.page.$$eval('#lista .ind[data-k]', els => els.map(e => e.dataset.k))){
           for(const {page} of [novo, velho]) await abreDrw(page, p => p.click(`#lista .ind[data-k="${k}"]`));
           for(let nivel = 0; nivel < 5; nivel++){
@@ -11936,8 +11967,8 @@ describe('Parte AP — Back Office (Frente 1)', {skip: pular}, () => {
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
         if(await novo.page.isHidden(`.tab[data-g="${aba}"]`)) continue;
         for(const {page} of [novo, velho]) await filtra(page, {aba});
-        assert.equal(await novo.page.innerHTML('#abaTopo'), await velho.page.innerHTML('#abaTopo'), `${quem} ${aba}: cabeçalho`);
-        assert.equal(await novo.page.innerHTML('#lista'), comOnlineFech(await velho.page.innerHTML('#lista'), dados), `${quem} ${aba}: cards`);
+        assert.equal(desfazBateu(await novo.page.innerHTML('#abaTopo')), await velho.page.innerHTML('#abaTopo'), `${quem} ${aba}: cabeçalho`);
+        assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), comOnlineFech(await velho.page.innerHTML('#lista'), dados), `${quem} ${aba}: cards`);
         for(const k of await novo.page.$$eval('#lista .ind[data-k]', els => els.map(e => e.dataset.k))){
           for(const {page} of [novo, velho]){ await page.click(`#lista .ind[data-k="${k}"]`); await drwOn(page, true); }
           assert.equal(await novo.page.innerHTML('#drw'), await velho.page.innerHTML('#drw'), `${quem} ${aba} ${k}: cascata`);
@@ -12389,7 +12420,7 @@ describe('Parte AQ — aba Executiva no escopo de uma rota (PN-60; tela da rota 
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG']){
         for(const {page} of [novo, velho]) await filtra(page, {aba});
         assert.deepEqual(await novo.page.evaluate(CABECALHO), await velho.page.evaluate(CABECALHO), `${onde} ${aba}: cabeçalho`);
-        assert.equal(await novo.page.innerHTML('#lista'), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
+        assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
         const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
         if(k){
           for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
@@ -15684,7 +15715,7 @@ describe('Parte AX — Mapa por unidade e Coberturas por unidade (Executiva)', {
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
         for(const {page} of [novo, velho]) await filtra(page, {aba});
         assert.deepEqual(await novo.page.evaluate(CABECALHO), await velho.page.evaluate(CABECALHO), `${onde} ${aba}: cabeçalho`);
-        assert.equal(await novo.page.innerHTML('#lista'), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
+        assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
         const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
         if(k){
           for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
@@ -16021,7 +16052,7 @@ describe('Parte AY — Agenda de hoje no desenho do Mapa (Executiva)', {skip: pu
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
         for(const {page} of [novo, velho]) await filtra(page, {aba});
         assert.deepEqual(await novo.page.evaluate(CABECALHO), await velho.page.evaluate(CABECALHO), `${onde} ${aba}: cabeçalho`);
-        assert.equal(await novo.page.innerHTML('#lista'), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
+        assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
         const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
         if(k){
           for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
@@ -16246,7 +16277,7 @@ describe('Parte AZ — medidor: Dif da meta do dia e selo META BATIDA!', {skip: 
         if(await novo.page.isHidden(`.tab[data-g="${aba}"]`)) continue;
         for(const {page} of [novo, velho]) await filtra(page, {aba});
         assert.deepEqual(await novo.page.evaluate(CABECALHO), await velho.page.evaluate(CABECALHO), `${onde} ${aba}: cabeçalho`);
-        assert.equal(await novo.page.innerHTML('#lista'), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
+        assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
         const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
         if(k){
           for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
@@ -16829,5 +16860,217 @@ describe('Parte BF — Fechamentos dos 3 meses anteriores no Back Office', {skip
     };
     const [a, b] = [await painel(null), await painel(FRONT_PRE_FECH)];
     assert.equal(a[0], b[0], '#exec'); assert.equal(a[1], b[1], 'cards do Volume');
+  });
+});
+
+/* ---------- Parte PB — aba Prêmia Band e o selo "BATEU!" das abas de incentivo (KO, 09/12/2026) ----------
+   montaPremia(p, op): a CADERNO_ITENS do sintético é rala (só SUCOS e DEL VALLE FRUT); aqui os itens da Prêmia ficam só
+   na G1 (cobertura: Sprite Individual e B2B clientes; faturamento B2B com um Real NEGATIVO na G111) e na G2 (volume: Refri
+   SS, Refri Sabores Zero, Sucos, Powerade, Artd KO), as outras rotas com null — uma rota "de mista" e uma "de segmentada".
+   op.bate = Real = Meta em todos os itens da G1 e da G2 (e no KS TT das rotas delas); op.sem = sem a chave. */
+function montaPremia(p, {bate = false, sem = false} = {}){
+  if(sem){ delete p.CADERNO_ITENS; return; }
+  const C = p.CADERNO_ITENS, R = C.ROTAS;
+  const VOL = ['REFRI SS', 'REFRI SABORES ZERO', 'SUCOS', 'POWERADE', 'ARTD KO'], COB = ['SPRITE INDIVIDUAL', 'B2B'];
+  const iv = k => C.IND_VOL.indexOf(k), ic = k => C.IND_COB.indexOf(k), iff = C.IND_FAT.indexOf('B2B');
+  for(const r of Object.values(R)){
+    for(const k of VOL) r.v[iv(k)] = null;
+    for(const k of COB) r.c[ic(k)] = null;
+    r.f[iff] = null;
+  }
+  const rotasGc = g => Object.values(p.DATA[g]).flatMap(s => Object.keys(s));
+  const poe = r => (R[r] = R[r] || {v: C.IND_VOL.map(() => null), c: C.IND_COB.map(() => null), f: C.IND_FAT.map(() => null)});
+  const vol = {'REFRI SS': [100, 40, 50, 6, 90], 'REFRI SABORES ZERO': [80, 85, 0, -1, 85], 'SUCOS': [60, 20, 30, 3, 50],
+               'POWERADE': [40, 10, 20, 2, 30], 'ARTD KO': [30, 12, 10, 1, 22]};
+  for(const r of rotasGc('G2')){
+    const x = poe(r);
+    for(const [k, v] of Object.entries(vol)) x.v[iv(k)] = bate ? [v[0], v[0], v[2], v[3], v[0]] : [...v];
+  }
+  for(const r of rotasGc('G1')){
+    const x = poe(r);
+    x.c[ic('SPRITE INDIVIDUAL')] = bate ? [10, 10] : [10, 4];
+    x.c[ic('B2B')] = bate ? [8, 8] : [8, 3];
+    x.f[iff] = bate ? [5000, 5000] : r === 'G111' ? [5000, -1200] : [5000, 2500];
+  }
+  if(bate) for(const g of ['G1', 'G2']) for(const s of Object.values(p.DATA[g])) for(const d of Object.values(s)){
+    const b = d.indicators['KS TT'];
+    if(b && !b.unavailable && b.meta > 0) Object.assign(b, {real: b.meta, pct: 100, onPace: true, gap: 0});
+  }
+}
+
+describe('Parte PB — aba Prêmia Band e o selo BATEU! (KO, 09/12/2026)', {skip: pular}, () => {
+  const CV = CV_INV.lePlanilhaCv(DIR_JS), PL = CAD_INV.lePlanilha(DIR_JS), ITENS = PB_INV.itensPb(CV, PL);
+  const pb = page => page.evaluate(eval(PB_INV.LE_PB));
+  const P_ = nome => JSON.parse(fs.readFileSync(path.join(DADOS[nome], 'payload.json'), 'utf-8'));
+  const ESCOPOS = [['dir', {nivel: 'dir'}], [{perfil: 'gc', gc: 'G1'}, {nivel: 'gc', gc: 'G1'}],
+    [{perfil: 'gc', gc: 'G2'}, {nivel: 'gc', gc: 'G2'}], [{perfil: 'gc', gc: 'IT+MO'}, {nivel: 'gc', gc: 'IT+MO'}],
+    [{perfil: 'sv', gc: 'G1', sv: 'SV.G1.1'}, {nivel: 'sv', gc: 'G1', sv: 'SV.G1.1'}],
+    [{perfil: 'rota', gc: 'G1', rota: 'G111'}, {nivel: 'rota', rota: 'G111'}],
+    [{perfil: 'rota', gc: 'G2', rota: 'G211'}, {nivel: 'rota', rota: 'G211'}],
+    [{perfil: 'rota', gc: 'G1', rota: '151'}, {nivel: 'rota', rota: '151'}]];
+  const confere = async (page, P, esc, onde) => {
+    const ON = await page.evaluate(() => ONLINE), st = await page.evaluate(() => CONFIG.STATUS_INCLUI_ONLINE === true);
+    const e = PB_INV.esperado(P, ON, PB_INV.rotasEscopo(P, esc), ITENS, {statusOnline: st});
+    assert.deepEqual(PB_INV.compara(e, await pb(page)), [], onde);
+    return e;
+  };
+
+  test('itens da planilha (9, na ordem; o GERENTE COMERCIAL não tem o programa); aba depois do Todos a Bordo; recontagem por escopo', async () => {
+    assert.deepEqual(ITENS.map(i => i.key), ['PB itc B2B', 'PB itf B2B', 'PB itc SPRITE INDIVIDUAL', 'KS TT', 'PB itv POWERADE',
+      'PB itv SUCOS', 'PB itv ARTD KO', 'PB itv REFRI SS', 'PB itv REFRI SABORES ZERO']);
+    assert.deepEqual(PB_INV.cargosPb(PL), ['SUPERVISOR']);
+    const P = P_('pb');
+    const {page, ctx, erros} = await abre('pb', {entrar: 'dir'});
+    assert.deepEqual(await page.$$eval('.tab', ts => ts.map(t => t.dataset.g).slice(-2)), ['INCENTIVO', 'PREMIA']);
+    assert.equal(await page.getAttribute('.tab[data-g="PREMIA"]', 'aria-label'), 'Prêmia Band');
+    for(const [entrar, esc] of ESCOPOS){
+      if(entrar !== 'dir') await vaiPara(page, entrar);
+      await filtra(page, {aba: 'PREMIA'});
+      const onde = JSON.stringify(entrar);
+      const e = await confere(page, P, esc, onde);
+      assert.equal(await page.textContent('#abTit'), 'Prêmia Band', onde);
+      // "mista" (G111: cobertura e faturamento, os de volume "Sem meta") x "segmentada" (G211: só os de volume)
+      const off = e.itens.filter(x => x.off).map(x => x.key);
+      if(esc.rota === 'G111') assert.deepEqual(off, ITENS.filter(i => i.fonte === 'itv').map(i => i.key));
+      if(esc.rota === 'G211') assert.deepEqual(off, ITENS.filter(i => i.fonte === 'itc' || i.fonte === 'itf').map(i => i.key));
+      // KS TT = o card do ICS GC (Meta, Real, Diferença) no mesmo escopo
+      const ks = await page.$eval('#lista .ind[data-k="KS TT"] .cl', el => el.textContent.replace(/\s+/g, ' '));
+      await filtra(page, {aba: 'ICS_GC'});
+      assert.equal(ks, await page.$eval('#lista .ind[data-k="KS TT"] .cl', el => el.textContent.replace(/\s+/g, ' ')), onde);
+    }
+    // B2B faturamento em R$ e negativo na G111 (devolução): Real e Diferença negativos, sem caixa Online
+    await vaiPara(page, {perfil: 'rota', gc: 'G1', rota: 'G111'}, 'PREMIA');
+    await filtra(page, {aba: 'PREMIA'});
+    const fat = await page.$eval('#lista .ind[data-k="PB itf B2B"]', el => ({cl: [...el.querySelectorAll('.cl > div')].map(d => d.textContent.trim()).join(' '),
+      obox: !!el.querySelector('.obox'), obs: el.querySelector('.pbObs').textContent, big: el.querySelector('.big').textContent}));
+    assert.equal(fat.cl, "Meta R$ 5.000 Real R$ -1.200 Diferença R$ -6.200");
+    assert.deepEqual([fat.obox, fat.obs, fat.big], [false, 'online e lista de clientes: em construção (depende do gerador)', '▼-24%']);
+    // cobertura da chave: "faltam X hoje" pela conta do gap (R-COB-06), sem oportunidades
+    const sp = await page.$eval('#lista .ind[data-k="PB itc SPRITE INDIVIDUAL"]', el => [el.querySelector('.acao').textContent,
+      !!el.querySelector('.opo'), !!el.querySelector('.obox')]);
+    const gap = await page.evaluate(() => Math.ceil(10 * P.DIA_HOJE / P.TOTAL_DIAS_UTEIS) - 4);
+    assert.deepEqual(sp, [gap > 0 ? `faltam ${gap} hoje` : 'no ritmo', false, false]);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('volume (G2): tendência, meta do dia, "Meta batida!" com a meta do dia <= 0 e o selo; cascata até as rotas, sem clientes; KS TT abre a do ICS; Clientes só com o KS TT', async () => {
+    const {page, ctx, erros} = await abre('pb', {entrar: {perfil: 'gc', gc: 'G2'}});
+    await filtra(page, {aba: 'PREMIA'});
+    const c = await pb(page);
+    const rz = c.cards.find(x => x.key === 'PB itv REFRI SABORES ZERO'), rs = c.cards.find(x => x.key === 'PB itv REFRI SS');
+    assert.deepEqual([rz.bateu, rz.selo, rs.bateu, rs.obox], [true, '✓ BATEU!', false, true]);
+    assert.match(await page.textContent('.ind[data-k="PB itv REFRI SABORES ZERO"] .cr'), /Meta batida!/);
+    assert.match(await page.textContent('.ind[data-k="PB itv REFRI SS"] .cr'), /Meta do dia\s*30/);
+    // cascata: supervisões -> rotas (a linha da rota não abre clientes)
+    await page.click('.ind[data-k="PB itv REFRI SS"]');
+    assert.match(await page.textContent('#dTit'), /^Refri SS · /);
+    let ls = await page.$$eval('#dCorpo .cLin', ls => ls.map(l => [l.querySelector('.cNome b').textContent, l.hasAttribute('data-i'), Number(l.dataset.meta)]));
+    assert.ok(ls.length >= 2 && ls.every(l => l[1]), JSON.stringify(ls));
+    await page.click('#dCorpo .cLin[data-i]');
+    ls = await page.$$eval('#dCorpo .cLin', ls => ls.map(l => [l.querySelector('.cNome b').textContent, l.hasAttribute('data-i'), Number(l.dataset.meta)]));
+    assert.ok(ls.length && ls.every(l => !l[1] && l[2] === 100), JSON.stringify(ls));
+    await page.keyboard.press('Escape');
+    await page.click('.ind[data-k="KS TT"]');
+    assert.match(await page.textContent('#dTit'), /^KS TT/);
+    await page.keyboard.press('Escape');
+    assert.ok(await page.isVisible('#btnClientes'));
+    await page.click('#btnClientes');
+    assert.deepEqual(await page.$$eval('#cliKs [data-k]', b => b.map(x => x.dataset.k)), ['KS TT']);
+    // ICS GC e Volume nunca têm o selo
+    await page.keyboard.press('Escape');
+    for(const a of ['ICS_GC', 'VOLUME']){ await filtra(page, {aba: a}); assert.equal(await page.$$eval('#lista .acao.bateu', e => e.length), 0, a); }
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('tudo batido: o selo em todos os cards e "BATEU!" no topo com a faixa verde; Novos Negócios e Todos a Bordo pela mesma regra', async () => {
+    const P = P_('pbbat');
+    const {page, ctx, erros} = await abre('pbbat', {entrar: {perfil: 'gc', gc: 'G1'}});
+    for(const [entrar, esc] of ESCOPOS.slice(1, 3).concat(ESCOPOS.slice(4, 7))){
+      await vaiPara(page, entrar);
+      await filtra(page, {aba: 'PREMIA'});
+      const e = await confere(page, P, esc, JSON.stringify(entrar));
+      assert.ok(e.topo.n > 0 && e.topo.x === e.topo.n, JSON.stringify(entrar));
+      const t = await pb(page);
+      assert.ok(t.cards.filter(x => !x.off).every(x => x.bateu), JSON.stringify(entrar));
+      assert.deepEqual([t.topo.status, t.topo.faixa], ['BATEU!', true]);
+    }
+    // Novos Negócios na G111 com Real = Meta: o selo em cada card e "BATEU!" no topo
+    await vaiPara(page, {perfil: 'rota', gc: 'G1', rota: 'G111'});
+    await ritmo(page, 'G1', ['G111'], 1);
+    await filtra(page, {aba: 'NOVOS_NEG'});
+    const ON = await page.evaluate(() => ONLINE), tela = await page.evaluate(eval(PB_INV.LE_BATEU));
+    for(const [k, c] of Object.entries(tela)){
+      const r = PB_INV.bateuCob(P, ON, k, ['G111']);
+      assert.equal(c.bateu, true, k);
+      assert.ok(!c.falta, k);
+      assert.ok(!r || r.meta > 0, k);
+    }
+    assert.deepEqual(await statusTopo(page), ['ok', 'Status BATEU!', true]);
+    assert.equal(await page.evaluate(() => document.getElementById('cRitmo').classList.contains('stBateu')), true);
+    // um item abaixo: "-" e sem a faixa
+    await page.evaluate(() => { nodo('', 'G111').indicators.CAMPARI.real = 0; render(); });
+    assert.deepEqual((await statusTopo(page)).slice(0, 2), ['parcial', 'Status -']);
+    assert.equal(await page.evaluate(() => document.getElementById('cRitmo').classList.contains('stBateu')), false);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('sem CADERNO_ITENS: sem a aba (e PREMIA_ATIVO = false também); fechamento com a chave = R-MES-08; sem ela "Indisponível no fechamento"', async () => {
+    for(const [nome, troca] of [['pbsem', {}], ['pb', {'/js/config.js': t => t.replace('PREMIA_ATIVO: true', 'PREMIA_ATIVO: false')}]]){
+      const {page, ctx, erros} = await abre(nome, {entrar: 'dir', troca});
+      assert.equal(await page.isVisible('.tab[data-g="PREMIA"]'), false, nome);
+      assert.ok(await page.isVisible('.tab[data-g="INCENTIVO"]'));
+      assert.deepEqual(erros, []);
+      await ctx.close();
+    }
+    // payload novo sem a chave com a aba aberta: volta para o ICS GC
+    let {page, ctx, erros, fonte} = await abre('pb', {entrar: 'dir'});
+    await filtra(page, {aba: 'PREMIA'});
+    fonte.nome = 'pbsem';
+    await page.evaluate(() => recarregaPayload());
+    assert.deepEqual([await page.isVisible('.tab[data-g="PREMIA"]'), await page.evaluate(() => aba)], [false, 'ICS_GC']);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+    // fechamento: tendência e meta do dia vazias, sem o online no selo (só o Real)
+    const P = P_('pbfech');
+    ({page, ctx, erros} = await abre('pbfech', {entrar: 'dir'}));
+    await filtra(page, {aba: 'PREMIA'});
+    await confere(page, P, {nivel: 'dir'}, 'fechamento');
+    assert.match(await page.textContent('.ind[data-k="PB itv REFRI SS"] .cr'), /sem meta do dia no fechamento/);
+    // a cobertura segue o card do ICS GC no fechamento (a mesma conta do gap); o KS TT é o MESMO card
+    const ksF = await page.$eval('#lista .ind[data-k="KS TT"] .cl', el => el.textContent);
+    await filtra(page, {aba: 'ICS_GC'});
+    assert.equal(ksF, await page.$eval('#lista .ind[data-k="KS TT"] .cl', el => el.textContent));
+    assert.deepEqual(erros, []);
+    await ctx.close();
+    ({page, ctx, erros} = await abre('pbfechsem', {entrar: 'dir'}));
+    assert.ok(await page.isVisible('.tab[data-g="PREMIA"]'));
+    await filtra(page, {aba: 'PREMIA'});
+    assert.deepEqual(await page.$$eval('#lista .ind', els => els.map(e => [e.classList.contains('off'), e.textContent.replace(/\s+/g, ' ').trim()])),
+                     [[true, 'Prêmia BandIndisponível no fechamento']]);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('360/390/1000/1440 px, painel aberto e recolhido: sem rolagem lateral, nenhum número cortado; no celular as abas rolam até a Prêmia Band', async () => {
+    for(const largura of [360, 390, 1000, 1440]) for(const recolhido of largura >= 1000 ? [false, true] : [false]){
+      const {page, ctx, erros} = await abre('pb', {entrar: {perfil: 'gc', gc: 'G2'}, largura,
+        armazenado: recolhido ? {drotas_lado: 'recolhido'} : {}});
+      await page.click('.tab[data-g="PREMIA"]');
+      const onde = `${largura} ${recolhido ? 'recolhido' : 'aberto'}`;
+      assert.equal(await page.evaluate(() => aba), 'PREMIA', onde);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${onde}: rolagem lateral`);
+      const cortes = await page.$$eval('#lista .ind .big, #lista .ind .cl div, #lista .ind .bateuSelo, #lista .ind .obox b',
+        els => els.filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent));
+      assert.deepEqual(cortes, [], onde);
+      if(largura < 1000){
+        const t = await page.$eval('.tab[data-g="PREMIA"]', el => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 1; });
+        assert.ok(t, `${onde}: aba ativa visível`);
+      }
+      assert.deepEqual(erros, []);
+      await ctx.close();
+    }
   });
 });

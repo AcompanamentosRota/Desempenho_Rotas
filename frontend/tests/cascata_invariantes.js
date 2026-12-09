@@ -241,6 +241,7 @@ const desfazV3 = x => {
 };
 
 // contra fronts de antes da Etapa 3 do pacote v3: a coluna nova sai primeiro, depois a linha volta à de antes dela
-const desfazCasc = x => desfazV3(desfazRo(x));
+// (e, desde a Prêmia Band, 09/12/2026, o selo "✓ BATEU!" do card e o card do topo com os nomes de antes: desfazBateu)
+const desfazCasc = x => require('./executiva_invariantes.js').desfazBateu(desfazV3(desfazRo(x)));
 
 module.exports = {LE_CASCATA, LE_LISTA, confereNivel, confereOrdem, confereLista, leNum, desfazRo, desfazCasc};

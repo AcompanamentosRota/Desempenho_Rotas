@@ -4363,3 +4363,204 @@ describe('Fechamentos dos meses anteriores com dado real', {skip: pular}, () => 
     }
   });
 });
+
+/* Aba Prêmia Band e o selo "BATEU!" com dado real (KO, 09/12/2026; invariantes em premia_invariantes.js, as mesmas da Parte PB
+   do front.test.js). (a) recontagem INDEPENDENTE de cada item na Diretoria, em cada gerência, no IT+MO, numa supervisão de
+   cada gerência e em 3 rotas (mista, segmentada, Neutraliza); KS TT da Prêmia = KS TT do ICS GC no mesmo escopo; e as
+   mesmas somas = o TOTAL dos cartões do Caderno de Vendas (montaCaderno com os 9 itens) da gerência e de cada supervisão.
+   (b) o selo nos cards da Prêmia, de Novos Negócios e do Todos a Bordo e o topo, com e sem o online. (c) antes x depois
+   contra a main (REF): Volume, ICS GC, a Executiva, a cascata e o Resumo iguais; em Novos Negócios e Todos a Bordo só o
+   selo (onde Real + online >= Meta) e o card do topo mudam. (d) 360/390/1000/1440 px, painel aberto e recolhido. Imprime
+   só totais e códigos. */
+const PB_INV = require('./premia_invariantes.js');
+describe('Prêmia Band e o selo BATEU! com dado real (KO, 09/12/2026)', {skip: pular}, () => {
+  const P = JSON.parse(fs.readFileSync(PAYLOAD, 'utf-8')), ONF = JSON.parse(fs.readFileSync(ONLINE, 'utf-8'));
+  const REF = '2317f03';
+  const FRONT_PRE = (() => { try {
+    const arq = f => execSync(`git show ${REF}:frontend/${f}`, {cwd: path.resolve(FRONT, '..'), stdio: ['ignore', 'pipe', 'ignore']}).toString();
+    return Object.fromEntries(['index.html', 'css/app.css', 'js/app.js', 'js/config.js'].map(f => { const t = arq(f); return ['/' + f, () => t]; }));
+  } catch(e) { return null; } })();
+  const CV = CV_INV.lePlanilhaCv(DIR_JS), PL = CAD_INV.lePlanilha(DIR_JS), ITENS = PB_INV.itensPb(CV, PL);
+  const N = new Set(P.NEUTRALIZA_ROTAS || []), V = new Set([...(P.VIRTUAIS_ROTAS || []), ...(P.EVENTUAIS_ROTAS || [])]);
+  const ordem = (a, b) => a.localeCompare(b, 'pt-BR', {numeric: true});
+  const opcao = g => ({IT: 'IT+MO', MO: 'IT+MO', PA: 'PA+DI', DI: 'PA+DI', GU: 'GU+PO', PO: 'GU+PO', UR: 'UR+RI', RI: 'UR+RI'})[g] || g;
+  const GCS = Object.keys(P.DATA);
+  const svDe = g => Object.keys(P.DATA[g]).sort(ordem).find(s => Object.keys(P.DATA[g][s]).some(r => !N.has(r) && !V.has(r)));
+  const gcDaRota = r => GCS.find(g => Object.values(P.DATA[g]).some(s => s[r]));
+  const segRota = r => ((CV.escoposRota || {})[r] || {}).segmento;
+  const todasRotas = GCS.flatMap(g => Object.values(P.DATA[g]).flatMap(s => Object.keys(s))).filter(r => !V.has(r)).sort(ordem);
+  const ROTAS = [todasRotas.find(r => !N.has(r) && segRota(r) === 'MISTA'), todasRotas.find(r => !N.has(r) && segRota(r) === 'SEGMENTADA'),
+    todasRotas.find(r => N.has(r))].filter(Boolean);
+  const poeGc = (page, g) => page.evaluate(g => { const s = document.getElementById('fgc');
+    s.value = g; s.dispatchEvent(new Event('change', {bubbles: true})); }, g);
+  const vaiPb = (page, a) => page.evaluate(a => { const t = document.querySelector(`.tab[data-g="${a}"]`); if(t && !t.hidden) t.click(); }, a);
+  const fmt = v => v == null ? '—' : Math.round(v).toLocaleString('pt-BR');
+  const leNum = s => { const t = String(s || '').replace('R$', '').replace(/\./g, '').replace(',', '.').replace('−', '-').trim();
+    return t === '' || t === '—' ? null : Number(t); };
+  // TOTAL do cartão do Caderno (montaCaderno com os 9 itens da Prêmia como cartões): Meta e Real como texto da folha
+  const caderno = (page, esc) => page.evaluate(([esc, its]) => {
+    const cart = t => its.filter(it => t(it.tipo)).map(it => ({fonte: it.fonte, chave: it.chave, tipo: it.tipo, progs: []}));
+    const m = montaCaderno(P, {...esc, cartoes: {segmento: 'MISTA', vol: cart(t => t !== 'COBERTURA'), cob: cart(t => t === 'COBERTURA')}});
+    const out = {};
+    for(const f of m.folhas) for(const c of f.cartoes){ const t = c.linhas[0]; out[`${c.fonte}|${c.k}`] = [t.cels[1].txt, t.cels[2].txt]; }
+    return out;
+  }, [esc, ITENS]);
+  const confereCaderno = (cad, e, onde) => {
+    for(const x of e.itens){
+      const it = ITENS.find(i => i.key === x.key), c = cad[`${it.fonte}|${it.chave}`];
+      if(x.off){ assert.ok(!c || c[0] === '', `${onde} ${x.key}: Caderno com número e o painel sem o item`); continue; }
+      const casas = it.fonte === 'itv' ? 1 : 0, tol = casas ? 0.051 : 0.51;
+      assert.ok(Math.abs(leNum(c[0]) - x.meta) <= tol, `${onde} ${x.key}: Meta do Caderno ${c[0]} x ${x.meta}`);
+      assert.ok(Math.abs(leNum(c[1]) - x.real) <= tol, `${onde} ${x.key}: Real do Caderno ${c[1]} x ${x.real}`);
+    }
+  };
+  const tabela = [];
+  const linhaTab = (onde, e) => tabela.push(`| ${onde} | ${e.itens.map(x => x.off ? '—' :
+    `${fmt(x.meta)}/${fmt(x.real)}${x.fonte === 'itv' ? `/${fmt(x.tend)}/${fmt(x.md)}` : ''}${x.bateu ? ' ✓' : ''}`).join(' | ')} | ${e.topo.x}/${e.topo.n} |`);
+  const confereAba = async (page, rotas, onde) => {
+    await vaiPb(page, 'PREMIA');
+    const ON = await page.evaluate(() => ONLINE), st = await page.evaluate(() => CONFIG.STATUS_INCLUI_ONLINE === true);
+    const e = PB_INV.esperado(P, ON, rotas, ITENS, {statusOnline: st});
+    assert.deepEqual(PB_INV.compara(e, await page.evaluate(eval(PB_INV.LE_PB))), [], onde);
+    // KS TT da Prêmia = KS TT do ICS GC no mesmo escopo (o MESMO card: Meta, Real e Diferença)
+    const ks = await page.$eval('#lista .ind[data-k="KS TT"] .cl', el => el.textContent.replace(/\s+/g, ' ')).catch(() => null);
+    await vaiPb(page, 'ICS_GC');
+    const ics = await page.$eval('#lista .ind[data-k="KS TT"] .cl', el => el.textContent.replace(/\s+/g, ' ')).catch(() => null);
+    assert.equal(ks, ics, `${onde}: KS TT da Prêmia x ICS GC`);
+    // o selo em Novos Negócios e no Todos a Bordo, pela recontagem (as rotas do card: todas no NN; com o item, no Todos a Bordo)
+    for(const a of ['NOVOS_NEG', 'INCENTIVO']){
+      await vaiPb(page, a);
+      const tela = await page.evaluate(eval(PB_INV.LE_BATEU));
+      for(const [k, c] of Object.entries(tela)){
+        const r = PB_INV.bateuCob(P, ON, k, rotas);
+        assert.equal(c.bateu, !!(r && r.bateu), `${onde} ${a} ${k}: BATEU!`);
+        if(c.bateu) assert.ok(!c.falta, `${onde} ${a} ${k}: "faltam" com o selo`);
+      }
+    }
+    return e;
+  };
+
+  test('(a) e (b) recontagem independente por escopo, KS TT = ICS GC, = Caderno, e o selo BATEU!', {timeout: 900000}, async () => {
+    assert.equal(ITENS.length, 9, ITENS.map(i => i.key).join(', '));
+    assert.deepEqual(PB_INV.cargosPb(PL), ['SUPERVISOR'], 'o GERENTE COMERCIAL não tem a Prêmia Band');
+    const {page, ctx, erros} = await abre(1440);
+    await entra(page, {perfil: 'dir'});
+    for(const g of ['', ...GCS]){
+      await poeGc(page, g);
+      const rotas = PB_INV.rotasEscopo(P, g ? {nivel: 'gc', gc: g} : {nivel: 'dir'});
+      const e = await confereAba(page, rotas, g ? `GC.${g}` : 'BAND');
+      linhaTab(g ? `GC.${g}` : 'BAND', e);
+      if(g) confereCaderno(await caderno(page, {nivel: 'gc', gc: g}), e, `Caderno GC.${g}`);
+    }
+    assert.deepEqual(erros, [], 'Diretoria');
+    await ctx.close();
+    const casos = [{ent: {perfil: 'gc', gc: 'IT+MO'}, esc: {nivel: 'gc', gc: 'IT+MO'}, onde: 'GC.IT+MO'},
+      ...GCS.map(g => ({ent: {perfil: 'sv', gc: opcao(g), sv: svDe(g)}, esc: {nivel: 'sv', gc: g, sv: svDe(g)}, onde: svDe(g), gc: g})),
+      ...ROTAS.map(r => ({ent: {perfil: 'rota', gc: opcao(gcDaRota(r)), rota: r}, esc: {nivel: 'rota', rota: r},
+        onde: `Rota ${r} (${N.has(r) ? 'Neutraliza' : segRota(r)})`}))];
+    for(const x of casos){
+      const {page, ctx, erros} = await abre(1440);
+      await entra(page, x.ent);
+      const e = await confereAba(page, PB_INV.rotasEscopo(P, x.esc), x.onde);
+      linhaTab(x.onde, e);
+      if(x.esc.nivel === 'sv'){
+        // a folha da supervisão soma todas as rotas dela (as Neutraliza e as virtuais também); o card, só as normais
+        const todas = Object.keys(P.DATA[x.gc][x.esc.sv]);
+        confereCaderno(await caderno(page, {nivel: 'sv', gc: x.gc, sv: x.esc.sv}),
+          PB_INV.esperado(P, null, todas, ITENS, {}), `Caderno ${x.onde}`);
+      }
+      // sem online.json: o selo e o topo só pelo Real
+      await page.evaluate(() => { ONLINE = null; render(); });
+      await vaiPb(page, 'PREMIA');
+      assert.deepEqual(PB_INV.compara(PB_INV.esperado(P, null, PB_INV.rotasEscopo(P, x.esc), ITENS, {statusOnline: true}),
+        await page.evaluate(eval(PB_INV.LE_PB))), [], `${x.onde} sem online`);
+      assert.deepEqual(erros, [], x.onde);
+      await ctx.close();
+    }
+    console.log(['| Escopo | ' + ITENS.map(i => i.key.replace(/^PB it. /, '')).join(' | ') + ' | na meta |',
+      '|---|' + ITENS.map(() => '---|').join('') + '---|', ...tabela].join('\n'));
+  });
+
+  test(`(c) antes x depois (main ${REF}): Volume, ICS GC, Executiva, cascata e Resumo iguais; NN e Todos a Bordo só o selo e o topo`,
+       {skip: !FRONT_PRE && `sem o commit ${REF}`, timeout: 900000}, async () => {
+    const resumo = [];
+    for(const ent of [{perfil: 'dir'}, {perfil: 'gc', gc: 'G1'}, {perfil: 'gc', gc: 'IT+MO'}, {perfil: 'sv', gc: 'G2', sv: svDe('G2')}]){
+      const onde = JSON.stringify(ent);
+      const [novo, velho] = [await abre(1280), await abre(1280, null, FRONT_PRE)];
+      for(const x of [novo, velho]){ await entra(x.page, ent); await x.page.waitForSelector('#exGauges .gCard'); }
+      assert.equal(await execHtml(novo.page), await execHtml(velho.page), `${onde}: Executiva`);
+      const ON = await novo.page.evaluate(() => ONLINE), rotas = await novo.page.evaluate(() => rotasAtuais());
+      let mud = 0;
+      for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
+        for(const x of [novo, velho]) await vaiPb(x.page, aba);
+        if(aba === 'VOLUME' || aba === 'ICS_GC'){
+          assert.equal(await novo.page.innerHTML('#lista'), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
+          assert.equal(await novo.page.innerHTML('#cRitmo'), await velho.page.innerHTML('#cRitmo'), `${onde} ${aba}: topo`);
+        } else {
+          // card a card: igual, ou o selo no lugar da linha de ação (e só onde Real + online >= Meta)
+          const cards = p => p.$$eval('#lista .ind', es => es.map(e => ({k: e.dataset.k || '', h: e.outerHTML,
+            semAcao: (() => { const c = e.cloneNode(true); const a = c.querySelector('.acao'); if(a) a.remove(); return c.outerHTML; })(),
+            bateu: !!e.querySelector('.acao.bateu')})));
+          const [cn, cv] = [await cards(novo.page), await cards(velho.page)];
+          assert.equal(cn.length, cv.length, `${onde} ${aba}: nº de cards`);
+          cn.forEach((c, i) => {
+            if(!c.bateu) return assert.equal(c.h, cv[i].h, `${onde} ${aba} ${c.k}: card`);
+            mud++;
+            assert.equal(c.semAcao, cv[i].semAcao, `${onde} ${aba} ${c.k}: fora do selo`);
+            const rs = aba === 'INCENTIVO' ? rotas.filter(r => { const b = (PB_INV.noDe(P)[r] || {indicators: {}}).indicators[c.k];
+              return b && !b.unavailable; }) : rotas;
+            const r = PB_INV.bateuCob(P, ON, c.k, rs);
+            assert.ok(r && r.meta > 0 && (r.ro == null ? r.real : r.ro) >= r.meta, `${onde} ${aba} ${c.k}: selo sem Real + online >= Meta`);
+          });
+          // topo: o rótulo e a contagem com o online (x pode subir; n igual)
+          const topo = p => p.evaluate(() => ({n: document.getElementById('nRitmo').textContent, rot: document.getElementById('lRitmo').textContent}));
+          const [tn, tv] = [await topo(novo.page), await topo(velho.page)];
+          const nn = s => Number((s.match(/\/\s*(\d+)/) || [])[1]), xx = s => Number((s.match(/^(\d+)/) || [])[1]);
+          if(aba === 'INCENTIVO'){ assert.equal(tv.rot, 'Itens em 100%'); assert.equal(tn.rot, 'Itens na meta'); assert.equal(nn(tn.n), nn(tv.n), `${onde}: n`); }
+          resumo.push(`${onde} ${aba}: topo ${tv.n.replace(/\s/g, '')} -> ${tn.n.replace(/\s/g, '')}`);
+          assert.ok(aba !== 'INCENTIVO' || xx(tn.n) >= xx(tv.n), `${onde} ${aba}: x desceu`);
+        }
+        const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
+        if(k){
+          for(const x of [novo, velho]) await x.page.click(`#lista .ind[data-k="${k}"]`);
+          assert.equal(await novo.page.innerHTML('#drw'), await velho.page.innerHTML('#drw'), `${onde} ${aba}: cascata`);
+          for(const x of [novo, velho]) await x.page.keyboard.press('Escape');
+        }
+      }
+      assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+      resumo.push(`${onde}: ${mud} card(s) com o selo`);
+      assert.deepEqual([...novo.erros, ...velho.erros], [], onde);
+      for(const x of [novo, velho]) await x.ctx.close();
+    }
+    console.log(resumo.join('\n'));
+  });
+
+  for(const lado of ['aberto', 'recolhido'])
+  test(`(d) 360/390/1000/1440 px, painel ${lado}: sem rolagem lateral, sem número cortado, abas rolando no celular`, {timeout: 600000}, async () => {
+    for(const larg of [360, 390, 1000, 1440]) for(const ent of [{perfil: 'dir'}, {perfil: 'gc', gc: 'G2'}]){
+      const {page, ctx, erros} = await abre(larg);
+      await entra(page, ent);
+      if(larg >= 1000 && (lado === 'recolhido') !== await page.evaluate(() => document.body.classList.contains('recolhido'))) await page.click('#ladoMenu');
+      await vaiPb(page, 'PREMIA');
+      await page.evaluate(() => mostraAbaAtiva());
+      await page.waitForTimeout(150);
+      const m = await page.evaluate(() => {
+        const tabs = document.querySelector('.tab[data-g="PREMIA"]').parentNode, t = document.querySelector('.tab[data-g="PREMIA"]');
+        const rb = tabs.getBoundingClientRect(), rt = t.getBoundingClientRect();
+        return {sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth,
+          corte: [...document.querySelectorAll('#lista [data-fit], #lista .obox b, #lista .bateuSelo, #lista .cl div')]
+            .filter(e => e.getClientRects().length && e.scrollWidth > e.clientWidth + 1).map(e => e.textContent),
+          rola: tabs.scrollWidth > tabs.clientWidth + 1, aVista: rt.left >= rb.left - 1 && rt.right <= rb.right + 1,
+          cards: document.querySelectorAll('#lista .ind').length};
+      });
+      const onde = `${larg} ${lado} ${JSON.stringify(ent)}`;
+      assert.ok(m.sw <= m.cw, `${onde}: rolagem lateral`);
+      assert.deepEqual(m.corte, [], `${onde}: cortado`);
+      assert.equal(m.cards, ITENS.length, `${onde}: cards`);
+      assert.ok(m.aVista, `${onde}: a aba Prêmia Band fora de vista`);
+      if(larg < 1000) assert.ok(m.rola, `${onde}: a barra de abas rola de lado`);
+      assert.deepEqual(erros, [], onde);
+      await ctx.close();
+    }
+  });
+});

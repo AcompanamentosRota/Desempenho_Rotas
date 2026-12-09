@@ -1316,13 +1316,40 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   gc, inc)` e a lista de clientes por `temItemInc`; grupos sem rota que some fora; "· n com meta" conta só meta > 0).
   Botão Clientes: `temItemCli` = `temItemInc` no Todos a Bordo. A ficha da busca (quadrinho "sem meta"/"só Full") e as
   lojas da rede continuam por `temMetaInc`. Não há card "Status" (removido em 21/10/2026). Card do topo
-  "x / n itens em 100%" + linha "Status" (`itensEm100`/`linhaStatus`, `#stRitmo`): "-" com x < n, "✓" verde com
-  x = n > 0, sem a linha com n = 0; item em 100% = Real >= Meta; `CONFIG.STATUS_INCLUI_ONLINE` (false) = também pela
-  união Real ou online de hoje (`realMaisOnline`; nunca no fechamento). A mesma linha em Novos Negócios (contagem e
-  texto do "ritmo de coberturas" iguais); ICS GC e Volume sem ela. `CONFIG.INCENTIVO_ATIVO` e `GROUPS.INCENTIVO` no
-  payload decidem se a aba aparece.
+  "x / n itens na meta" + linha "Status" (`itensEm100`/`topoItensNaMeta`/`linhaStatus`, `#stRitmo`; era "itens em
+  100%" e "✓" até 09/12/2026): "-" com x < n, **"BATEU!"** (selo verde) e o `#cRitmo.stBateu` (faixa verde) com
+  x = n > 0, sem a linha com n = 0; item na meta = Real >= Meta; `CONFIG.STATUS_INCLUI_ONLINE` (**true** desde
+  09/12/2026) = também pela união Real ou online de hoje (`realMaisOnline`; nunca no fechamento), **só com
+  `itensEm100(..., {topo:true})`** — o card do topo das abas; a Executiva (`pintaCoberturasExec`, "Todos a Bordo · x/n")
+  e o `backoffice_staff.js` chamam sem `topo` e continuam só com o Real (byte a byte). A mesma linha em Novos Negócios
+  (contagem e texto do "ritmo de coberturas" iguais); ICS GC e Volume sem ela. `CONFIG.INCENTIVO_ATIVO` e
+  `GROUPS.INCENTIVO` no payload decidem se a aba aparece. Nos testes: `COM_ONLINE` = o config.js como está e
+  `SEM_ONLINE` = com `false` (a regra de antes).
+  **Selo "✓ BATEU!" por item (09/12/2026; proposta R-UI-17; só front)**: nos cards de Novos Negócios, Todos a Bordo e
+  Prêmia Band (`linha(k, b, rotas, {bateu:true})`, `cardIncItem`, `cardPb`), o `SELO_BATEU` (`.acao.bateu` >
+  `.bateuSelo`, `data-bateu="1"`) substitui o "faltam X hoje" / "no ritmo" com Meta > 0 e `bateuItem(b, realOnline(...))`
+  (Real + online >= Meta; null = só o Real: sem online, fechamento e os itens da `CADERNO_ITENS`). ICS GC e Volume sem
+  ele; nenhum número muda. CSS no fim do `app.css`, entre `/* Prêmia Band e o selo BATEU! das abas` e `/* fim da Prêmia
+  Band e do selo BATEU! */` (só `.bateu*`, `.pb*`, `.stBateu`).
   Conferido em 20/10/2026 (`gerar.py --saida` fora do repo): meta e nº de rotas com meta iguais à E8c nos 5 itens
   (15.992/213, 6.273/81, 460/182, 2.871/81, 4.732/182); payload 6,54 MB; gerar.py 84 s.
+- **Aba Prêmia Band (09/12/2026; chave `PREMIA`, `CONFIG.PREMIA_ATIVO`; proposta R-INC-05; README, "Aba Prêmia Band";
+  só front, `app.js` seção "aba Prêmia Band")**: depois do Todos a Bordo (`index.html`: só o botão da aba). Itens =
+  programa PREMIA BAND da planilha (`itensPremia()`: `CAD_PLANILHA_CV` cargo CONSULTOR + `CAD_PLANILHA` cargo SUPERVISOR,
+  listas iguais; o GERENTE COMERCIAL não tem), na ordem da planilha, um card por (fonte, chave): key = a chave no 'ind'
+  (KS TT) e `PB <fonte> <chave>` nos outros. KS TT = o card do ICS (`linha()`, cascata `abreIndicador`, Clientes e busca
+  só com ele: `itensPremiaCli`). Itens da `CADERNO_ITENS` (`nosPb` monta nós por rota com os pares não nulos, sempre pelo
+  NOME; `bPb` = `NUCLEO.agrega` com um `GROUPS` próprio, volume em VOLUME e cobertura/faturamento em ICS_GC, e
+  `VOLUME_EXTRA {}`): `cardPb` com % / régua / Diferença / gap ("faltam X hoje"), faturamento em R$ (pode ser negativo,
+  `fmtRs`), volume com tendência e a caixa "Meta do dia"; sem Online, oportunidades e clientes (`PB_CONSTR`); cascata
+  própria `abrePremia`/`pintaCascataPb` até as rotas (linha de rota sem `data-i`). `rotasPb` = TODAS as rotas do escopo
+  com o item (PREMISSA: a chave não separa mista/segmentada; KS TT = ICS e somas = cartões do Caderno). "· n rotas"
+  (`nRotasPb`). Topo: `itensEm100(paresPb(rotas), {topo:true})`. Aba visível com `premiaAtivo()` (itens na planilha e
+  `CADERNO_ITENS`, ou fechamento: sem a chave = card "Indisponível no fechamento"). Executiva, Resumo, Ritmo e BO sem a
+  Prêmia. Testes: Parte PB do front.test.js (variantes `pb`, `pbbat`, `pbsem`, `pbfech`, `pbfechsem`, `montaPremia`;
+  recontagem INDEPENDENTE em `frontend/tests/premia_invariantes.js`: `itensPb`, `rotasEscopo`, `esperado`, `LE_PB`,
+  `compara`, `bateuCob`, `LE_BATEU`) e o bloco "Prêmia Band e o selo BATEU! com dado real" do `conferencia_real.test.js`
+  (recontagem, KS TT = ICS, = Caderno de GC/SV, selo; antes x depois contra `2317f03`; larguras).
 - **Front**: Diretoria: filtro "Todas as gerências" ou uma delas (`sel.dgc`, separado do `sel.gc` da Gerência; volta
   para "Todas" ao reabrir a Diretoria). Cards abrem a cascata única (`abreIndicador` → `pintaCascata`): gerências →
   supervisões → rotas → clientes; com uma gerência no filtro da Diretoria, começa nas supervisões dela
