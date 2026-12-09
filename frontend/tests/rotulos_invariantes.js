@@ -3,7 +3,7 @@
    As funções *_PAGINA rodam no navegador (page.evaluate). */
 'use strict';
 const SUB = 'Dest+Art+Cnd', NOVOS = 'Novos Negócios', K_NOVOS = 'VOL DEST+ART+CND';
-// 'rota' desde a PN-60 (16/11/2026): o perfil Rota passou a ter a aba Executiva (a aba inicial dele continua o Volume)
+// 'rota' desde a PN-60 (16/11/2026): o perfil Rota passou a ter a aba Executiva (desde 08/12/2026 é a aba inicial dele)
 const NOME_EXEC = {dir: 'Diretoria', gc: 'Gerencial', sv: 'Supervisão', rota: 'Rota'};
 
 /* ocorrências de "Dest+Art+Cnd" na página: texto VISÍVEL fora da 2ª linha do card de Volume (.ind .tsub) e atributos

@@ -492,7 +492,7 @@ const vaiAba = (page, aba) => page.evaluate(aba => {
    {perfil: 'rota', gc, rota}, com gc = sigla ou chave de grupo ('IT+MO'; a sigla de uma gerência agrupada escolhe o
    grupo dela, como faria o usuário), sv = código (SV.G2.1) ou só o número ('1') e rota = código; 'dir' = Diretoria;
    'gc' = Gerência na primeira gerência com dados (onde a Gerência abria antes).
-   Desde a Etapa 5 o painel abre na Executiva (Rota: no Volume); `aba` (padrão ICS GC, a aba inicial de antes, de onde os
+   Desde a Etapa 5 o painel abre na Executiva (desde 08/12/2026 também a Rota); `aba` (padrão ICS GC, a aba inicial de antes, de onde os
    testes anteriores partem) vai para essa aba depois de entrar; null = fica na aba inicial do perfil. */
 async function entra(page, entrar, aba = 'ICS_GC'){
   if(entrar === 'dir') entrar = {perfil: 'dir'};
@@ -6284,7 +6284,7 @@ describe('Parte R — Painel de Ritmo: PDF real (html2canvas + jsPDF)', {skip: p
 });
 
 /* ---------- Parte W — aba Executiva (Etapa 5) ----------
-   Aba inicial de Diretoria, Gerência (e grupo) e Supervisão; a Rota não tem (abre no Volume). Unidades = os grupos da
+   Aba inicial de Diretoria, Gerência (e grupo), Supervisão e, desde 08/12/2026, Rota (a tela da rota, Parte AQ). Unidades = os grupos da
    cascata (gerências; supervisões + "Neutraliza"; rotas), total BAND ou o código do filtro; virtuais, EV* e gerências sem
    dados fora das listas e dentro dos totais. Invariantes da seção 7 (executiva_invariantes.js, as mesmas da conferência
    com dado real), ordem e sinal das barras, caixa de comentário, categoria em análise, fechamento do mês, Evolução oculta,
@@ -7270,7 +7270,7 @@ describe('Parte Z — Evolução contra o mês anterior em barras pareadas', {sk
       const {page, ctx, erros} = await abre(dados, {entrar, aba: null});
       assert.equal(await evoVisivel(page), vis, onde);
       if(!vis){
-        // perfil Rota: abre no Volume, então a Evolução não está à vista; desde a PN-60 a aba Executiva existe e, nela, o bloco aparece
+        // (sem caso hoje: desde 08/12/2026 o perfil Rota abre na aba Rota, com a Evolução)
         const e = await telaExec(page);
         assert.ok(e.tabs.includes('EXEC') && e.aba === 'VOLUME', `${onde}: a Executiva existe e a aba inicial é o Volume`);
         await vaiAba(page, 'EXEC');
@@ -7802,10 +7802,10 @@ describe('Parte AA — rótulo "Novos Negócios" do volume, aba por perfil e not
       for(const c of PERFIS_AA){
         await vaiPara(page, c.entrar, null);
         const a = await page.evaluate(ROT.ABA_EXEC_PAGINA), onde = `${c.nome} ${largura}`;
-        // PN-60: no perfil Rota a aba existe com o nome "Rota", mas a aba ABERTA continua o Volume
+        // PN-60: no perfil Rota a aba existe com o nome "Rota" e, desde 08/12/2026 (R-UI-16), é a aba ABERTA
         if(c.perfil === 'rota'){
           assert.deepEqual([a.visivel, a.on, a.span, a.title, a.aria, a.abTit],
-            [true, false, ROT.NOME_EXEC.rota, ROT.NOME_EXEC.rota, ROT.NOME_EXEC.rota, 'Volume'], onde);
+            [true, true, ROT.NOME_EXEC.rota, ROT.NOME_EXEC.rota, ROT.NOME_EXEC.rota, ROT.NOME_EXEC.rota], onde);
           assert.equal(await page.evaluate(() => document.querySelector('.tab[data-g="EXEC"]').innerText.trim()), ROT.NOME_EXEC.rota, onde);
           continue;
         }
@@ -8431,7 +8431,7 @@ describe('Parte AC — gaveta "Categoria por unidade" na Executiva', {skip: pula
     await ctx.close();
   });
 
-  test(`rótulo central: "${ROT.NOVOS} por gerência" (sem "${ROT.SUB}" na gaveta nem nas dicas); perfil Rota abre no Volume`, async () => {
+  test(`rótulo central: "${ROT.NOVOS} por gerência" (sem "${ROT.SUB}" na gaveta nem nas dicas); perfil Rota abre na aba Rota`, async () => {
     let {page, ctx, erros} = await abre('vol5', {entrar: 'dir', aba: null});
     await abreCat(page, ROT.K_NOVOS);
     assert.equal(await page.textContent('#dTit'), `${ROT.NOVOS} por gerência`);
@@ -8440,9 +8440,9 @@ describe('Parte AC — gaveta "Categoria por unidade" na Executiva', {skip: pula
     assert.deepEqual(erros, []);
     await ctx.close();
     ({page, ctx, erros} = await abre('vol5', {entrar: {perfil: 'rota', gc: 'G2', rota: 'G211'}, aba: null}));
-    // PN-60: a aba Executiva existe no perfil Rota (hidden false), mas a aba aberta continua o Volume
+    // PN-60: a aba Executiva existe no perfil Rota e, desde 08/12/2026 (R-UI-16), é a aba aberta
     assert.deepEqual(await page.evaluate(() => [document.querySelector('.tab[data-g="EXEC"]').hidden, document.getElementById('exec').hidden, aba]),
-      [false, true, 'VOLUME']);
+      [false, false, 'EXEC']);
     assert.deepEqual(erros, []);
     await ctx.close();
   });
@@ -10394,8 +10394,8 @@ describe('Parte AJ — Executiva: tabela da categoria e escopo do nível acima',
     // de volta para SV.G2.1: o de antes
     await clicaEsc(page, 0);
     assert.equal(await htmlExec(page), sv.exec);
-    // Rota: sem o botão de escopo do nível acima (desde a PN-60 ela TEM a aba Executiva, mas abre no Volume)
-    await vaiPara(page, {perfil: 'rota', gc: 'G2', rota: 'G211'}, null);
+    // Rota: sem o botão de escopo do nível acima (desde 08/12/2026 ela abre na aba Rota, a Executiva da rota)
+    await vaiPara(page, {perfil: 'rota', gc: 'G2', rota: 'G211'}, 'VOLUME');
     assert.deepEqual(await page.evaluate(() => [document.querySelector('.tab[data-g="EXEC"]').hidden, !!document.querySelector('#abaTopo #exEsc'), aba]),
       [false, false, 'VOLUME']);
     await vaiAba(page, 'EXEC');
