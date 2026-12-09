@@ -23,6 +23,8 @@ const CAD_INV = require('./caderno_invariantes.js');
 // Caderno do vendedor (Parte AS): a variante sintética e a recontagem independente da folha da rota
 const CV_INV = require('./caderno_vendedor_invariantes.js');
 const PB_INV = require('./premia_invariantes.js');
+// antes x depois contra fronts de antes da Prêmia Band: o selo "✓ BATEU!" e o card do topo voltam ao de antes (executiva_invariantes.js)
+const {desfazBateu} = require('./executiva_invariantes.js');
 /* HTML da Executiva SEM o bloco "Prioridades de hoje" (#exPrio, 07/12/2026): os antes x depois comparam o resto da
    aba byte a byte (o bloco é novo de propósito e tem a parte própria, a AW do front.test.js) */
 const MAPA_INV = require('./mapa_invariantes.js');
@@ -3448,7 +3450,7 @@ describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG']){
         for(const {page} of [novo, velho]) await filtra(page, {aba});
         assert.deepEqual(await novo.page.evaluate(CABECALHO), await velho.page.evaluate(CABECALHO), `${onde} ${aba}: cabeçalho`);
-        assert.equal(await novo.page.innerHTML('#lista'), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
+        assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
         const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
         if(k){
           for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
@@ -9649,8 +9651,8 @@ describe('Parte AG — cascata com Dif (Real + Online), selo e cards com Diferen
         if(!(await novo.page.$(`.tab[data-g="${aba}"]`))) continue;
         for(const {page} of [novo, velho]) await filtra(page, {aba});
         // cabeçalho das abas e cards: idênticos (sem nenhum desfaz)
-        assert.equal(await novo.page.innerHTML('#abaTopo'), await velho.page.innerHTML('#abaTopo'), `${quem} ${aba}: cabeçalho`);
-        assert.equal(await novo.page.innerHTML('#lista'), comOnlineFech(await velho.page.innerHTML('#lista'), dados), `${quem} ${aba}: cards`);
+        assert.equal(desfazBateu(await novo.page.innerHTML('#abaTopo')), await velho.page.innerHTML('#abaTopo'), `${quem} ${aba}: cabeçalho`);
+        assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), comOnlineFech(await velho.page.innerHTML('#lista'), dados), `${quem} ${aba}: cards`);
         for(const k of await novo.page.$$eval('#lista .ind[data-k]', els => els.map(e => e.dataset.k))){
           for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
           for(let nivel = 0; nivel < 5; nivel++){
@@ -10169,7 +10171,7 @@ describe('Parte AI — Executiva: cabeçalho fixo, "Abrir por" e busca', {skip: 
         for(const ab of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
           for(const {page} of [novo, velho]) await vaiAba(page, ab);
           const tela = p => p.evaluate(() => ({topo: document.getElementById('abaTopo').outerHTML, lista: document.getElementById('lista').innerHTML}))
-            .then(x => ({topo: semTam(x.topo), lista: semTam(x.lista)}));
+            .then(x => ({topo: semTam(desfazBateu(x.topo)), lista: semTam(desfazBateu(x.lista))}));  // (desfazBateu: no-op no front de antes)
           assert.deepEqual(await tela(novo.page), await tela(velho.page), `${onde} ${ab}: cabeçalho e cards`);
         }
         for(const {page} of [novo, velho]) await vaiAba(page, 'EXEC');
@@ -11192,8 +11194,8 @@ describe('Parte AN — medidor com Real + Online e coluna "Real + Online" na gav
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
         if(await novo.page.isHidden(`.tab[data-g="${aba}"]`)) continue;
         for(const {page} of [novo, velho]) await filtra(page, {aba});
-        assert.equal(await novo.page.innerHTML('#abaTopo'), await velho.page.innerHTML('#abaTopo'), `${quem} ${aba}: cabeçalho`);
-        assert.equal(await novo.page.innerHTML('#lista'), comOnlineFech(await velho.page.innerHTML('#lista'), dados), `${quem} ${aba}: cards`);
+        assert.equal(desfazBateu(await novo.page.innerHTML('#abaTopo')), await velho.page.innerHTML('#abaTopo'), `${quem} ${aba}: cabeçalho`);
+        assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), comOnlineFech(await velho.page.innerHTML('#lista'), dados), `${quem} ${aba}: cards`);
         for(const k of await novo.page.$$eval('#lista .ind[data-k]', els => els.map(e => e.dataset.k))){
           for(const {page} of [novo, velho]) await abreDrw(page, p => p.click(`#lista .ind[data-k="${k}"]`));
           for(let nivel = 0; nivel < 5; nivel++){
@@ -11398,8 +11400,8 @@ describe('Parte AN — medidor com Real + Online e coluna "Real + Online" na gav
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
         if(await novo.page.isHidden(`.tab[data-g="${aba}"]`)) continue;
         for(const {page} of [novo, velho]) await filtra(page, {aba});
-        assert.equal(await novo.page.innerHTML('#abaTopo'), await velho.page.innerHTML('#abaTopo'), `${quem} ${aba}: cabeçalho`);
-        assert.equal(await novo.page.innerHTML('#lista'), comOnlineFech(await velho.page.innerHTML('#lista'), dados), `${quem} ${aba}: cards`);
+        assert.equal(desfazBateu(await novo.page.innerHTML('#abaTopo')), await velho.page.innerHTML('#abaTopo'), `${quem} ${aba}: cabeçalho`);
+        assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), comOnlineFech(await velho.page.innerHTML('#lista'), dados), `${quem} ${aba}: cards`);
         for(const k of await novo.page.$$eval('#lista .ind[data-k]', els => els.map(e => e.dataset.k))){
           for(const {page} of [novo, velho]) await abreDrw(page, p => p.click(`#lista .ind[data-k="${k}"]`));
           for(let nivel = 0; nivel < 5; nivel++){
@@ -11955,8 +11957,8 @@ describe('Parte AP — Back Office (Frente 1)', {skip: pular}, () => {
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
         if(await novo.page.isHidden(`.tab[data-g="${aba}"]`)) continue;
         for(const {page} of [novo, velho]) await filtra(page, {aba});
-        assert.equal(await novo.page.innerHTML('#abaTopo'), await velho.page.innerHTML('#abaTopo'), `${quem} ${aba}: cabeçalho`);
-        assert.equal(await novo.page.innerHTML('#lista'), comOnlineFech(await velho.page.innerHTML('#lista'), dados), `${quem} ${aba}: cards`);
+        assert.equal(desfazBateu(await novo.page.innerHTML('#abaTopo')), await velho.page.innerHTML('#abaTopo'), `${quem} ${aba}: cabeçalho`);
+        assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), comOnlineFech(await velho.page.innerHTML('#lista'), dados), `${quem} ${aba}: cards`);
         for(const k of await novo.page.$$eval('#lista .ind[data-k]', els => els.map(e => e.dataset.k))){
           for(const {page} of [novo, velho]){ await page.click(`#lista .ind[data-k="${k}"]`); await drwOn(page, true); }
           assert.equal(await novo.page.innerHTML('#drw'), await velho.page.innerHTML('#drw'), `${quem} ${aba} ${k}: cascata`);
@@ -12408,7 +12410,7 @@ describe('Parte AQ — aba Executiva no escopo de uma rota (PN-60; tela da rota 
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG']){
         for(const {page} of [novo, velho]) await filtra(page, {aba});
         assert.deepEqual(await novo.page.evaluate(CABECALHO), await velho.page.evaluate(CABECALHO), `${onde} ${aba}: cabeçalho`);
-        assert.equal(await novo.page.innerHTML('#lista'), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
+        assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
         const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
         if(k){
           for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
@@ -15702,7 +15704,7 @@ describe('Parte AX — Mapa por unidade e Coberturas por unidade (Executiva)', {
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
         for(const {page} of [novo, velho]) await filtra(page, {aba});
         assert.deepEqual(await novo.page.evaluate(CABECALHO), await velho.page.evaluate(CABECALHO), `${onde} ${aba}: cabeçalho`);
-        assert.equal(await novo.page.innerHTML('#lista'), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
+        assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
         const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
         if(k){
           for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
@@ -16039,7 +16041,7 @@ describe('Parte AY — Agenda de hoje no desenho do Mapa (Executiva)', {skip: pu
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
         for(const {page} of [novo, velho]) await filtra(page, {aba});
         assert.deepEqual(await novo.page.evaluate(CABECALHO), await velho.page.evaluate(CABECALHO), `${onde} ${aba}: cabeçalho`);
-        assert.equal(await novo.page.innerHTML('#lista'), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
+        assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
         const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
         if(k){
           for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
@@ -16264,7 +16266,7 @@ describe('Parte AZ — medidor: Dif da meta do dia e selo META BATIDA!', {skip: 
         if(await novo.page.isHidden(`.tab[data-g="${aba}"]`)) continue;
         for(const {page} of [novo, velho]) await filtra(page, {aba});
         assert.deepEqual(await novo.page.evaluate(CABECALHO), await velho.page.evaluate(CABECALHO), `${onde} ${aba}: cabeçalho`);
-        assert.equal(await novo.page.innerHTML('#lista'), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
+        assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
         const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
         if(k){
           for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
