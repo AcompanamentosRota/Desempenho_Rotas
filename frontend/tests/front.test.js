@@ -6357,16 +6357,16 @@ const igualRotulo = (novo, velho) => {
     j(require('./executiva_invariantes.js').desfazMed(velho), t => t.replace(/Dest\+Art\+Cnd/g, 'Novos Negócios'))];
 };
 describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
-  test('aba inicial: Executiva na Diretoria, na Gerência (e no grupo) e na Supervisão; a Rota abre no Volume; rota no filtro mantém a aba (PN-60)', async () => {
+  test('aba inicial: Executiva na Diretoria, na Gerência (e no grupo), na Supervisão e (desde 08/12/2026) na Rota; rota no filtro mantém a aba (PN-60)', async () => {
     for(const [dados, entrar, inicial] of [['exec', 'dir', 'EXEC'], ['exec', {perfil: 'gc', gc: 'G1'}, 'EXEC'],
         ['grupo', {perfil: 'gc', gc: 'IT+MO'}, 'EXEC'], ['exec', {perfil: 'sv', gc: 'G2', sv: '1'}, 'EXEC'],
-        ['exec', {perfil: 'rota', gc: 'G2', rota: 'G211'}, 'VOLUME']]){
+        ['exec', {perfil: 'rota', gc: 'G2', rota: 'G211'}, 'EXEC']]){
       const onde = JSON.stringify(entrar);
       const {page, ctx, erros} = await abre(dados, {entrar, aba: null});
       let e = await telaExec(page);
       assert.equal(e.aba, inicial, onde);
       assert.equal(e.on, inicial, onde);
-      if(inicial === 'EXEC'){
+      if(entrar.perfil !== 'rota'){
         assert.equal(e.tabs[0], 'EXEC', `${onde}: primeira aba da barra`);
         assert.ok(e.exec && !e.lista, `${onde}: Executiva no lugar dos cards`);
         // do cabeçalho da aba ficam só o título e a etiqueta do dia (sem busca, cards do topo nem filtro rápido)
@@ -6375,10 +6375,12 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
         assert.deepEqual([e.tit, e.pil, e.topo], [nomeExec, true, []], onde);
         assert.equal(await page.getAttribute('.tab[data-g="EXEC"]', 'title'), nomeExec);
       } else {
-        // PN-60: a aba Executiva passou a existir também no perfil Rota (com o nome "Rota"), mas a aba INICIAL continua o Volume
-        assert.ok(e.tabs.includes('EXEC') && !e.exec && e.lista, `${onde}: a Executiva existe, mas não é a aba aberta`);
+        // PN-60: a aba Executiva existe no perfil Rota (com o nome "Rota") e, desde 08/12/2026 (R-UI-16), é a aba INICIAL
+        // (até então era o Volume); a tela dela é a da rota (Parte AQ)
+        assert.equal(e.tabs[0], 'EXEC', `${onde}: primeira aba da barra`);
+        assert.ok(e.exec && !e.lista, `${onde}: a aba Rota aberta, no lugar dos cards`);
         assert.equal(await page.getAttribute('.tab[data-g="EXEC"]', 'title'), 'Rota');
-        assert.equal(e.tit, 'Volume');
+        assert.equal(e.tit, 'Rota');
       }
       // outra aba e recarregar (acesso guardado) ou a casa e entrar de novo: de volta à aba inicial do perfil
       await vaiAba(page, 'ICS_GC');
