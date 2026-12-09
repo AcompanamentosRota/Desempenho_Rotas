@@ -817,6 +817,7 @@ online hh:mm". Seções, com o número à direita:
 | Visão geral | Resumo (ICS) |
 | Clientes | Base de clientes (base) · Análise sem compra (sem compra no mês) |
 | Volume | Tendência por categoria (x/5) · Cliente · canal · marca · KA (em construção) · Evolução mês e ano (em construção) |
+| Fechamentos | Fechamentos (os 3 meses anteriores; ver "A tela dos fechamentos no Back Office") |
 | Coberturas | ICS GC (x/n) · Novos Negócios (x/n) · Todos a Bordo 3.0 (itens em 100%) |
 | Outros | Venda Zero (a reverter) · Estrutura comercial (n rotas) |
 | Já existentes | Tabela por categoria · Caderno de Vendas |
@@ -2509,8 +2510,8 @@ Só contagens, totais e códigos de rota e gerência: nunca nomes nem códigos d
 
 Etapa A (08/12/2026; `backend/gerador/fechamentos.py`): o fechamento dos **3 meses anteriores** ao de hoje (M-1, M-2,
 M-3), **só volume** (os 5 macros), num **arquivo à parte**, `frontend/data/fechamentos.json`, gravado pelo
-`gerar.py` ao lado do `payload.json`. **Nenhuma tela lê ainda** (a tela vem na Etapa B) e **o `payload.json` e o
-`online.json` não mudam em nada** (provado byte a byte nos testes, com o Datasphere simulado).
+`gerar.py` ao lado do `payload.json`. Quem lê, desde a Etapa B (abaixo): a página **"Fechamentos"** do Back Office
+para staff. **O `payload.json` e o `online.json` não mudam em nada** (provado byte a byte nos testes, com o Datasphere simulado).
 
 **Por que um arquivo novo e outra regra.** A `MES_ANTERIOR` (mês anterior até o mesmo dia útil) e a `MES_ANT_CHEIO`
 (mês anterior inteiro) somam o Real pela rota **ATUAL do cliente** (`CD_ROTA_Clien`) e pela gerência do painel de
@@ -2566,6 +2567,47 @@ aceito), tolerância 0,5 cx por gerência x categoria; sem o arquivo: "sem Flash
 `e18_fechamentos.json` ao lado do relatório. Sem rede, sobre o arquivo gravado: `--e18 DIR/fechamentos.json` (e junto
 da `--e11`, então o workflow "Conferir tendência" já a traz): forma, Σ rotas = GC, o arquivo x a consulta direta, o
 aceite contra o Flash, tamanho e tempo do log. Só totais, contagens e códigos de rota.
+
+#### A tela dos fechamentos no Back Office (Etapa B, KO, 08/12/2026)
+
+Só front (`frontend/js/fechamentos.js`, global `FECH`; o menu e o Excel no `backoffice_staff.js`). Item **"Fechamentos"**
+no menu lateral do Back Office para staff, numa seção própria logo depois de Volume. **Nenhum número novo**: Meta e Real
+são os do arquivo; Dif = Real − Meta e % = Real ÷ Meta saem dos valores crus e só são arredondados na tela (volume e %
+com uma casa, R-QLD-15).
+
+- **Carga**: `fetch` do `data/fechamentos.json` com `cache: 'no-store'`, na 1ª vez que a página abre (e de novo depois
+  de `CONFIG.PAYLOAD_POLL_MS`; cada entrada no Back Office lê de novo). Sem o arquivo, com erro ou com outra forma:
+  **"Fechamentos indisponíveis"**, e o resto do Back Office segue igual; o "Exportar tudo" leva uma aba com o aviso.
+- **Selo do Flash**: `CONFIG.FLASH_FECHAMENTO_OFICIAL = {"AAAAMM": "AAAA-MM-DD"}` — **a Karen preenche a data quando o
+  Flash fechar**. Mês com data = **"Fechado oficialmente em dd/mm"** (verde) e a linha "O painel continua recebendo os
+  ajustes de NF depois do fechamento…"; sem data (ou data fora do formato) = **"Prévia · atualiza até o fechamento
+  oficial do Flash (entre os dias 09 e 12)"** (âmbar) e a linha "O painel atualiza a cada rodada e o Flash uma vez por
+  dia (06:40)…". Sempre com o "consultado em dd/mm hh:mm" do mês (`CONSULTADO_EM`). O texto muda, não só a cor. **O
+  mês nunca é congelado** (decisão da Karen, 08/12/2026): o número é sempre o da fonte de hoje.
+- **Abas** M-1 · M-2 · M-3 (rótulo = `MES_LABEL`; ← → Home End no teclado). Em cada aba, **uma tabela por categoria**
+  (os 5 macros, na ordem e com os rótulos do painel) com **Meta · Real · Dif · %**.
+- **Linhas pelo filtro do Back Office**: **gerência** → o total da gerência (o `GC` do arquivo, nunca uma soma feita no
+  front) e as **supervisões do MÊS** (`SV_DA_ROTA`, a da chave de meta daquele mês — não a de hoje), cada uma só com as
+  rotas normais dela; **"Neutraliza"** (as rotas de `NEUTRALIZA_ROTAS`) por último; rotas **virtuais** e as ocultas das
+  **EV\*** (`<GC>-EV`) sem linha própria, dentro do total, com a nota "Inclui rotas virtuais (…): Meta X · Real Y" /
+  "Inclui clientes de rotas eventuais (EV\*): Real X". **Supervisão** → as rotas dela naquele mês (a rota extinta
+  também), total = a soma delas; "Neutraliza" = as Neutraliza da gerência. **Rota** → só ela. Premissa: Neutraliza,
+  virtuais e EV\* pelas listas do payload de HOJE (as EV\* também pelo sufixo `-EV`, porque a oculta de uma gerência
+  pode não existir hoje, como a AP-EV de Novembro/26). Uma supervisão que existiu só no mês aparece na gerência; o filtro
+  de supervisão lista só as de hoje.
+- **Total da gerência x soma das linhas**: o total é o `GC` do arquivo; ele difere de Σ linhas + notas só pelo
+  **arredondamento** do arquivo (cada rota é gravada com uma casa e o `GC` é somado antes de arredondar): no arquivo de
+  09/12/2026, no máximo **0,4 cx** por gerência x categoria x mês.
+- **Evolução dos 3 meses**: um quadro por categoria com o % de M-3, M-2 e M-1 lado a lado, sempre com o número.
+- **Uma gerência por vez** (R-ESC-10): um grupo do menu vale como a 1ª gerência dele, como nas outras páginas.
+- **Excel** (o botão da página e o "Exportar tudo"): **uma aba por mês** ("Fechamento Novembro-26"…) com **Mês ·
+  Gerência · Supervisão · Rota · Categoria · Meta · Real · Dif · %** (números como número, arredondados como a tela; "—" =
+  vazio; a linha da Neutraliza leva as rotas na coluna Rota) e, na aba **Metadados**, o selo, a data do fechamento oficial
+  (ou "em aberto"), o "consultado em", a regra do total e as notas. Nome com a data do payload (R-BO-04):
+  `BackOffice_Fechamentos_<GC>_AAAAMMDD.xlsx`.
+- **Testes**: Parte BF do `front.test.js` (sintético `fechamentos_invariantes.js`, gravado ao lado de cada payload de
+  teste) e o bloco "Fechamentos dos meses anteriores com dado real" do `conferencia_real.test.js`
+  (`FECHAMENTOS_REAL=/tmp/real/fechamentos.json`).
 
 ### Itens da planilha de segmentação (`CADERNO_ITENS`; seção E15)
 
