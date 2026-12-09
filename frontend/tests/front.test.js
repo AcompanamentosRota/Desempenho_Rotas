@@ -479,7 +479,7 @@ const diaDaPagina = page => page.evaluate(() => {
 const hojeNoOnline = (texto, dia) => !dia ? texto
   : String(texto).replace(/("updatedAt":")\d{4}-\d\d-\d\d(T)/, `$1${dia}$2`);
 /* Itens por segmento (KO, 09/12/2026): as Partes que testam a MECÂNICA das abas ICS GC, Novos Negócios, Todos a Bordo e
-   Prêmia Band de antes do segmento (L, PB, PC, AU; e V, W, AF, AG, AH, AL, AX e AY, que comparam os cards com fronts antigos ou os cards com a Executiva e o Resumo, que somam
+   Prêmia Band de antes do segmento (L, PB, PC, AU; e V, W, AF, AG, AH, AL, AX, AY, AZ e BA, que comparam os cards com fronts antigos ou os cards com a Executiva e o Resumo, que somam
    todas as rotas e não seguem o segmento) servem a planilha de segmentação sem os segmentos ("escopos": {}): é o
    caminho "unidade sem segmento" do front, em que as listas e as somas são as de antes, byte a byte. O segmento é a Parte
    SG. TROCA_PADRAO entra em todo abre() (a troca da chamada vence); semSegmento(texto) é a troca. */
@@ -16198,6 +16198,7 @@ const bateAZ = (page, k, fator) => page.evaluate(([k, fator]) => { for(const r o
 const VERDE_AZ = 'rgb(20, 107, 79)', VERM_AZ = 'rgb(198, 40, 40)';
 
 describe('Parte AZ — medidor: Dif da meta do dia e selo META BATIDA!', {skip: pular}, () => {
+  comTrocaPadrao(SEM_SEG);     // antes x depois dos cards contra fronts antigos, sem os segmentos (o segmento é a Parte SG)
   test('(a) dia útil com online: dif = online − meta do dia (recontagem), cor pelo sinal; online = meta do dia → "dif 0" verde; title e leitor de tela com o online', async () => {
     const {page, ctx, erros} = await abre('vol5', {entrar: {perfil: 'gc', gc: 'G1'}, aba: 'EXEC', largura: 1440});
     const k = 'VOL REFRIGERANTES';
@@ -16405,6 +16406,7 @@ const SP = (dia, hhmm) => new Date(`${dia}T${hhmm}:00-03:00`);           // hora
 const comUpd = upd => t => String(t).replace(/("updatedAt":")[^"]*"/, `$1${upd}"`);
 const SEM_ARQ = () => 'online ilegível';                                  // r.json() falha = o caminho sem online.json
 describe('Parte BA — Online de outro dia não entra nos números', {skip: pular}, () => {
+  comTrocaPadrao(SEM_SEG);     // antes x depois dos cards contra fronts antigos, sem os segmentos (o segmento é a Parte SG)
   const estadoOnl = page => page.evaluate(() => ({vale: ONLINE !== null, bruto: !!ONLINE_BRUTO,
     tag: (document.getElementById('tagUpdEl') || {}).title || '', rod: (document.getElementById('rodapeStatus') || {}).textContent}));
   // o que tem número: cards da aba, Executiva (os medidores e tudo o mais) e a cascata do 1º card

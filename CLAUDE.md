@@ -1452,7 +1452,7 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   card Eisenbahn do ICS aparece no TaB). **Testes**: Parte SG do front.test.js (`segmento_invariantes.js`, recontagem
   INDEPENDENTE; variante 'seg' = o 'pb' + `montaSegmento`; antes x depois contra `b5ada6c`, `REF_PRE_SEG`). As Partes de
   antes do segmento que testam a mecânica das abas ou comparam os cards com a Executiva/Resumo/fronts antigos (B e D foram
-  ajustadas, e o (j) da AQ; L, PB, PC, V, W, AF, AG, AH, AL, AU, AX, AY rodam com `comTrocaPadrao(SEM_SEG)`: o `caderno_planilha.js` servido com
+  ajustadas, e o (j) da AQ; L, PB, PC, V, W, AF, AG, AH, AL, AU, AX, AY, AZ, BA rodam com `comTrocaPadrao(SEM_SEG)`: o `caderno_planilha.js` servido com
   `"escopos": {}`, o caminho "sem segmento", byte a byte o de antes). `premia_invariantes.esperado` ganhou `op.rotasItem`.
 - **Front**: Diretoria: filtro "Todas as gerências" ou uma delas (`sel.dgc`, separado do `sel.gc` da Gerência; volta
   para "Todas" ao reabrir a Diretoria). Cards abrem a cascata única (`abreIndicador` → `pintaCascata`): gerências →
