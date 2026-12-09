@@ -3174,9 +3174,10 @@ describe('Caderno do vendedor com dado real (PN-78)', {skip: pular}, () => {
      de hoje; as folhas de GC e SV iguais (HTML). Imprime só códigos de rota e contagens. */
   const REF_PRE_VERSO = 'ddb5710';
   test(`(9) PV e segmento; frente e verso: antes x depois contra a main ${REF_PRE_VERSO} (carteira simulada)`, async t => {
-    const antesCv = daMain2('js/caderno_vendedor.js'), antesCss = daMain2('css/app.css');
-    if(antesCv == null || antesCss == null) return t.skip(`sem o commit ${REF_PRE_VERSO}`);
-    const ANTES = {'/js/caderno_vendedor.js': () => antesCv, '/css/app.css': () => antesCss};
+    const antesCv = daMain2('js/caderno_vendedor.js'), antesCss = daMain2('css/app.css'), antesCad = daMain2('js/caderno.js');
+    if(antesCv == null || antesCss == null || antesCad == null) return t.skip(`sem o commit ${REF_PRE_VERSO}`);
+    // o caderno.js da mesma época vai junto: o placar de lá copia as células do cartão com a R. M.A (saiu em 09/12/2026)
+    const ANTES = {'/js/caderno_vendedor.js': () => antesCv, '/css/app.css': () => antesCss, '/js/caderno.js': () => antesCad};
     const tabela = [];
     for(const [nome, Q] of [['pior', CV_INV.carteiraSimulada(P)], ['tipica', CV_INV.carteiraTipica(P)]]){
       const fotos = [];
@@ -3208,7 +3209,7 @@ describe('Caderno do vendedor com dado real (PN-78)', {skip: pular}, () => {
               }
               out.rotas[r] = {gc, folhas: fl.length, frente: fl.filter(f => !f.verso && !f.vazio).map(f => f.clientes.length),
                 verso: fl.filter(f => f.verso && !f.vazio).map(f => f.clientes.length),
-                placar: fl[0].placar, clientes: fl.flatMap(f => f.clientes.map(({id, ...c}) => c))};
+                placar: fl[0].placar, placarCols: fl[0].placarCols, clientes: fl.flatMap(f => f.clientes.map(({id, ...c}) => c))};
             }
           }
         }
@@ -3226,10 +3227,11 @@ describe('Caderno do vendedor com dado real (PN-78)', {skip: pular}, () => {
         const a = ant.rotas[r], d = dep.rotas[r];
         // por dentro: a sequência de PVs e os números de cada cliente (VENDER, POSITIVAR, positivado / total, B2B)
         assert.deepEqual(d.clientes, a.clientes, `${nome}/${r}: clientes e números iguais`);
-        // a 1ª célula de cada linha do placar de antes era a R. M.A, que saiu em 09/12/2026
-        // no placar da main a R. M.A vinha depois da Tend./Ritmo (6ª célula); na linha "sem meta" (1ª célula '#'), logo
-        // depois dela (2ª)
-        const tiraMa = cels => cels.filter((_, i) => i !== (String(cels[0]).startsWith('#') ? 1 : 5));
+        // a posição da R. M.A no placar da main sai do próprio cabeçalho dele; na linha "sem meta" (1ª célula '#', que
+        // cobre as 5 primeiras colunas) ela fica 4 posições antes
+        const m = ((a.placarCols || [])[0] || []).indexOf('R. M.A');
+        assert.ok(m >= 0, `${nome}/${r}: a main tinha a R. M.A no placar`);
+        const tiraMa = cels => cels.filter((_, i) => i !== (String(cels[0]).startsWith('#') ? m - 4 : m));
         assert.deepEqual(d.placar, a.placar.map(l => ({...l, cels: tiraMa(l.cels)})), `${nome}/${r}: o placar da frente = o de hoje`);
         tabela.push([nome, a.gc, r, a.clientes.length, a.folhas, d.folhas, d.frente.join('+') + (d.verso.length ? ' | ' + d.verso.join('+') : '')]);
       }
