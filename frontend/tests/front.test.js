@@ -5272,8 +5272,11 @@ const CABECALHO = () => {
             nome: (s.querySelector('b') || t.querySelector('b')).textContent, ok: +m[1], tot: +m[2]};
   }
   const st = $('stRitmo'), semHoje = $('xSem').querySelector('b.no');
-  return {rotulo: txt('lRitmo'), n: txt('nRitmo'), cls: $('nRitmo').className.trim(), x: txt('xRitmo'),
-          status: st.hidden ? null : st.textContent.replace(/\s+/g, ' ').trim(), puxa,
+  // os nomes de antes da Prêmia Band (09/12/2026: "itens em 100%" e "✓" viraram "itens na meta" e "BATEU!"), lidos no nome de agora
+  const novo = t => ({'Itens em 100%': 'Itens na meta', 'todos em 100%': 'todos na meta', 'abaixo de 100%': 'abaixo da meta',
+                      'Status ✓': 'Status BATEU!'})[t] || t;
+  return {rotulo: novo(txt('lRitmo')), n: txt('nRitmo'), cls: $('nRitmo').className.trim(), x: novo(txt('xRitmo')),
+          status: st.hidden ? null : novo(st.textContent.replace(/\s+/g, ' ').trim()), puxa,
           base: txt('nBase'), lSem: txt('lSem'), sem: txt('nSem'), semCls: $('nSem').className.trim(),
           visitas: ($('xBase').querySelector('b') || {}).textContent, semHoje: semHoje ? semHoje.textContent : txt('xSem'),
           // (com a Diferença de antes, Real − Meta: desde 29/10/2026 o card mostra (Real + online) − Meta; trocada só para a
