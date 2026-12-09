@@ -68,6 +68,9 @@ const comMoldePreMapa = t => t['/js/app.js'] && !t['/index.html'] && MOLDE_PRE_M
 // pasta dos js do front: a conferência do Caderno lê daí o `caderno_planilha.js` (R-BO-08), o mesmo arquivo que o navegador lê
 const DIR_JS = path.join(FRONT, 'js');
 const PAYLOAD = process.env.PAYLOAD_REAL, ONLINE = process.env.ONLINE_REAL;
+// Fechamentos (Etapa B; bloco "Fechamentos dos meses anteriores com dado real"): FECHAMENTOS_REAL = o fechamentos.json
+// copiado FORA do repo; sem ela, o arquivo de frontend/data/ (o da branch)
+const FECHAMENTOS = process.env.FECHAMENTOS_REAL;
 
 function carregaPlaywright(){
   try { return require('playwright'); } catch(e) { /* tenta o global */ }
@@ -104,7 +107,7 @@ async function abre(largura = 1440, tema, troca = {}){
   await page.route('https://painel.test/**', async rota => {
     const url = new URL(rota.request().url());
     const arq = url.pathname === '/data/payload.json' ? PAYLOAD : url.pathname === '/data/online.json' ? ONLINE
-      : path.join(FRONT, url.pathname);
+      : url.pathname === '/data/fechamentos.json' && FECHAMENTOS ? FECHAMENTOS : path.join(FRONT, url.pathname);
     if(!troca[url.pathname] && !fs.existsSync(arq)) return rota.fulfill({status: 404, body: ''});
     let body = troca[url.pathname] ? troca[url.pathname]() : fs.readFileSync(arq);
     // online de outro dia não conta (README, "Online de outro dia"): os blocos antigos conferem o online como "de hoje",
@@ -4244,5 +4247,119 @@ describe('Tela da rota com dado real', {skip: pular}, () => {
       await ctx.close();
     }
     console.log(linhas.join('\n'));
+  });
+});
+
+/* =====================================================================
+   Fechamentos dos meses anteriores com dado real (Etapa B, 08/12/2026; fechamentos.js; as invariantes da Parte BF em
+   fechamentos_invariantes.js, recontagem INDEPENDENTE do arquivo, sem nenhuma função do front).
+   FECHAMENTOS_REAL=/tmp/real/fechamentos.json (`git show origin/main:frontend/data/fechamentos.json`).
+   (a) as 16 gerências e a 1ª supervisão de cada (e a Neutraliza, se houver), nos 3 meses: cada célula = o arquivo; o
+   total da gerência = o GC do arquivo, com a tabela do resíduo (GC − Σ linhas − notas: arredondamento do arquivo, que
+   grava cada rota com uma casa); (b) o arquivo servido = o da main (o aceite contra o Flash é o da Etapa A, PR #86);
+   (c) selo com e sem a data no CONFIG; (d) 360/390/1000/1440 px nas duas maiores gerências, sem rolagem nem corte.
+   ===================================================================== */
+const FECH_INV = require('./fechamentos_invariantes.js');
+describe('Fechamentos dos meses anteriores com dado real', {skip: pular}, () => {
+  const P = JSON.parse(fs.readFileSync(PAYLOAD, 'utf-8'));
+  const ARQ_F = FECHAMENTOS || path.join(FRONT, 'data', 'fechamentos.json');
+  const F = fs.existsSync(ARQ_F) ? JSON.parse(fs.readFileSync(ARQ_F, 'utf-8')) : null;
+  const ordem = () => F.MESES.map(m => m.ANOMES).sort().reverse();
+  const vai = async page => { await page.click('#bosMenu [data-tela="fechamentos"]');
+    await page.waitForFunction(() => BOS.estado().tela === 'fechamentos' && !!document.getElementById('fchPainel')); };
+  const gcMenu = async (page, gc) => { await page.selectOption('#bosGcMenu', 'gc:' + gc);
+    await page.waitForFunction(g => BOS.estado().gc === g && !!document.getElementById('fchPainel'), gc); };
+  const naFaixa = async (page, sv) => { await page.selectOption('#bosSv', sv); await page.waitForFunction(v => BOS.estado().sv === v, sv); };
+  const mes = async (page, a) => { await page.click(`#fchAba-${a}`);
+    await page.waitForFunction(a => document.getElementById('fchPainel').dataset.anomes === a, a); };
+
+  test('(a) 16 gerências e a 1ª supervisão de cada, nos 3 meses: cada célula = o arquivo; total = GC do arquivo', {skip: !F && 'sem o fechamentos.json'}, async () => {
+    const {page, ctx, erros} = await abre(1440);
+    await entra(page, {perfil: 'bo', gc: P.GC_ATIVAS[0], tela: null});
+    await vai(page);
+    const tab = [], res = [];
+    let cel = 0;
+    for(const gc of P.GC_ATIVAS){
+      await gcMenu(page, gc);
+      const svs = await page.$$eval('#bosSv option', os => os.map(o => o.value).filter(Boolean));
+      const escopos = [{gc, sv: ''}, {gc, sv: svs.find(v => v !== 'Neutraliza')}, ...(svs.includes('Neutraliza') ? [{gc, sv: 'Neutraliza'}] : [])];
+      for(const e of escopos){
+        await naFaixa(page, e.sv);
+        for(const a of ordem()){
+          await mes(page, a);
+          const x = FECH_INV.esperado(F, P, e, a), r = FECH_INV.compara(x, await page.evaluate(FECH_INV.LE));
+          assert.deepEqual(r.dif, [], `${gc} ${e.sv} ${a}`);
+          cel += r.n;
+          if(!e.sv && !x.vazio){
+            const c = x.cats[0], notas = c.notas.reduce((s, n) => s + n.real, 0);
+            const m = F.MESES.find(q => q.ANOMES === a);
+            assert.ok(Math.abs(c.total.real - m.GC[gc][m.IND.indexOf(c.k)][1]) < 1e-9, `${gc} ${a}: total = GC do arquivo`);
+            // o resíduo de cada categoria (GC − Σ linhas − notas), só arredondamento
+            x.cats.forEach(q => { if(q.total.real == null) return;
+              const rr = q.total.real - (q.somaLinhas ? q.somaLinhas.real : 0) - q.notas.reduce((s, n) => s + n.real, 0);
+              const rm = q.total.meta - (q.somaLinhas ? q.somaLinhas.meta : 0) - q.notas.reduce((s, n) => s + n.meta, 0);
+              res.push(Math.max(Math.abs(rr), Math.abs(rm)));
+              assert.ok(Math.abs(rr) < 0.5 && Math.abs(rm) < 0.5, `${gc} ${a} ${q.k}: resíduo ${rr.toFixed(2)} / ${rm.toFixed(2)}`); });
+            tab.push(`${('GC.' + gc).padEnd(6)} | ${a} | Refri Meta ${FECH_INV.tVol(c.total.meta).padStart(11)} | Real ${FECH_INV.tVol(c.total.real).padStart(11)} | ` +
+              `${FECH_INV.tPct(c.total.pct).padStart(7)} | linhas ${c.linhas.length} | notas Real ${FECH_INV.tVol(notas)}`);
+          }
+        }
+      }
+      await naFaixa(page, '');
+    }
+    console.log('# Fechamentos (a) | gerência | mês | Refrigerantes do total (= GC do arquivo) | linhas | notas (virtuais + EV*) |\n' +
+      tab.map(t => '# ' + t).join('\n') + `\n# células conferidas: ${cel}; maior resíduo GC − Σ linhas − notas: ${Math.max(...res).toFixed(2)} cx`);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(b) o arquivo servido é o da main (o aceite contra o Flash do M-1 é o da Etapa A, PR #86)', {skip: !F && 'sem o fechamentos.json'}, () => {
+    let main;
+    try { main = execSync('git show origin/main:frontend/data/fechamentos.json', {cwd: path.resolve(FRONT, '..'), stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26}).toString(); }
+    catch(e) { return; }
+    assert.deepEqual(F, JSON.parse(main));
+    const m1 = F.MESES.slice().sort((a, b) => b.ANOMES.localeCompare(a.ANOMES))[0];
+    console.log(`# Fechamentos (b) M-1 = ${m1.MES_LABEL} (${m1.ANOMES}), consultado em ${m1.CONSULTADO_EM}; BAND Refrigerantes ` +
+      `Meta ${FECH_INV.tVol(m1.GC.BAND[0][0])} · Real ${FECH_INV.tVol(m1.GC.BAND[0][1])}`);
+  });
+
+  test('(c) selo: sem data no CONFIG = Prévia; com data = Fechado oficialmente em dd/mm', {skip: !F && 'sem o fechamentos.json'}, async () => {
+    const [m1, m2] = ordem();
+    const cfg = fs.readFileSync(path.join(FRONT, 'js', 'config.js'), 'utf-8').replace(/FLASH_FECHAMENTO_OFICIAL: Object\.freeze\(\{[^}]*\}\)/,
+      `FLASH_FECHAMENTO_OFICIAL: Object.freeze({"${m2}": "2026-11-11"})`);
+    const {page, ctx, erros} = await abre(1440, undefined, {'/js/config.js': () => cfg});
+    await entra(page, {perfil: 'bo', gc: 'G2', tela: null});
+    await vai(page);
+    await mes(page, m2);
+    let s = (await page.evaluate(FECH_INV.LE)).selo;
+    assert.deepEqual([s.tipo, s.texto], ['fechado', 'Fechado oficialmente em 11/11']);
+    await mes(page, m1);
+    s = (await page.evaluate(FECH_INV.LE)).selo;
+    assert.equal(s.tipo, 'previa');
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(d) 360/390/1000/1440 px nas duas maiores gerências: sem rolagem lateral nem número cortado', {skip: !F && 'sem o fechamentos.json'}, async () => {
+    const m1 = F.MESES.slice().sort((a, b) => b.ANOMES.localeCompare(a.ANOMES))[0];
+    const maiores = P.GC_ATIVAS.slice().sort((a, b) => Object.values(m1.GC_DA_ROTA).filter(g => g === b).length -
+      Object.values(m1.GC_DA_ROTA).filter(g => g === a).length).slice(0, 2);
+    for(const largura of [360, 390, 1000, 1440]){
+      const {page, ctx, erros} = await abre(largura);
+      await entra(page, {perfil: 'bo', gc: maiores[0], tela: null});
+      await vai(page);
+      for(const gc of maiores){
+        await gcMenu(page, gc);
+        for(const a of ordem()){
+          await mes(page, a);
+          const g = await page.evaluate(() => ({sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth,
+            corta: [...document.querySelectorAll('#fchPainel td, #fchPainel th, .fchEvoP, .fchAba')].filter(e => e.scrollWidth > e.clientWidth + 1).length}));
+          assert.ok(g.sw <= g.cw, `${largura} ${gc} ${a}: rolagem lateral`);
+          assert.equal(g.corta, 0, `${largura} ${gc} ${a}: cortado`);
+        }
+      }
+      assert.deepEqual(erros, []);
+      await ctx.close();
+    }
   });
 });

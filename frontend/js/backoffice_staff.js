@@ -50,6 +50,8 @@ const BOS = (()=>{
     {k:'tendencia', sec:'Volume', rot:'Tendência por categoria', arq:'Tendencia'},
     {k:'dim', sec:'Volume', rot:'Cliente · canal · marca · KA', arq:'ClienteCanalKA', obra:true},
     {k:'evolucao', sec:'Volume', rot:'Evolução mês e ano', arq:'Evolucao', obra:true},
+    // Fechamentos dos 3 meses anteriores (Etapa B, 08/12/2026): o fechamentos.json, à parte do payload (fechamentos.js)
+    {k:'fechamentos', sec:'Fechamentos', rot:'Fechamentos', arq:'Fechamentos'},
     {k:'ics', sec:'Coberturas', rot:'ICS GC', arq:'ICSGC'},
     {k:'nn', sec:'Coberturas', rot:'Novos Negócios', arq:'NovosNegocios'},
     {k:'tab', sec:'Coberturas', rot:'Todos a Bordo 3.0', arq:'TodosABordo'},
@@ -81,7 +83,9 @@ const BOS = (()=>{
   const ativo = () => !!S && !!ACESSO && ACESSO.perfil==='bo';
   const tela = k => TELAS.find(t => t.k===k);
   const ehTela = k => !!tela(k) && !tela(k).nativa;
-  const telasDoMenu = () => TELAS.filter(t => (t.k!=='tab' || incentivoAtivo()) && (t.k!=='caderno' || typeof CAD!=='undefined'));
+  const temFech = () => typeof FECH!=='undefined';
+  const telasDoMenu = () => TELAS.filter(t => (t.k!=='tab' || incentivoAtivo()) && (t.k!=='caderno' || typeof CAD!=='undefined') &&
+    (t.k!=='fechamentos' || temFech()));
 
   /* ---------- escopo da faixa (gerência -> supervisão -> rota) ---------- */
   // o sel do painel com o escopo da faixa, só durante fn(); volta sempre ao que era
@@ -704,8 +708,29 @@ const BOS = (()=>{
     return {html:html + rodXls([xa]), abas:[xa]};
   }
 
+  /* ================= FECHAMENTOS (Etapa B) =================
+     A conta e o desenho moram no fechamentos.js (FECH); aqui só o escopo da faixa (gerência do menu, supervisão, rota),
+     o mês aberto (S.fm) e o estado da carga do arquivo (fetch no-store, à parte do payload). */
+  function telaFechamentos(){
+    const e = escopo(), est = FECH.estado();
+    const tit = tituloNivel('Fechamentos', e) + ' · 3 meses anteriores';
+    const esc3 = {gc:S.gc, sv:S.sv, rota:S.rota};
+    if(!est.dados){
+      const carregando = !!est.carregando || !est.quando;
+      const msg = carregando ? FECH.TXT.carregando : FECH.TXT.indisponivel;
+      return {html:cabTela(tit) + `<p class="bosAvisoTela${carregando ? ' fchCarga' : ''}" id="fchAviso" role="status">${esc(msg)}</p>` +
+        (carregando ? '' : `<p class="bosVazio">${esc(FECH.TXT.indisponivelSub)}</p>`), abas:[FECH.abaIndisponivel()]};
+    }
+    const md = FECH.monta(est.dados, P, esc3, {ks:GROUPS.VOLUME, rotulo:rotuloInd, oficiais:CONFIG.FLASH_FECHAMENTO_OFICIAL || {}});
+    if(!md) return {html:cabTela(tit) + `<p class="bosAvisoTela" id="fchAviso" role="status">${esc(FECH.TXT.indisponivel)}</p>`,
+      abas:[FECH.abaIndisponivel()]};
+    if(!md.meses.some(m => m.anomes===S.fm)) S.fm = md.meses[0].anomes;
+    const abas = FECH.abasExcel(md, esc3);
+    return {html:cabTela(tit) + FECH.html(md, S.fm) + rodXls(abas), abas};
+  }
+
   /* ---------- montagem de uma tela (HTML e abas do Excel), sempre dentro do comSel ---------- */
-  const MONTA = {resumo:telaResumo, base:() => telaClientes('base'), semcompra:() => telaClientes('semcompra'),
+  const MONTA = {fechamentos:telaFechamentos, resumo:telaResumo, base:() => telaClientes('base'), semcompra:() => telaClientes('semcompra'),
     tendencia:telaTendencia, dim:telaDim, evolucao:telaEvolucao, ics:() => telaCob('ics'), nn:() => telaCob('nn'),
     tab:() => telaCob('tab'), vz:telaVz, estrutura:telaEstrutura};
   const monta = k => comSel(() => MONTA[k]());
@@ -903,6 +928,9 @@ const BOS = (()=>{
   async function exporta(tudo){
     if(ocupado || !ativo() || !P) return;
     const b = $$(tudo ? 'bosTudo' : 'bosXlsx'), rot = tudo ? TXT.tudo : TXT.xlsx;
+    // o arquivo dos fechamentos vem à parte do payload: garante a carga antes de montar as abas (falha = a aba de aviso)
+    if(temFech() && (tudo || ABA==='fechamentos')) await FECH.garante();
+    if(ocupado || !ativo() || !P) return;
     const abas = abasDe(tudo);
     ocupado = true;
     if(b){ b.disabled = true; b.setAttribute('aria-busy', 'true'); b.textContent = TXT.exportando; }
@@ -930,6 +958,10 @@ const BOS = (()=>{
     corpo.querySelectorAll('[data-sc]:not([data-ir])').forEach(b => { b.onclick = () => { S.sc = b.dataset.sc; render(); }; });
     corpo.querySelectorAll('[data-dim]').forEach(b => { b.onclick = () => { if(b.disabled) return; S.dim = b.dataset.dim; render(); }; });
     const cat = $$('bosCat'); if(cat) cat.onchange = () => { S.cat = cat.value; render(); };
+    // abas dos meses dos Fechamentos (clique e ← → Home End); o foco vai para a aba escolhida
+    const fm = (v, foca) => { S.fm = v; render(); if(foca){ const t = $$('fchAba-' + v); if(t) t.focus({preventScroll:true}); } };
+    corpo.querySelectorAll('[data-fm]').forEach(b => { b.onclick = () => fm(b.dataset.fm, true); });
+    const ab = corpo.querySelector('.fchAbas'); if(ab && temFech()) ab.onkeydown = ev => FECH.teclaAbas(ev, fm);
     const q = $$('bosQ');
     if(q) q.oninput = () => { S.q = q.value;
       const l = comSel(() => listaClientesTela(ABA, ABA==='semcompra' && S.sc==='Hoje' ? 'Hoje' : S.dia));
@@ -941,6 +973,9 @@ const BOS = (()=>{
     if(!ativo() || !P) return;
     pintaMenu();
     if(!ehTela(ABA)) return;
+    // Fechamentos: o arquivo é carregado na 1ª vez (e de novo depois de PAYLOAD_POLL_MS); ao chegar, redesenha
+    if(ABA==='fechamentos' && temFech() && FECH.precisa())
+      FECH.carrega().then(() => { if(ativo() && ABA==='fechamentos') render(); });
     pintaFaixa();
     const corpo = $$('bosCorpo'); if(!corpo) return;
     const foco = document.activeElement && document.activeElement.id==='bosQ';
@@ -963,8 +998,10 @@ const BOS = (()=>{
 
   /* ---------- entrar e sair ---------- */
   function entra(a){
-    S = {gc:a.gc, sv:'', rota:'', dia:'Todos', canal:'', ka:'', sc:'Todos', q:'', dim:'canal', cat:GROUPS.VOLUME[0], recolhido:false};
+    S = {gc:a.gc, sv:'', rota:'', dia:'Todos', canal:'', ka:'', sc:'Todos', q:'', dim:'canal', cat:GROUPS.VOLUME[0], recolhido:false,
+      fm:''};
     ABA = TELA_INICIAL;
+    if(temFech()) FECH.zera();         // cada entrada lê o arquivo de novo
   }
   function sai(){
     S = null; CTX = null;
