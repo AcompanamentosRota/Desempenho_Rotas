@@ -608,6 +608,15 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `volumeCliente`, 1.760 clientes, 47,0 KB o volume por rota, 20,3 KB a cobertura e 2,5 KB o faturamento) e
   `COBERTOS_CADERNO` **+109,4 KB** no payload (7,35 -> 7,46 MB; 221 rotas, 12.646 PVs). As consultas levaram 27 s em
   paralelo com as do mês (espera 0,0 s) e a rodada só-online não mudou de tempo (44 s nos dois lados).
+  Achado da E19 de 09/12/2026 (dado real, dia útil 7 de 22, corte 08/12): **item <= macro em todos os 16 itens**
+  de volume na BAND e **0 caso por gerência e por rota**; `COBERTOS_CADERNO` com **resíduo 0** nas 16 gerências
+  (BAND 6.191 clientes em Sprite Individual e 6.455 no B2B, 221 rotas, 6 ocultas das EV*); as 3 consultas da E19
+  levaram 3,5 + 2,4 + 2,4 s (9.960 + 774 + 1.080 linhas). O faturamento online do B2B existe e é grande
+  (R$ 1.051.952,82 na BAND às 12:44). **O resíduo da E19c só é 0 com o `online.json` e a E19b da MESMA rodada**:
+  o online de hoje muda a cada minuto (pedido novo entra, pedido faturado sai da linha 'WF Online' e vai para o
+  Real), então a seção imprime os dois horários e o resíduo é o que se moveu entre eles (de 12:01 a 12:44, -0,3 a
+  -5% por item). A chave acompanha a `CADERNO_ITENS`: na rodada em que as consultas dos itens passaram dos 90 s,
+  as duas saíram do payload juntas, com aviso, e a rodada seguiu.
 - **Todo nome de coluna, filtro e agrupador fica em `backend/gerador/mapeamento.py`.** Valores conferidos em 13/10/2026:
   - Base de clientes guarda histórico: filtrar `FL_CORRENTE eq 'S' and STATUS_CLIENTE eq 'Ativo'`.
   - Gerências do painel na fonte (`M.GC_ORIGEM`): `Gc. G1/G2/G3/Ap/It_Mo` conferidas; `Gc. At/An/Sl/Rv/Pa_Di/Ur_Ri/Gu_Po`

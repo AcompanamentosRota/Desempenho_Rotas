@@ -3260,6 +3260,23 @@ Com rede, dentro do `conferir()` (depois da E18), rodando as **próprias funçõ
 O tempo das consultas entra no log e no `GITHUB_OUTPUT` do `gerar.py` (`itens_online_s` e
 `itens_online_espera_s`) e pode ser passado à seção por `--e19-tempo`.
 
+**Medido em 09/12/2026** (quarta, dia útil 7 de 22, corte 08/12, 247 rotas):
+
+- **item ≤ macro** em todos os 16 itens de volume da BAND, **0 caso** por gerência e **0** por rota (o item é
+  recorte do macro, R-VOL-01/02). Na BAND, às 12:44: Refri SS 14.021,0 cx e Refri Sabores Zero 2.620,0 contra
+  62.856,4 de Refrigerantes; Sucos 3.700,4 e Powerade 557,6 contra 6.815,1 de Still; Artd Ko 406,7 contra 1.247,8
+  de Dest+Art+Cnd. Cobertura: Sprite Individual 484 clientes e B2B 692; faturamento do B2B **R$ 1.051.952,82**.
+- **`COBERTOS_CADERNO` com resíduo 0** nas 16 gerências e nas duas BAND (Sprite Individual 6.191 clientes, B2B
+  6.455; 221 rotas, 6 ocultas das EV\*) — `len(PVs)` é o Real da `CADERNO_ITENS` rota por rota.
+- As três consultas da E19: 3,5 s (9.960 linhas), 2,4 s (774) e 2,4 s (1.080). No `gerar.py`, 27 s em paralelo com
+  as do mês, espera 0,0 s.
+- **O resíduo da E19c só é 0 com o `online.json` e a E19b da MESMA rodada**: o online de hoje muda a cada minuto
+  (pedido novo entra, pedido faturado sai da linha 'WF Online' e vai para o Real), então a seção imprime os dois
+  horários; de 12:01 para 12:44 o resíduo foi de −0,3% a −5% por item, com sinal nos dois sentidos.
+- A chave **acompanha a `CADERNO_ITENS`**: numa das rodadas as consultas dos itens passaram dos 90 s
+  (`M.CADERNO_ITENS_LIMITE_S`, comportamento de antes) e as duas chaves saíram do payload juntas, com aviso, sem
+  afetar mais nada.
+
 ## Quando o modelo do Datasphere mudar
 
 1. Rode `python scripts/descobrir.py` e abra `backend/saida/descoberta/relatorio.md`.
