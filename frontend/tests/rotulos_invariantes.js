@@ -93,6 +93,12 @@ const TEXTOS_TELA_PAGINA = () => {
     // (a .gFalta com o selo volta ao texto de antes, "meta batida · +X", que o semAjustesAE já sabe tirar dos fronts antigos)
     c.querySelectorAll('.gCard .gDia:not(.gSem)').forEach(x => { x.textContent = '·'; });
     c.querySelectorAll('.gCard .gFalta.gBat').forEach(x => { x.textContent = `meta batida · ${x.querySelector('small').textContent.replace(/ acima da meta$/, '')}`; });
+    // (a Prêmia Band, 09/12/2026: o selo "✓ BATEU!" do item na meta volta à linha de antes pelo data-gap que ele guarda, e o
+    // card do topo aos nomes de antes, "Itens em 100%" / "todos em 100%" / "abaixo de 100%" / "✓"; o desfazBateu em texto)
+    c.querySelectorAll('.acao.bateu[data-gap]').forEach(x => { const g = Number(x.dataset.gap);
+      x.textContent = g > 0 ? `faltam ${g} hoje` : 'no ritmo'; });
+    const ANT = {'Itens na meta': 'Itens em 100%', 'todos na meta': 'todos em 100%', 'abaixo da meta': 'abaixo de 100%', 'BATEU!': '✓'};
+    c.querySelectorAll('#lRitmo, #xRitmo, .stMarca').forEach(x => { if(ANT[x.textContent]) x.textContent = ANT[x.textContent]; });
     return c.textContent.replace(/\s+/g, ' ').trim(); };
   const topo = document.getElementById('abaTopo').cloneNode(true);
   topo.querySelector('#abTit').remove();

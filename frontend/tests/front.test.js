@@ -5285,7 +5285,13 @@ const CABECALHO = () => {
               const s = [el.textContent, el.className], d = Number(el.dataset.real) - Number(el.dataset.meta);
               el.textContent = `Diferença ${d > 0 ? '+' : ''}${(el.hasAttribute('data-vol') ? Math.round(d) : d).toLocaleString('pt-BR')}`;
               el.className = `dif ${d >= 0 ? 'pos' : 'neg'}`; return [el, s]; });
+            // e o selo "✓ BATEU!" do item na meta (09/12/2026) de volta à linha de antes, pelo data-gap que ele guarda
+            const ss = [...document.querySelectorAll('#lista .ind .acao.bateu[data-gap]')].map(el => {
+              const g = Number(el.dataset.gap), d = document.createElement('div');
+              d.className = `acao ${g > 0 ? 'falta' : ''}`; d.textContent = g > 0 ? `faltam ${g} hoje` : 'no ritmo';
+              el.replaceWith(d); return [d, el]; });
             const l = [...document.querySelectorAll('#lista .ind')].map(e => e.innerText.replace(/\s+/g, ' ').trim());
+            ss.forEach(([d, el]) => d.replaceWith(el));
             ds.forEach(([el, s]) => { el.textContent = s[0]; el.className = s[1]; }); return l; })()};
 };
 // mesma variedade de ritmo nos dois fronts: as rotas, em ordem, com 0, 50% e 150% da meta (coberturas e tendência)

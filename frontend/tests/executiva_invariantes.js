@@ -329,8 +329,30 @@ const desfazMed = x => {
   if(Array.isArray(x)) return x.map(desfazMed);
   if(x && typeof x === 'object') return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, desfazMed(v)]));
   if(typeof x !== 'string') return x;
-  return desfazDif(desfazMed1(x));
+  return desfazBateu(desfazDif(desfazMed1(x)));
 };
+/* Antes x depois contra fronts de antes da Prêmia Band (09/12/2026): o card do topo das abas Todos a Bordo e Novos Negócios
+   passou de "Itens em 100%" / "todos em 100%" / "abaixo de 100%" / Status "✓" para "Itens na meta" / "todos na meta" /
+   "abaixo da meta" / "BATEU!" (com a faixa .stBateu), e o card do item na meta ganhou o selo "✓ BATEU!" no lugar da linha
+   "faltam N hoje" / "no ritmo". Aqui o lado de agora volta EXATAMENTE ao de antes: os textos do card do topo só dentro dos
+   elementos dele (#lRitmo, #xRitmo, .stMarca), e a linha do item pelo data-gap que o selo guarda (a mesma conta do linha()).
+   O selo da Prêmia Band não tem data-gap (a aba não existe nos fronts de antes) e não é tocado. Em TEXTO (innerText), o
+   mesmo pelo desfazBateuTxt, que só não sabe refazer o selo (sem o data-gap): quem lê texto troca o selo no DOM antes. */
+const SELO_GAP = /<div class="acao bateu" data-bateu="1" data-gap="(-?[\d.]+)"><span class="bateuSelo">✓ BATEU!<\/span><\/div>/g;
+const TOPO_ANTES = {'Itens na meta': 'Itens em 100%', 'todos na meta': 'todos em 100%', 'abaixo da meta': 'abaixo de 100%'};
+const desfazBateu = x => {
+  if(Array.isArray(x)) return x.map(desfazBateu);
+  if(x && typeof x === 'object') return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, desfazBateu(v)]));
+  if(typeof x !== 'string') return x;
+  return x.replace(SELO_GAP, (_, g) => `<div class="acao ${+g > 0 ? 'falta' : ''}">${+g > 0 ? `faltam ${g} hoje` : 'no ritmo'}</div>`)
+    .replace(/(<div class="l" id="lRitmo">)Itens na meta(<\/div>)/g, '$1Itens em 100%$2')
+    .replace(/(<div class="x" id="xRitmo">)(todos na meta|abaixo da meta)(<\/div>)/g, (_, a, t, b) => a + TOPO_ANTES[t] + b)
+    .replace(/(<span class="stMarca ok">)BATEU!(<\/span>)/g, '$1✓$2')
+    .replace(/(<div class="[^"]*?) stBateu([^"]*" id="cRitmo")/g, '$1$2');
+};
+const desfazBateuTxt = t => typeof t !== 'string' ? t : t
+  .replace(/\bItens na meta( \d+ \/ \d+ )(todos na meta|abaixo da meta)/g, (_, n, x) => `Itens em 100%${n}${TOPO_ANTES[x]}`)
+  .replace(/\bStatus BATEU!/g, 'Status ✓');
 const desfazMed1 = x => {
   const sdu = DIA_NAO_UTIL_HTML.test(x);
   return x.replace(B_QUADRO, '<b data-fit="" data-fit-min="9">').split(/(?=<div class="gCard)/).map(c => {
@@ -362,4 +384,4 @@ const desfazFalta = x => {
   return desfazMed(x).replace(/ data-online="[^"]*"/g, '').replace(/ data-tend="[^"]*"/g, '').replace(/<div class="gFalta( ok)?">[^<]*<\/div>/g, '<div class="gFalta">·</div>');
 };
 
-module.exports = {confereExecutiva, LE_EXEC, LE_ABA, desfazFalta, desfazMed, desfazDif, DIA_MED, FALTA_MED, B_QUADRO, MIN_QUADRO};
+module.exports = {confereExecutiva, LE_EXEC, LE_ABA, desfazFalta, desfazMed, desfazDif, desfazBateu, desfazBateuTxt, DIA_MED, FALTA_MED, B_QUADRO, MIN_QUADRO};

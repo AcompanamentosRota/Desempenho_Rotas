@@ -2249,7 +2249,7 @@ function linha(k, b, rotas, op){
       </div>
       <div class="cm">
         <div class="big" data-fit="" data-fit-min="18"><span class="seta">${bom?'▲':'▼'}</span>${b.pct==null?'—':b.pct+'%'}</div>
-        ${op && op.bateu && bateuItem(b, realOnline(k, rotas, b)) ? SELO_BATEU
+        ${op && op.bateu && bateuItem(b, realOnline(k, rotas, b)) ? seloBateu(b.gap)
           : `<div class="acao ${b.gap>0?'falta':''}">${b.gap>0? `faltam ${b.gap} hoje` : 'no ritmo'}</div>`}
         ${opo? `<div class="opo">oportunidades do dia ${opo}</div>`:''}
       </div>
@@ -2938,6 +2938,9 @@ function nRotasPb(rs, rotas){
 // selo do card nas abas de incentivo: Meta > 0 e Real + online de hoje >= Meta (sem online, fechamento ou item sem online:
 // só o Real). O número do item não muda.
 const SELO_BATEU = '<div class="acao bateu" data-bateu="1"><span class="bateuSelo">✓ BATEU!</span></div>';
+// no card de NN e Todos a Bordo o selo guarda o gap do item (data-gap): é o que os antes x depois usam para refazer a
+// linha de antes ("faltam N hoje" / "no ritmo"); nenhuma tela o lê
+const seloBateu = gap => SELO_BATEU.replace(' data-bateu="1"', ` data-bateu="1" data-gap="${gap}"`);
 const bateuItem = (b, ro) => !!b && !b.unavailable && b.meta > 0 && (ro==null ? b.real : ro) >= b.meta;
 
 function cardPb(it, rotas){
