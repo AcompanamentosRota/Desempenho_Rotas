@@ -3227,7 +3227,10 @@ describe('Caderno do vendedor com dado real (PN-78)', {skip: pular}, () => {
         // por dentro: a sequência de PVs e os números de cada cliente (VENDER, POSITIVAR, positivado / total, B2B)
         assert.deepEqual(d.clientes, a.clientes, `${nome}/${r}: clientes e números iguais`);
         // a 1ª célula de cada linha do placar de antes era a R. M.A, que saiu em 09/12/2026
-        assert.deepEqual(d.placar, a.placar.map(l => ({...l, cels: l.cels.slice(1)})), `${nome}/${r}: o placar da frente = o de hoje`);
+        // no placar da main a R. M.A vinha depois da Tend./Ritmo (6ª célula); na linha "sem meta" (1ª célula '#'), logo
+        // depois dela (2ª)
+        const tiraMa = cels => cels.filter((_, i) => i !== (String(cels[0]).startsWith('#') ? 1 : 5));
+        assert.deepEqual(d.placar, a.placar.map(l => ({...l, cels: tiraMa(l.cels)})), `${nome}/${r}: o placar da frente = o de hoje`);
         tabela.push([nome, a.gc, r, a.clientes.length, a.folhas, d.folhas, d.frente.join('+') + (d.verso.length ? ' | ' + d.verso.join('+') : '')]);
       }
     }
