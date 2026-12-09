@@ -4767,17 +4767,20 @@ def itens_online_conferencia(rel: Relatorio, cons: Consulta, estado: dict, anome
     chave, avisos = IO.chave(d)
     for a in avisos:
         rel.p(f"\n**{a}**")
-    rel.p(f"\nO que a chave vai trazer: {len(chave['volume'])} rotas com volume, "
-          f"{len(chave['volumeCliente'])} com volume por cliente, {len(chave['clientes'])} com cobertura e "
-          f"{len(chave.get('faturamento') or {})} com faturamento · "
-          f"{len(saida.serializar(chave)) / 1000:.1f} KB.")
+    if chave is None:            # valor não finito: o gerador deixaria a chave FORA do online.json
+        rel.p("\n**A chave ficaria FORA do online.json; nenhuma outra chave mudaria.**")
+    else:
+        rel.p(f"\nO que a chave vai trazer: {len(chave['volume'])} rotas com volume, "
+              f"{len(chave['volumeCliente'])} com volume por cliente, {len(chave['clientes'])} com cobertura e "
+              f"{len(chave.get('faturamento') or {})} com faturamento · "
+              f"{len(saida.serializar(chave)) / 1000:.1f} KB.")
     rel.anexos[ARQ_E19] = {
         "hoje": hoje.isoformat(), "corte": corte.isoformat() if corte else None, "anomes": anomes_hoje,
         "com_b2b": com_b2b, "com_faturamento": com_fat,
         "tempos": {"itens_s": round(t_itens, 1), "b2b_s": None if t_b2b is None else round(t_b2b, 1),
                    "macros_s": round(t_macros, 1)},
         "linhas": {"itens": len(linhas_itens), "b2b": len(linhas_b2b), "macros": len(macros)},
-        "tamanho_kb": round(len(saida.serializar(chave)) / 1000, 1),
+        "tamanho_kb": None if chave is None else round(len(saida.serializar(chave)) / 1000, 1),
         "por_gc": {f"{g}|{tipo}|{k}": [v, n] for (g, (tipo, k)), (v, n) in somas.items()},
         "macro": {g: dict(ks) for g, ks in vol_macro.items()},
         "rotas_ev": ev, "rotas_fora": fora,
