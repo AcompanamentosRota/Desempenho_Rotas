@@ -7265,7 +7265,7 @@ describe('Parte Z — Evolução contra o mês anterior em barras pareadas', {sk
       await ctx.close();
     }
     for(const [dados, entrar, vis] of [['evo', {perfil: 'gc', gc: 'G1'}, true], ['evogrupo', {perfil: 'gc', gc: 'IT+MO'}, true],
-        ['evo', {perfil: 'sv', gc: 'G2', sv: '1'}, true], ['evo', {perfil: 'rota', gc: 'G2', rota: 'G211'}, false]]){
+        ['evo', {perfil: 'sv', gc: 'G2', sv: '1'}, true], ['evo', {perfil: 'rota', gc: 'G2', rota: 'G211'}, true]]){
       const onde = JSON.stringify(entrar);
       const {page, ctx, erros} = await abre(dados, {entrar, aba: null});
       assert.equal(await evoVisivel(page), vis, onde);
@@ -7277,6 +7277,12 @@ describe('Parte Z — Evolução contra o mês anterior em barras pareadas', {sk
         assert.equal(await evoVisivel(page), true, `${onde}: a Evolução na Executiva da rota`);
       }
       else assert.equal(await page.evaluate(() => [...document.querySelectorAll('#exec > .bloco')].at(-1).id), 'exEvo', onde);
+      // perfil Rota: desde 08/12/2026 abre na aba "Rota" (Executiva), com a Evolução no fim da tela da rota (compacta)
+      if(entrar.perfil === 'rota'){
+        assert.equal((await telaExec(page)).aba, 'EXEC', `${onde}: aba inicial`);
+        assert.equal(await page.$eval('#exEvo', e => e.classList.contains('rlEvo')), true, `${onde}: Evolução compacta`);
+        assert.equal(await page.$eval('#rlAno', e => e.textContent), 'Ano anterior: em construção', onde);
+      }
       assert.deepEqual(erros, [], onde);
       await ctx.close();
     }
