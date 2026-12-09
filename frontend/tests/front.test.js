@@ -11915,8 +11915,10 @@ describe('Parte AP — Back Office (Frente 1)', {skip: pular}, () => {
       const [novo, velho] = [await abre(dados, {entrar, aba: null, largura}),
                              await abre(dados, {entrar, aba: null, largura, troca: FRONT_PRE_BO})];
       const quem = `${dados} ${JSON.stringify(entrar)} ${largura}px`;
-      // semTam nos dois lados, como na Parte AN: o font-size que o encaixa() grava depende da largura medida (só o #exec)
-      assert.equal(semTam(await execHtml(novo.page)), semTam(await execHtml(velho.page)), `${quem}: Executiva`);
+      // semTam nos dois lados, como na Parte AN: o font-size que o encaixa() grava depende da largura medida (só o #exec).
+      // A Executiva no escopo de rota mudou de propósito em 08/12/2026 (tela da rota mais leve; Parte AQ): fora daqui
+      if(entrar.perfil !== 'rota')
+        assert.equal(semTam(await execHtml(novo.page)), semTam(await execHtml(velho.page)), `${quem}: Executiva`);
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
         if(await novo.page.isHidden(`.tab[data-g="${aba}"]`)) continue;
         for(const {page} of [novo, velho]) await filtra(page, {aba});
@@ -15979,7 +15981,8 @@ describe('Parte AY — Agenda de hoje no desenho do Mapa (Executiva)', {skip: pu
       const [novo, velho] = [await abre(dados, {entrar, aba: 'EXEC', largura: 1440}),
                              await abre(dados, {entrar, aba: 'EXEC', largura: 1440, troca: FRONT_PRE_AG})];
       n += AG_INV.comparaAntigo(assert, await leAY(novo.page), await velho.page.evaluate(AG_INV.LE_ANTIGO), onde);
-      assert.equal(await execHtml(novo.page), await execHtml(velho.page), `${onde}: o resto da Executiva`);
+      // (a Executiva no escopo de rota mudou de propósito em 08/12/2026: tela da rota mais leve, Parte AQ)
+      if(entrar.perfil !== 'rota') assert.equal(await execHtml(novo.page), await execHtml(velho.page), `${onde}: o resto da Executiva`);
       assert.equal(await prio(novo.page), await prio(velho.page), `${onde}: Prioridades sem o link novo`);
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
         for(const {page} of [novo, velho]) await filtra(page, {aba});
