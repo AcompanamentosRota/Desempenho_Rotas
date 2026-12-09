@@ -568,8 +568,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `GITHUB_OUTPUT`.
   `itensCaderno` (online de hoje dos itens da planilha, 09/12/2026; `gerador/itens_online.py`, README "Online de hoje
   dos itens da planilha"; Etapa A da aba Prêmia Band, R-INC-05): a ÚLTIMA chave do `online.json`, opcional, depois do
-  `gdmCliente`. **Nenhuma tela lê ainda** — a tela é a Etapa B; é ela que vai dar caixa Online, oportunidades do dia e
-  lista de clientes aos 8 itens da Prêmia que NÃO são do painel (cobertura SPRITE INDIVIDUAL e B2B; faturamento B2B;
+  `gdmCliente`. **Quem lê, desde a Etapa B (09/12/2026): a aba Prêmia Band** (bloco "Aba Prêmia Band" abaixo), que dá
+  caixa Online, oportunidades do dia e lista de clientes aos 8 itens da Prêmia que NÃO são do painel (cobertura SPRITE INDIVIDUAL e B2B; faturamento B2B;
   volume POWERADE, SUCOS, ARTD KO, REFRI SS, REFRI SABORES ZERO — o KS TT já tem tudo, é item do ICS GC). Forma
   ESPARSA, como o `volume`/`clientes` de hoje: `{IND_VOL, IND_COB, IND_FAT, volume: {rota: {item: cx}},
   clientes: {rota: {item: [PVs]}}, faturamento: {rota: R$}}`. **O volume vai só por ROTA** (decisão da Karen,
@@ -597,8 +597,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   rodada segue.
   `COBERTOS_CADERNO` (compra do mês por cliente dos itens de cobertura, 09/12/2026; `caderno_itens.cobertos_caderno`):
   a ÚLTIMA chave do `payload.json`, opcional, depois da `CADERNO_CLIENTES` e fora de `CHAVES_PAYLOAD`.
-  `{rota: {item: [PVs]}}` no molde do `COBERTOS`, só para SPRITE INDIVIDUAL e B2B (`M.ITENS_CADERNO_COBERTOS`) — a
-  carteira inteira, para "quem já comprou / quem falta" e as oportunidades do dia. **Nenhuma consulta nova**: sai da
+  `{rota: {item: [PVs]}}` no molde do `COBERTOS`, só para SPRITE INDIVIDUAL e B2B (`M.ITENS_CADERNO_COBERTOS`; lida
+  pela aba Prêmia Band desde a Etapa B) — a carteira inteira, para "quem já comprou / quem falta" e as oportunidades do dia. **Nenhuma consulta nova**: sai da
   mesma consulta de cobertura por cliente da `CADERNO_ITENS` (mesma regra: `FX_COBERTURA_REALIZADO` > 0, sem NF
   cancelada, pela rota da venda, EV* na oculta `{GC}-EV`), então `len(PVs)` **é** o Real do item na `CADERNO_ITENS`
   rota por rota (a E19d confere). Os **volumes por cliente dos itens não existem** no payload (o `VOLUME_CLIENTE` só
@@ -1406,12 +1406,25 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   só com ele: `itensPremiaCli`). Itens da `CADERNO_ITENS` (`nosPb` monta nós por rota com os pares não nulos, sempre pelo
   NOME; `bPb` = `NUCLEO.agrega` com um `GROUPS` próprio, volume em VOLUME e cobertura/faturamento em ICS_GC, e
   `VOLUME_EXTRA {}`): `cardPb` com % / régua / Diferença / gap ("faltam X hoje"), faturamento em R$ (pode ser negativo,
-  `fmtRs`), volume com tendência e a caixa "Meta do dia"; sem Online, oportunidades e clientes (`PB_CONSTR`); cascata
-  própria `abrePremia`/`pintaCascataPb` até as rotas (linha de rota sem `data-i`). `rotasPb` = TODAS as rotas do escopo
+  `fmtRs`), volume com tendência; cascata própria `abrePremia`/`pintaCascataPb` (volume e R$ até as rotas, linha de
+  rota sem `data-i`; coberturas até o cliente).
+  **Etapa B (KO, 09/12/2026; README, "Aba Prêmia Band"; só front)**: online, oportunidades, listas e "BATEU!" com o
+  online nos itens da chave, pelo `online.json` `itensCaderno` (`icOnline`, ESPARSA) e o `COBERTOS_CADERNO` do payload:
+  `onlPb(it, rotas)` (cobertura = Σ dos PVs de hoje; volume = Σ cx; faturamento = Σ R$, pode ser negativo; null sem
+  `ONLINE`, sem a chave ou item fora das `IND_*`), `roPb` (a realOnline dos itens: volume/R$ = Real + online; cobertura
+  = Σ por rota de Real + |pedidos de hoje fora do `COBERTOS_CADERNO`|, como a `realMaisOnline`; null no fechamento,
+  sem online e, na cobertura, sem `COBERTOS_CADERNO`), `opoPb` (agenda de hoje fora do `COBERTOS_CADERNO`, o critério
+  do `OPORTUNIDADES_DIA`), `caixaPbDe` (a régua da `caixaOnline`/`meioLinha` de cada medida; R$ neutro, verde só com
+  `coberturaBatida`: PREMISSA, sem meta do dia em R$), `temCliPb`/`listaPb` (a `listaCobertura` com `op.cob`/`op.onl`,
+  dois campos opcionais novos: sem eles, COBERTOS e `onlineIds` de sempre). Card: Diferença = (Real + online) − Meta e
+  `data-onl`/`data-ro`; o % da cobertura segue Real ÷ Meta, como o ICS. Clientes: B2B clientes e Sprite Individual ao
+  lado do KS TT (`itemPbCli`, `temItemCli`). Saíram `PB_CONSTR`, `.pbObs` e `.pbSemCr`. Testes: Parte PC do
+  front.test.js (variante nova `pbsemon`; `montaPremia(p, op, o)` monta `COBERTOS_CADERNO` e a `itensCaderno`) e a
+  recontagem em `premia_invariantes.js` (`esperado` com `onl`/`ro`/`opo`, `listaPb`). `rotasPb` = TODAS as rotas do escopo
   com o item (PREMISSA: a chave não separa mista/segmentada; KS TT = ICS e somas = cartões do Caderno). "· n rotas"
   (`nRotasPb`). Topo: `itensEm100(paresPb(rotas), {topo:true})`. Aba visível com `premiaAtivo()` (itens na planilha e
   `CADERNO_ITENS`, ou fechamento: sem a chave = card "Indisponível no fechamento"). Executiva, Resumo, Ritmo e BO sem a
-  Prêmia. Testes: Parte PB do front.test.js (variantes `pb`, `pbbat`, `pbsem`, `pbfech`, `pbfechsem`, `montaPremia`;
+  Prêmia. Testes: Parte PB do front.test.js (variantes `pb`, `pbbat`, `pbsem`, `pbfech`, `pbfechsem`, `pbsemon`, `montaPremia`;
   recontagem INDEPENDENTE em `frontend/tests/premia_invariantes.js`: `itensPb`, `rotasEscopo`, `esperado`, `LE_PB`,
   `compara`, `bateuCob`, `LE_BATEU`) e o bloco "Prêmia Band e o selo BATEU! com dado real" do `conferencia_real.test.js`
   (recontagem, KS TT = ICS, = Caderno de GC/SV, selo; antes x depois contra `2317f03`; larguras).

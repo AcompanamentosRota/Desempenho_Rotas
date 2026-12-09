@@ -1111,13 +1111,35 @@ Karen: **online cujo dia de trabalho não é o de hoje é tratado como "sem onli
   COMERCIAL não tem o programa), na ordem da planilha, um card por par (fonte, chave): B2B · clientes, B2B · faturamento
   (R$), Sprite Individual, KS TT, Powerade, Sucos, Artd KO, Refri SS e Refri Sabores Zero. **Nenhuma conta nova**:
   - **KS TT** é o MESMO card do ICS GC (`linha()`, com online, oportunidades, cascata até os clientes e o botão
-    Clientes, que nesta aba só lista o KS TT).
+    Clientes).
   - Os outros vêm da chave `CADERNO_ITENS` (posição sempre pelo NOME em `IND_VOL`/`IND_COB`/`IND_FAT`): a soma das
     rotas do escopo que têm o item (`null` não soma e não vira 0), pela MESMA conta do `NUCLEO.agrega` — cobertura com
     o % e a régua do ritmo, a Diferença e o "faltam X hoje" (gap da R-COB-06); faturamento em **R$**, que pode ser
     **negativo** (devolução); volume com a tendência, a meta do dia ("Meta batida!" com a meta do dia <= 0, R-UI-11) e
-    nunca somado a outro item ou macro. Sem caixa Online, sem oportunidades e sem lista de clientes: a linha **"online
-    e lista de clientes: em construção (depende do gerador)"**; a cascata vai gerências → supervisões → rotas.
+    nunca somado a outro item ou macro.
+  - **Online, oportunidades e listas dos itens da chave (Etapa B, KO, 09/12/2026; só front)**, com o online de hoje do
+    `online.json` (`itensCaderno`, ESPARSA: rota sem pedido do item = 0) e a compra do mês por cliente do payload
+    (`COBERTOS_CADERNO`), pelas contas que o painel já usa:
+    - **Sprite Individual e B2B (clientes)**: caixa **Online** = clientes distintos com pedido hoje, com a régua do ICS
+      (verde com o online >= a meta do dia, R-COB-06; "Meta batida!" com Real >= Meta); **Diferença = (Real ∪ online) −
+      Meta**, clientes distintos (`COBERTOS_CADERNO` ∪ pedidos de hoje, nunca soma simples; R-COB-07); o **%** continua
+      Real ÷ Meta, como no card do ICS; **oportunidades do dia** = clientes da agenda de hoje (`CLIENTES_HOJE`) fora do
+      `COBERTOS_CADERNO` (o mesmo critério do `OPORTUNIDADES_DIA` do gerador para o ICS); **lista de clientes** (botão
+      Clientes e cascata até o cliente) = `CLIENT_ROSTER` − `COBERTOS_CADERNO`, a `listaCobertura` de sempre (barra de
+      dias, busca, riscado "Venda Online" com o pedido de hoje do item).
+    - **B2B faturamento (R$)**: caixa Online = Σ do R$ de hoje no escopo (pode ser negativo), neutra ("online hoje";
+      verde "Meta batida!" só com a meta do mês batida — **premissa**: o R$ não tem meta do dia); Diferença com o
+      online; sem lista.
+    - **Volume** (Powerade, Sucos, Artd KO, Refri SS, Refri Sabores Zero): caixa Online = Σ do volume de hoje, cor e
+      "Meta batida!" pela meta do dia do item (R-UI-11, a caixa dos macros); Diferença = Real + online − Meta; sem
+      lista por cliente (o volume por cliente do item não existe).
+    - O selo **"✓ BATEU!"** e o "x / n itens na meta" do topo passam a contar o online desses itens (Real + online >=
+      Meta; cobertura pela união).
+    - **Sem o online do item** (online de outro dia, R-VOL-17; `online.json` sem `itensCaderno`; item fora das `IND_*`):
+      caixa "—", Diferença e selo só com o Real. **Fechamento** (R-MES-08): a caixa mostra só o online de hoje ("online
+      hoje"), sem somar ao Real. Sem `COBERTOS_CADERNO` (payload antigo): sem união, oportunidades nem lista.
+    - Cascata: as coberturas descem até o cliente; volume e R$ param na rota. Linha = a do ICS (Meta · Real | Real +
+      Online | % | Dif | Online · meta do dia).
   - "· n rotas" no título quando nem todas as rotas do escopo têm o item. **Premissa**: a chave não separa mista e
     segmentada (os itens de volume vêm em quase todas as rotas), então o escopo soma TODAS as rotas com o item, como a
     folha do Caderno (KS TT da Prêmia = KS TT do ICS e as somas = os cartões do Caderno de GC e SV, conferido com dado
@@ -3168,8 +3190,8 @@ chave `CADERNO_ITENS`. São oito (o KS TT já tem tudo: é item do ICS GC):
 | faturamento (R$) | B2B |
 | volume | POWERADE, SUCOS, ARTD KO, REFRI SS, REFRI SABORES ZERO |
 
-**Nenhuma tela lê as duas chaves nesta etapa** — a tela vem na Etapa B, como já acontece com `negHoje`,
-`PRE_VENDA`, `MES_ANT_CHEIO`, `CADERNO_ITENS` e `CADERNO_CLIENTES`. **Nenhuma chave existente muda de forma ou
+**Nenhuma tela lia as duas chaves nesta etapa**; desde a Etapa B (09/12/2026) a aba Prêmia Band as lê (README,
+"Aba Prêmia Band": caixa Online, Real ∪ online, oportunidades e listas dos itens da chave). **Nenhuma chave existente muda de forma ou
 de valor** (provado byte a byte com o mesmo cache nos dois lados).
 
 #### `itensCaderno` (online.json; `gerador/itens_online.py`)

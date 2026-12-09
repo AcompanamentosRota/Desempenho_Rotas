@@ -2774,8 +2774,11 @@ function listaVendaZero(rotas, op){
 // cobertura: quem ainda falta comprar o indicador (KS TT só nos segmentos elegíveis)
 function listaCobertura(k, rotas, op){
   const LIM = CONFIG.LIMITE_LISTA, todos = [];
+  // op.cob(r) / op.onl(r): de onde vêm os que já compraram e os pedidos de hoje (Prêmia Band: COBERTOS_CADERNO e
+  // itensCaderno.clientes); sem eles, COBERTOS e o online.json do painel, como sempre
+  const cobDe = op && op.cob ? op.cob : r => ((COBERTOS[r]||{})[k])||[], onlDe = op && op.onl ? op.onl : r => onlineIds(r,k);
   rotas.forEach(r => {
-    const ja = new Set(((COBERTOS[r]||{})[k])||[]);
+    const ja = new Set(cobDe(r));
     (CLIENT_ROSTER[r]||[]).forEach(c=>{
       if(k==='KS TT' && !ehKstt(c)) return;
       if(P.FONTES.venda && ja.has(c[0])) return;      // já comprou este indicador
@@ -2787,7 +2790,7 @@ function listaCobertura(k, rotas, op){
   const pinta = () => {
     const vis = porNome(todos.filter(([r,c]) => noDia(c, chip) && casa(c[0], c[1])));    // "Hoje" respeita a paridade da semana
     $('dLista').innerHTML = chipsHtml(chip) +
-      (vis.length? vis.slice(0,LIM).map(([r,c])=>itemHtml(r,c,null,onlineIds(r,k).includes(c[0]))).join('')
+      (vis.length? vis.slice(0,LIM).map(([r,c])=>itemHtml(r,c,null,onlDe(r).includes(c[0]))).join('')
                  : `<div class="vazio">Ninguém neste filtro.</div>`) +
       (vis.length>LIM? `<div class="vazio">+ ${vis.length-LIM} clientes — filtre por rota para ver todos.</div>`:'');
     $('dLista').querySelectorAll('.dchip').forEach(el=>el.onclick=()=>{chip=el.dataset.d;aoDia(op, chip);pinta();});
@@ -2858,8 +2861,8 @@ function abreIncentivo(k){
    - fontes 'itv'/'itc'/'itf' (chave CADERNO_ITENS, IND_VOL/IND_COB/IND_FAT, posição sempre pelo NOME): a soma das rotas
      do escopo que têm o item (null não soma e não vira 0), pela MESMA conta do NUCLEO.agrega (agregaPb monta nós com
      esses números e chama o NUCLEO.agrega: % Real ÷ Meta e a régua do PACE_ONTEM_PCT, o gap da R-COB-06; volume com a
-     tendência e a meta do dia, R-MES-08 no fechamento), como o blocoItem do Caderno. Sem online (o online.json não traz
-     esses itens), sem oportunidades e sem lista de clientes: "online e lista de clientes: em construção".
+     tendência e a meta do dia, R-MES-08 no fechamento), como o blocoItem do Caderno. Online, oportunidades e lista de
+     clientes (Etapa B, KO, 09/12/2026): ver "online de hoje dos itens da chave" logo abaixo.
    Rota com o item = o item existe na rota (KS TT: o indicador disponível; os outros: o par não nulo da chave). A chave
    NÃO separa mista e segmentada (os itens de volume vêm em quase todas as rotas): o escopo soma TODAS as rotas com o item,
    como o Caderno soma a folha — premissa declarada no PR. "· n rotas" quando nem todas as rotas do escopo têm o item.
@@ -2868,7 +2871,6 @@ const PREMIA = 'PREMIA';
 const PB_FONTES = {itv:{tab:'IND_VOL', campo:'v'}, itc:{tab:'IND_COB', campo:'c'}, itf:{tab:'IND_FAT', campo:'f'}};
 const ROT_ABA_PB = {'REFRI SS':'Refri SS', 'REFRI SABORES ZERO':'Refri Sabores Zero', 'SUCOS':'Sucos', 'POWERADE':'Powerade',
   'ARTD KO':'Artd KO', 'SPRITE INDIVIDUAL':'Sprite Individual'};
-const PB_CONSTR = 'online e lista de clientes: em construção (depende do gerador)';
 let _pbItens = null, _pbP = null, _pbNos = null;
 // itens do programa na planilha: [{key, fonte, chave, tipo, rot}] (memo por payload; sem a planilha, nenhum)
 function itensPremia(){
@@ -2928,6 +2930,77 @@ function bPb(it, rotas){
   return NUCLEO.agrega(Pf, rotas, r => nos[r] || {indicators:{}}).ind[it.key];
 }
 const fmtRs = v => `R$ ${Math.round(v || 0).toLocaleString('pt-BR')}`;
+/* online de hoje dos itens da chave (Etapa B, KO, 09/12/2026): online.json -> itensCaderno (gerador, PR #91), ESPARSO
+   (rota sem pedido do item não aparece = 0) e com os itens pelo NOME (as mesmas IND_* da CADERNO_ITENS). Nenhuma conta
+   nova, as do painel:
+   - cobertura (Sprite Individual, B2B clientes): caixa Online = clientes distintos com pedido hoje (itensCaderno.clientes),
+     com a régua do ICS (meta do dia = NUCLEO.metaDiaCobertura, R-COB-06); Real + online = clientes distintos no Real ou no
+     online (COBERTOS_CADERNO ∪ itensCaderno.clientes, como a realMaisOnline; R-COB-07); oportunidades do dia = clientes
+     da agenda de hoje (CLIENTES_HOJE) fora do COBERTOS_CADERNO (o critério do OPORTUNIDADES_DIA do gerador); lista de
+     clientes = CLIENT_ROSTER − COBERTOS_CADERNO pela listaCobertura de sempre (riscado com o pedido de hoje);
+   - faturamento (B2B R$): caixa Online = Σ itensCaderno.faturamento (pode ser negativo); Real + online = soma;
+   - volume: caixa Online = Σ itensCaderno.volume, cor e "Meta batida!" pela meta do dia do item (R-UI-11, a caixa dos
+     macros); Real + online = soma (R-VOL-16).
+   Sem a chave (online de outro dia, R-VOL-17: ONLINE = null; online.json antigo; item fora das IND_*) = null: a caixa
+   mostra "—" e o resto fica só com o Real, como antes. No fechamento o online é o de hoje (só a caixa, "online hoje"). */
+const icOnline = () => (ONLINE && ONLINE.itensCaderno) || null;
+const PB_ONL = {itv:'volume', itc:'clientes', itf:'faturamento'};
+function onlPb(it, rotas){
+  const I = icOnline(), f = PB_FONTES[it.fonte];
+  if(!I || !f || !Array.isArray(I[f.tab]) || !I[f.tab].includes(it.chave) || !I[PB_ONL[it.fonte]]) return null;
+  if(it.fonte==='itf') return rotas.reduce((a, r) => a + (I.faturamento[r] || 0), 0);
+  if(it.fonte==='itv') return rotas.reduce((a, r) => a + ((I.volume[r] || {})[it.chave] || 0), 0);
+  return rotas.reduce((a, r) => a + ((I.clientes[r] || {})[it.chave] || []).length, 0);
+}
+// PVs com pedido hoje do item de cobertura na rota / PVs que já compraram no mês (COBERTOS_CADERNO)
+const pvsOnlPb = (it, r) => (((icOnline() || {}).clientes || {})[r] || {})[it.chave] || [];
+const cobPb = (it, r) => ((P.COBERTOS_CADERNO || {})[r] || {})[it.chave] || [];
+// item com dado por cliente (lista de clientes, oportunidades e a união do Real com o online): cobertura com COBERTOS_CADERNO
+const temCliPb = it => !!it && it.fonte==='itc' && !!P.COBERTOS_CADERNO;
+// Real + online de hoje (a realOnline dos itens da chave): null no fechamento, sem o online do item e, na cobertura, sem
+// o COBERTOS_CADERNO (sem ele não há como não contar duas vezes quem já comprou)
+function roPb(it, rotas, b, onl){
+  if(P.FECHAMENTO || !b || b.unavailable) return null;
+  const o = onl===undefined ? onlPb(it, rotas) : onl;
+  if(o==null) return null;
+  if(it.fonte!=='itc') return b.real + o;
+  if(!temCliPb(it)) return null;
+  const nos = nosPb();
+  return rotas.reduce((a, r) => {
+    const x = ((nos[r] || {}).indicators || {})[it.key];
+    if(!x) return a;
+    const cob = new Set(cobPb(it, r));
+    return a + (x.real || 0) + pvsOnlPb(it, r).filter(pv => !cob.has(pv)).length;
+  }, 0);
+}
+// oportunidades do dia do item de cobertura: clientes da agenda de hoje que ainda não compraram o item no mês
+function opoPb(it, rotas){
+  if(!temCliPb(it)) return 0;
+  return rotas.reduce((a, r) => { const ja = new Set(cobPb(it, r));
+    return a + (CLIENTES_HOJE[r] || []).filter(c => !ja.has(c[0])).length; }, 0);
+}
+// fontes da listaCobertura para o item (op.cob / op.onl); demais campos do op (chip, busca) vêm de quem chama
+const listaPb = (it, op) => Object.assign({}, op || {}, {cob: r => cobPb(it, r), onl: r => pvsOnlPb(it, r)});
+// caixa Online do card e meio da linha da cascata: {cor, num, rot} (a regra da caixaOnline / meioLinha de cada medida)
+function caixaPbDe(it, b, onl, f){
+  const fech = !!P.FECHAMENTO, nd = onl==null ? '—' : f(onl);
+  if(it.fonte==='itv'){
+    const md = b.metaDia;
+    if(fech || md==null) return {cor:'nd', num:nd, rot:fech ? 'online hoje' : 'meta do dia —'};
+    if(semDiaUtil()) return {cor:'nd', num:nd, rot:rotuloSemMetaDia()};
+    const bat = metaBatida(md);
+    return {cor: onl==null ? (bat ? 'ok' : 'nd') : bat || onl >= md ? 'ok' : 'no', num:nd,
+            rot: bat ? META_BATIDA : 'meta do dia '+fmt0(md)};
+  }
+  if(fech) return {cor:'nd', num:nd, rot:'online hoje'};
+  const bat = coberturaBatida(b);
+  // faturamento (R$): sem régua do dia (premissa: o R$ do dia não tem meta própria); verde só com a meta do mês batida
+  if(it.fonte==='itf') return {cor:bat ? 'ok' : 'nd', num:nd, rot:bat ? META_BATIDA : 'online hoje'};
+  const md = NUCLEO.metaDiaCobertura(b, P.TOTAL_DIAS_UTEIS);
+  if(onl==null) return {cor:bat ? 'ok' : 'nd', num:'—', rot:bat ? META_BATIDA : `meta do dia ${md}`};
+  const ok = bat || onl >= md;
+  return {cor:ok ? 'ok' : '', num:nd, rot:bat ? META_BATIDA : ok ? 'no ritmo' : `meta do dia ${md}`};
+}
 // itens da Prêmia Band com dado por cliente (o KS TT do ICS GC): os quadrinhos da ficha da busca
 const itensPremiaCli = () => itensPremia().filter(it=>it.fonte==='ind').map(it=>it.chave);
 // "· n rotas": só quando nem todas as rotas (fora as virtuais) do escopo têm o item
@@ -2949,37 +3022,38 @@ function cardPb(it, rotas){
   if(it.fonte==='ind') return linha(it.chave, bPb(it, rs), rs, {bateu:true, tit:nRotasPb(rs, rotas), pb:it.key});
   const b = bPb(it, rs);
   if(!b || b.unavailable) return `<div class="ind off" data-pb-off="${esc(it.key)}">${tit}<div class="semdado">Sem meta</div></div>`;
-  const vol = it.fonte==='itv', fat = it.fonte==='itf', fech = !!P.FECHAMENTO, bom = b.onPace, bat = bateuItem(b, null);
-  const f = fat ? fmtRs : vol ? fmt0 : fmtN;
-  const d = b.real - b.meta, dv = vol || fat ? Math.round(d) : d;
+  const vol = it.fonte==='itv', fat = it.fonte==='itf', fech = !!P.FECHAMENTO, bom = b.onPace;
+  const f = fat ? fmtRs : vol ? fmt0 : fmtN, onl = onlPb(it, rs), ro = roPb(it, rs, b, onl), bat = bateuItem(b, ro);
+  // Diferença = (Real + online de hoje) − Meta (a linhaDif); sem online, Real − Meta como antes
+  const d = (ro==null ? b.real : ro) - b.meta, dv = vol || fat ? Math.round(d) : d;
   const ini = `<div class="ind pb ${vol?'vol ':''}${bom?'ok':''}" data-k="${esc(it.key)}" data-pb="${it.fonte}" data-meta="${b.meta}"`+
     ` data-real="${b.real}"${vol ? ` data-tend="${b.tendencia==null?'':b.tendencia}" data-md="${b.metaDia==null?'':b.metaDia}"` : ''}`+
-    ` data-bateu="${bat?1:0}" role="button" tabindex="0">`;
-  const dif = `<div class="dif ${d>=0?'pos':'neg'}">Diferença ${d>0?'+':''}${fat ? fmtRs(dv) : dv.toLocaleString('pt-BR')}</div>`;
+    ` data-onl="${onl==null?'':onl}" data-ro="${ro==null?'':ro}" data-bateu="${bat?1:0}" role="button" tabindex="0">`;
+  const exato = ro==null ? '' : ` data-meta="${b.meta}" data-real="${b.real}" data-ro="${ro}"${vol ? ' data-vol=""' : ''}`;
+  const dif = `<div class="dif ${d>=0?'pos':'neg'}"${exato}>Diferença ${d>0?'+':''}${fat ? fmtRs(dv) : dv.toLocaleString('pt-BR')}</div>`;
   const cl = `<div class="cl"><div>Meta ${f(b.meta)}</div><div>Real ${f(b.real)}</div>${dif}</div>`;
-  const obs = `<div class="pbObs">${PB_CONSTR}</div>`;
+  const cx = caixaPbDe(it, b, onl, f);
+  const cr = `<div class="cr"><div class="olab">Online</div><div class="obox ${cx.cor}">${cx.num==='—' ? '<b>—</b>' : numObox(cx.num)}`+
+    `<span>${cx.rot}</span></div></div>`;
   if(vol){
     const big = fech ? b.pctReal : b.pctTendencia;
     const acao = bat ? SELO_BATEU
       : `<div class="acao">${fech ? (bom?'meta batida':'abaixo da meta') : (bom? 'no ritmo' : 'abaixo da tendência')}</div>`;
-    const md = b.metaDia;
-    const caixa = fech ? `<div class="obox nd"><b>—</b><span>sem meta do dia no fechamento</span></div>`
-      : md==null ? `<div class="obox nd"><b>—</b><span>meta do dia —</span></div>`
-      : semDiaUtil() ? `<div class="obox nd"><b>—</b><span>${rotuloSemMetaDia()}</span></div>`
-      : metaBatida(md) ? `<div class="obox ok"><b>✓</b><span>${META_BATIDA}</span></div>`
-      : `<div class="obox nd">${numObox(fmt0(md))}<span>sem online do item</span></div>`;
     return `${ini}${tit}<div class="row">${cl}
       <div class="cm"><div class="big" data-fit="" data-fit-min="18"><span class="seta">${bom?'▲':'▼'}</span>${big==null?'—':big+'%'}</div>
         ${acao}<div class="opo">${fech ? 'realizado no mês' : `${b.pctReal==null?0:b.pctReal}% real · tendência ${fmt0(b.tendencia)}`}</div></div>
-      <div class="cr"><div class="olab">Meta do dia</div>${caixa}</div></div>${obs}</div>`;
+      ${cr}</div></div>`;
   }
+  const opo = it.fonte==='itc' ? opoPb(it, rs) : 0;
   const acao = bat ? SELO_BATEU : fat ? `<div class="acao">${bom ? 'no ritmo' : 'abaixo do ritmo'}</div>`
     : `<div class="acao ${b.gap>0?'falta':''}">${b.gap>0? `faltam ${b.gap} hoje` : 'no ritmo'}</div>`;
-  return `${ini}${tit}<div class="row pbSemCr">${cl}
+  return `${ini}${tit}<div class="row">${cl}
     <div class="cm"><div class="big" data-fit="" data-fit-min="18"><span class="seta">${bom?'▲':'▼'}</span>${b.pct==null?'—':b.pct+'%'}</div>
-      ${acao}</div></div>${obs}</div>`;
+      ${acao}${opo ? `<div class="opo">oportunidades do dia ${opo}</div>` : ''}</div>
+    ${cr}</div></div>`;
 }
-// cascata do item: KS TT = a do ICS GC (até os clientes); os outros = gerências -> supervisões -> rotas, sem clientes
+// cascata do item: KS TT = a do ICS GC (até os clientes); os outros = gerências -> supervisões -> rotas; as coberturas
+// com COBERTOS_CADERNO descem até os clientes (a listaCobertura de sempre); volume e R$ param na rota
 function abrePremia(key){
   const it = itemPb(key);
   if(!it || !rotasPb(it, rotasAtuais()).length) return;
@@ -2992,8 +3066,9 @@ function abrePremia(key){
 function metricasPb(it, rotas){
   const b = bPb(it, rotas);
   if(!b || b.unavailable) return null;
-  const vol = it.fonte==='itv', fech = !!P.FECHAMENTO;
-  return {b, vol, fat:it.fonte==='itf', onl:null, ro:b.real, md:vol && !fech ? b.metaDia : null,
+  const vol = it.fonte==='itv', fech = !!P.FECHAMENTO, onl = onlPb(it, rotas);
+  return {b, vol, fat:it.fonte==='itf', onl, ro:roPb(it, rotas, b, onl),
+          md:fech ? null : vol ? b.metaDia : it.fonte==='itc' ? NUCLEO.metaDiaCobertura(b, P.TOTAL_DIAS_UTEIS) : null,
           dir:vol ? (fech ? b.pctReal : b.pctTendencia) : b.pct};
 }
 function resumoPb(it, b){
@@ -3001,25 +3076,28 @@ function resumoPb(it, b){
   const f = it.fonte==='itf' ? fmtRs : it.fonte==='itv' ? fmt0 : fmtN;
   if(it.fonte==='itv') return `Meta ${f(b.meta)} · Real ${f(b.real)} · ` +
     (P.FECHAMENTO ? `${b.pctReal==null?'—':b.pctReal+'%'} realizado` : `tendência ${b.pctTendencia==null?'—':b.pctTendencia+'%'}`);
-  return `Meta ${f(b.meta)} · Real ${f(b.real)} · ${b.pct==null?'—':b.pct+'%'} da meta · sem online e sem lista de clientes`;
+  if(it.fonte==='itc') return `Meta ${f(b.meta)} · Real ${f(b.real)} · ${b.gap>0?`faltam ${b.gap} para o ritmo de hoje`:'no ritmo'}`;
+  return `Meta ${f(b.meta)} · Real ${f(b.real)} · ${b.pct==null?'—':b.pct+'%'} da meta`;
 }
-function linhaCascataPb(g, m, i, clic){
-  const {b, dir, vol, fat, md} = m, f = fat ? fmtRs : vol ? fmt0 : fmtN, fech = !!P.FECHAMENTO;
-  const bat = linhaBatida(b, null), d = b.real - b.meta, v = vol || fat ? Math.round(d) : Math.round(d*10)/10 || 0;
+/* linha da cascata do item: a linhaCascata do ICS (Meta · Real | Real + Online | % | Dif | Online · meta do dia) com o
+   formato da medida (R$ no faturamento). Sem o online do item (fechamento, online de outro dia, sem itensCaderno): Real +
+   Online = o Real e Dif = Real − Meta, como antes da Etapa B. */
+function linhaCascataPb(g, m, i, clic, it){
+  const {b, dir, vol, fat, onl, ro} = m, f = fat ? fmtRs : vol ? fmt0 : fmtN, fech = !!P.FECHAMENTO;
+  const bat = linhaBatida(b, ro), d = (ro==null ? b.real : ro) - b.meta, v = vol || fat ? Math.round(d) : Math.round(d*10)/10 || 0;
   const rot = vol ? (fech ? 'realizado' : 'tendência') : 'real da meta';
-  const meio = !vol ? `<span class="cOn nd">—</span><small>online em construção</small>`
-    : md==null ? `<span class="cOn nd">—</span><small>${fech ? 'sem meta do dia no fechamento' : 'meta do dia —'}</small>`
-    : semDiaUtil() ? `<span class="cOn nd">—</span><small>${rotuloSemMetaDia()}</small>`
-    : `<span class="cOn nd">—</span><small>${metaBatida(md) ? META_BATIDA : 'meta do dia '+fmt0(md)}</small>`;
+  const pctRo = ro!=null && b.meta > 0 ? Math.round(ro / b.meta * 100) : null;
+  const sub = ro==null ? 'Real − Meta' : pctRo==null ? 'sem meta' : `${pctRo}% da meta com online`;
+  const cx = caixaPbDe(it, b, onl, f);
   return `<div class="cLin v3 ${b.onPace?'ok':'no'}${bat?' bat':''}"${clic ? ` role="button" tabindex="0" data-i="${i}"` : ` data-j="${i}"`}
-      data-meta="${b.meta}" data-real="${b.real}" data-dir="${dir==null?'':dir}" data-onl=""
-      data-ro="" data-dif="${d}" data-bat="${bat?1:0}">
+      data-meta="${b.meta}" data-real="${b.real}" data-dir="${dir==null?'':dir}" data-onl="${onl==null?'':onl}"
+      data-ro="${ro==null?'':ro}" data-dif="${d}" data-bat="${bat?1:0}">
     <div class="cNome"><div class="cNomeL"><b>${esc(g.nome)}</b>${bat?' <span class="cSelo">✓ Meta batida</span>':''}</div><small>${esc(g.info)}</small></div>
     <div class="cEsq"><span>Meta ${f(b.meta)}</span><span>Real ${f(b.real)}</span></div>
-    <div class="cRo"><span>${f(b.real)}</span><small>sem online do item</small></div>
+    <div class="cRo"><span>${f(ro==null ? b.real : ro)}</span>${ro==null ? `<small>${fech ? 'sem online no fechamento' : 'sem online do item'}</small>` : ''}</div>
     <div class="cPct"><b>${dir==null?'—':dir+'%'}</b><small>${rot}</small></div>
-    <div class="cDif ${v>=0?'pos':'neg'}"><b>${v>0?'+':''}${fat ? fmtRs(v) : f(v)}</b><small>Real − Meta</small></div>
-    <div class="cMeio">${meio}</div></div>`;
+    <div class="cDif ${v>=0?'pos':'neg'}"><b>${v>0?'+':''}${fat ? fmtRs(v) : f(v)}</b><small>${sub}</small></div>
+    <div class="cMeio"><span class="cOn ${cx.cor||'nd'}">${cx.num}</span><small>${cx.rot}</small></div></div>`;
 }
 function notaVirtuaisPb(it, gc){
   const f = it.fonte==='itf' ? fmtRs : it.fonte==='itv' ? fmt0 : fmtN;
@@ -3035,7 +3113,11 @@ function pintaCascataPb(){
   $('dSub').textContent = resumoPb(it, bPb(it, rotasPb(it, ctx.rotas)));
   const volta = pilha.length>1 ? `<button class="cVolta" id="cVolta">${VOLTAR[pilha[pilha.length-2].nivel]}</button>` : '';
   if(ctx.nivel==='cli'){
-    $('dCorpo').innerHTML = volta + `<div class="vazio pbCli">Lista de clientes: em construção (depende do gerador).</div>`;
+    // a lista da cascata do ICS (listaCobertura): sem virtuais nem ocultas, só as rotas com o item; o "já comprou" é o
+    // COBERTOS_CADERNO e o riscado "Venda Online" é o pedido de hoje do item (itensCaderno.clientes)
+    $('dCorpo').innerHTML = volta + '<div id="dLista"></div>';
+    const rotas = ctx.rotas.filter(r => !ehVirtual(r) && !ehOculta(rotaSv(ctx.gc, r)) && temItemPb(it, r));
+    listaCobertura(k, rotas, listaPb(it));
   } else {
     const gs = gruposDo(ctx, k).filter(g => !g.off && rotasPb(it, g.rotas).length).map(g => {
       const rs = rotasPb(it, g.rotas);
@@ -3045,7 +3127,7 @@ function pintaCascataPb(){
     const nota = ctx.nivel!=='sv' ? '' : notaVirtuaisPb(it, ctx.gc);
     const vis = ordenaGrupos(grupos, CASC.ord);
     $('dCorpo').innerHTML = volta + (grupos.length ? ordemCascata(k, ctx.nivel, it.fonte==='itv') : '') +
-      `<div class="cLista">${vis.map(x => linhaCascataPb(x.g, x.m, x.i, x.g.filho && x.g.filho.nivel!=='cli')).join('')
+      `<div class="cLista">${vis.map(x => linhaCascataPb(x.g, x.m, x.i, x.g.filho && (x.g.filho.nivel!=='cli' || temCliPb(it)), it)).join('')
       || '<div class="vazio">Nada neste filtro.</div>'}${nota}</div>`;
     $('dCorpo').querySelectorAll('.cLin[data-i]').forEach(el => clicavel(el, () => {
       pilha.push(grupos.find(x => x.i===Number(el.dataset.i)).g.filho); pintaCascataPb();
@@ -3062,10 +3144,11 @@ function pintaCascataPb(){
   $('dCorpo').scrollTop = 0;
 }
 // card do topo da aba: "x / n itens na meta" com os itens da Prêmia Band (KS TT com o online pela realMaisOnline; os da
-// chave só com o Real, que não têm online)
+// chave pela roPb: Real + online do itensCaderno, a cobertura pela união; sem o online do item, só o Real)
 function paresPb(rotas){
   return itensPremia().map(it => { const rs = rotasPb(it, rotas);
-    return [it.key, rs, bPb(it, rs), it.fonte==='ind' ? () => realMaisOnline(it.chave, rs) : () => null]; });
+    const b = bPb(it, rs);
+    return [it.key, rs, b, it.fonte==='ind' ? () => realMaisOnline(it.chave, rs) : () => roPb(it, rs, b)]; });
 }
 
 /* ---------- botão "Clientes" (abas Volume, ICS GC, Novos Negócios, Todos a Bordo e Prêmia Band) ----------
@@ -3083,15 +3166,19 @@ function agrupadoresCli(indAtual){       // indAtual = agrega(rotasAtuais()).ind
   if(aba===EXEC || !P) return [];
   const rotas = rotasAtuais();
   if(aba==='INCENTIVO') return incentivoAtivo() ? itensInc().filter(k=>rotasInc(k, rotas).length) : [];
-  // Prêmia Band: só o KS TT (o do ICS GC) tem lista de clientes; os itens da CADERNO_ITENS não têm o dado por cliente
+  // Prêmia Band: o KS TT (o do ICS GC) e as coberturas da chave com COBERTOS_CADERNO (Sprite Individual e B2B clientes);
+  // volume e R$ não têm o dado por cliente
   if(aba===PREMIA) return premiaAtivo() && !premiaSemChave()
-    ? itensPremia().filter(it=>it.fonte==='ind' && rotasPb(it, rotas).length).map(it=>it.chave) : [];
+    ? itensPremia().filter(it=>(it.fonte==='ind' || temCliPb(it)) && rotasPb(it, rotas).length).map(it=>it.fonte==='ind' ? it.chave : it.key) : [];
   const ind = indAtual || agrega(rotas).ind;
   return cardsDaAba(rotas, ind).filter(k=>ind[k] && !ind[k].unavailable);
 }
 // rota com o agrupador disponível (o indicador da rota existe e não é "indisponível"); no Todos a Bordo, o do rotasInc
+// item da chave CADERNO_ITENS na aba Prêmia Band (key "PB <fonte> <chave>"); null nas outras abas e no KS TT
+const itemPbCli = k => aba===PREMIA && /^PB /.test(k) ? itemPb(k) : null;
 function temItemCli(k, r){
   if(aba==='INCENTIVO') return temItemInc(k, r);
+  if(itemPbCli(k)) return temItemPb(itemPbCli(k), r);
   const b = ((nodo(sel.gc, r) || {}).indicators || {})[k];
   return !!b && !b.unavailable;
 }
@@ -3109,19 +3196,20 @@ function abreClientes(){
 function pintaClientes(){
   const ks = agrupadoresCli(), {k} = CLI, inc = aba==='INCENTIVO';
   $('cliKs').innerHTML = ks.map(x=>`<button class="dchip ${x===k?'on':''}" data-k="${esc(x)}" aria-pressed="${x===k}">`+
-    `${esc(rotuloInd(x))}</button>`).join('');
+    `${esc(itemPbCli(x) ? itemPbCli(x).rot : rotuloInd(x))}</button>`).join('');
   $('cliKs').querySelectorAll('.dchip').forEach(el=>el.onclick=()=>{
     CLI.k = el.dataset.k; pintaClientes();
     const de = $('cliKs').querySelector(`.dchip[data-k="${CSS.escape(CLI.k)}"]`);
     if(de) de.focus({preventScroll:true});
   });
-  const rs = inc ? rotasInc(k, rotasAtuais()) : rotasAtuais();
-  $('dTit').textContent = `Clientes · ${rotuloInd(k)}`;
+  const rs = inc ? rotasInc(k, rotasAtuais()) : rotasAtuais(), ip = itemPbCli(k);
+  $('dTit').textContent = `Clientes · ${ip ? ip.rot : rotuloInd(k)}`;
   $('dSub').textContent = `${(document.querySelector(`.tab[data-g="${aba}"]`) || {}).title || ''} · `+
-    resumoInd(k, agrega(rs).ind[k]);
+    (ip ? resumoPb(ip, bPb(ip, rotasPb(ip, rs))) : resumoInd(k, agrega(rs).ind[k]));
   const rotas = rotasListas().filter(r=>temItemCli(k, r));
   const op = {chip: CLI.chip, q: CLI.q, aoDia: chip => { CLI.chip = chip; }};
-  if(ehVolume(k)) listaVolume(k, rotas, op);
+  if(ip) listaCobertura(k, rotas, listaPb(ip, op));
+  else if(ehVolume(k)) listaVolume(k, rotas, op);
   else if(k==='VENDAZERO') listaVendaZero(rotas, op);
   else listaCobertura(k, rotas, op);
 }

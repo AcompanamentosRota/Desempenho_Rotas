@@ -159,15 +159,17 @@ before(async () => {
   }
   // aba Prêmia Band (Parte PB): o 'inc' / 'incfech' com a CADERNO_ITENS da Prêmia montada (montaPremia: G1 com os itens de
   // cobertura e o faturamento, um B2B negativo; G2 com os de volume); 'pbbat' = tudo batido na G1 e na G2; 'pbsem' e
-  // 'pbfechsem' = sem a chave CADERNO_ITENS
+  // 'pbfechsem' = sem a chave CADERNO_ITENS; 'pbsemon' = o 'pb' com o online.json sem a itensCaderno (Parte PC)
   for(const [nome, origem, op] of [['pb', 'inc', {}], ['pbbat', 'inc', {bate: true}], ['pbsem', 'inc', {sem: true}],
-                                   ['pbfech', 'incfech', {}], ['pbfechsem', 'incfech', {sem: true}]]){
+                                   ['pbfech', 'incfech', {}], ['pbfechsem', 'incfech', {sem: true}],
+                                   ['pbsemon', 'inc', {semOnl: true}]]){
     const dir = path.join(tmp, nome);
     fs.mkdirSync(dir);
     const pp = JSON.parse(fs.readFileSync(path.join(DADOS[origem], 'payload.json'), 'utf-8'));
-    montaPremia(pp, op);
+    const oo = JSON.parse(fs.readFileSync(path.join(DADOS[origem], 'online.json'), 'utf-8'));
+    montaPremia(pp, op, oo);
     fs.writeFileSync(path.join(dir, 'payload.json'), JSON.stringify(pp));
-    fs.copyFileSync(path.join(DADOS[origem], 'online.json'), path.join(dir, 'online.json'));
+    fs.writeFileSync(path.join(dir, 'online.json'), JSON.stringify(oo));
     DADOS[nome] = dir;
   }
   // cobertura dos clientes de rotas eventuais (EV*): o 'inc' com a SL-EV coberta em CCTM 2L Pet (ICS GC), Campari (Novos
@@ -16867,8 +16869,12 @@ describe('Parte BF — Fechamentos dos 3 meses anteriores no Back Office', {skip
    montaPremia(p, op): a CADERNO_ITENS do sintético é rala (só SUCOS e DEL VALLE FRUT); aqui os itens da Prêmia ficam só
    na G1 (cobertura: Sprite Individual e B2B clientes; faturamento B2B com um Real NEGATIVO na G111) e na G2 (volume: Refri
    SS, Refri Sabores Zero, Sucos, Powerade, Artd KO), as outras rotas com null — uma rota "de mista" e uma "de segmentada".
-   op.bate = Real = Meta em todos os itens da G1 e da G2 (e no KS TT das rotas delas); op.sem = sem a chave. */
-function montaPremia(p, {bate = false, sem = false} = {}){
+   op.bate = Real = Meta em todos os itens da G1 e da G2 (e no KS TT das rotas delas); op.sem = sem a chave.
+   Etapa B (Parte PC): COBERTOS_CADERNO coerente com o Real das coberturas (os primeiros PVs do roster; G112 sem ninguém
+   em Sprite Individual = item com online e sem Real) e o online.json (o) com a itensCaderno da Prêmia: G111 Sprite
+   [1º PV, que já comprou, e o 3º, novo], B2B [2º PV], faturamento −300 (devolução); G112 Sprite [2º PV], faturamento
+   1.500 (no 'pbbat', +300: com a devolução a G111 não bateria); G211 Powerade 5 e Refri SS 4; G212 Refri SS 3. op.semOnl = o online.json sem a itensCaderno. */
+function montaPremia(p, {bate = false, sem = false, semOnl = false} = {}, o = null){
   if(sem){ delete p.CADERNO_ITENS; return; }
   const C = p.CADERNO_ITENS, R = C.ROTAS;
   const VOL = ['REFRI SS', 'REFRI SABORES ZERO', 'SUCOS', 'POWERADE', 'ARTD KO'], COB = ['SPRITE INDIVIDUAL', 'B2B'];
@@ -16886,11 +16892,26 @@ function montaPremia(p, {bate = false, sem = false} = {}){
     const x = poe(r);
     for(const [k, v] of Object.entries(vol)) x.v[iv(k)] = bate ? [v[0], v[0], v[2], v[3], v[0]] : [...v];
   }
+  const CC = p.COBERTOS_CADERNO = {}, pvs = r => (p.CLIENT_ROSTER[r] || []).map(c => c[0]);
   for(const r of rotasGc('G1')){
-    const x = poe(r);
-    x.c[ic('SPRITE INDIVIDUAL')] = bate ? [10, 10] : [10, 4];
-    x.c[ic('B2B')] = bate ? [8, 8] : [8, 3];
+    const x = poe(r), ro = pvs(r);
+    const sp = bate ? ro : r === 'G111' ? ro.slice(0, 2) : r === 'G112' ? [] : ro.slice(0, 1), b2 = bate ? ro : ro.slice(0, 1);
+    x.c[ic('SPRITE INDIVIDUAL')] = bate ? [10, 10] : [10, sp.length];
+    x.c[ic('B2B')] = bate ? [8, 8] : [8, b2.length];
     x.f[iff] = bate ? [5000, 5000] : r === 'G111' ? [5000, -1200] : [5000, 2500];
+    CC[r] = {...(sp.length ? {'SPRITE INDIVIDUAL': sp} : {}), ...(b2.length ? {B2B: b2} : {})};
+  }
+  if(o){
+    if(semOnl) delete o.itensCaderno;
+    else {
+      const I = o.itensCaderno = {IND_VOL: C.IND_VOL.slice(), IND_COB: C.IND_COB.slice(), IND_FAT: C.IND_FAT.slice(),
+                                  volume: {}, clientes: {}, faturamento: {}};
+      const [a1, , a3] = pvs('G111'), [, b2] = pvs('G112');
+      I.clientes.G111 = {'SPRITE INDIVIDUAL': [a1, a3], B2B: [pvs('G111')[1]]};
+      I.clientes.G112 = {'SPRITE INDIVIDUAL': [b2]};
+      I.faturamento = {G111: bate ? 300 : -300, G112: 1500};
+      I.volume = {G211: {POWERADE: 5, 'REFRI SS': 4}, G212: {'REFRI SS': 3}};
+    }
   }
   if(bate) for(const g of ['G1', 'G2']) for(const s of Object.values(p.DATA[g])) for(const d of Object.values(s)){
     const b = d.indicators['KS TT'];
@@ -16938,18 +16959,21 @@ describe('Parte PB — aba Prêmia Band e o selo BATEU! (KO, 09/12/2026)', {skip
       await filtra(page, {aba: 'ICS_GC'});
       assert.equal(ks, await page.$eval('#lista .ind[data-k="KS TT"] .cl', el => el.textContent.replace(/\s+/g, ' ')), onde);
     }
-    // B2B faturamento em R$ e negativo na G111 (devolução): Real e Diferença negativos, sem caixa Online
+    // B2B faturamento em R$ e negativo na G111 (devolução), com o online de hoje também negativo (−300): Real e Diferença
+    // (Real + online − Meta) negativos; caixa Online neutra com o R$ de hoje (Etapa B)
     await vaiPara(page, {perfil: 'rota', gc: 'G1', rota: 'G111'}, 'PREMIA');
     await filtra(page, {aba: 'PREMIA'});
     const fat = await page.$eval('#lista .ind[data-k="PB itf B2B"]', el => ({cl: [...el.querySelectorAll('.cl > div')].map(d => d.textContent.trim()).join(' '),
-      obox: !!el.querySelector('.obox'), obs: el.querySelector('.pbObs').textContent, big: el.querySelector('.big').textContent}));
-    assert.equal(fat.cl, "Meta R$ 5.000 Real R$ -1.200 Diferença R$ -6.200");
-    assert.deepEqual([fat.obox, fat.obs, fat.big], [false, 'online e lista de clientes: em construção (depende do gerador)', '▼-24%']);
-    // cobertura da chave: "faltam X hoje" pela conta do gap (R-COB-06), sem oportunidades
+      obox: el.querySelector('.cr .obox').textContent.replace(/\s+/g, ' ').trim(), big: el.querySelector('.big').textContent}));
+    assert.equal(fat.cl, "Meta R$ 5.000 Real R$ -1.200 Diferença R$ -6.500");
+    assert.deepEqual([fat.obox, fat.big], ['R$ -300online hoje', '▼-24%']);
+    // cobertura da chave: "faltam X hoje" pela conta do gap (R-COB-06), oportunidades = a agenda de hoje fora do
+    // COBERTOS_CADERNO, caixa Online com os clientes de hoje
     const sp = await page.$eval('#lista .ind[data-k="PB itc SPRITE INDIVIDUAL"]', el => [el.querySelector('.acao').textContent,
-      !!el.querySelector('.opo'), !!el.querySelector('.obox')]);
-    const gap = await page.evaluate(() => Math.ceil(10 * P.DIA_HOJE / P.TOTAL_DIAS_UTEIS) - 4);
-    assert.deepEqual(sp, [gap > 0 ? `faltam ${gap} hoje` : 'no ritmo', false, false]);
+      ((el.querySelector('.opo') || {}).textContent || ''), !!el.querySelector('.obox')]);
+    const [gap, opo] = await page.evaluate(() => [Math.ceil(10 * P.DIA_HOJE / P.TOTAL_DIAS_UTEIS) - 2,
+      CLIENTES_HOJE.G111.filter(c => !P.COBERTOS_CADERNO.G111['SPRITE INDIVIDUAL'].includes(c[0])).length]);
+    assert.deepEqual(sp, [gap > 0 ? `faltam ${gap} hoje` : 'no ritmo', opo ? `oportunidades do dia ${opo}` : '', true]);
     assert.deepEqual(erros, []);
     await ctx.close();
   });
@@ -16961,7 +16985,10 @@ describe('Parte PB — aba Prêmia Band e o selo BATEU! (KO, 09/12/2026)', {skip
     const rz = c.cards.find(x => x.key === 'PB itv REFRI SABORES ZERO'), rs = c.cards.find(x => x.key === 'PB itv REFRI SS');
     assert.deepEqual([rz.bateu, rz.selo, rs.bateu, rs.obox], [true, '✓ BATEU!', false, true]);
     assert.match(await page.textContent('.ind[data-k="PB itv REFRI SABORES ZERO"] .cr'), /Meta batida!/);
-    assert.match(await page.textContent('.ind[data-k="PB itv REFRI SS"] .cr'), /Meta do dia\s*30/);
+    // caixa Online = Σ itensCaderno.volume (4 + 3), vermelha abaixo da meta do dia (30, R-UI-11)
+    assert.equal(await page.$eval('.ind[data-k="PB itv REFRI SS"] .cr', el => [...el.querySelectorAll('.olab, .obox b, .obox span')]
+      .map(x => x.textContent.trim()).join(' ')), 'Online 7 meta do dia 30');
+    assert.equal(await page.getAttribute('.ind[data-k="PB itv REFRI SS"] .cr .obox', 'class'), 'obox no');
     // cascata: supervisões -> rotas (a linha da rota não abre clientes)
     await page.click('.ind[data-k="PB itv REFRI SS"]');
     assert.match(await page.textContent('#dTit'), /^Refri SS · /);
@@ -17038,7 +17065,7 @@ describe('Parte PB — aba Prêmia Band e o selo BATEU! (KO, 09/12/2026)', {skip
     ({page, ctx, erros} = await abre('pbfech', {entrar: 'dir'}));
     await filtra(page, {aba: 'PREMIA'});
     await confere(page, P, {nivel: 'dir'}, 'fechamento');
-    assert.match(await page.textContent('.ind[data-k="PB itv REFRI SS"] .cr'), /sem meta do dia no fechamento/);
+    assert.match(await page.textContent('.ind[data-k="PB itv REFRI SS"] .cr'), /online hoje/);
     // a cobertura segue o card do ICS GC no fechamento (a mesma conta do gap); o KS TT é o MESMO card
     const ksF = await page.$eval('#lista .ind[data-k="KS TT"] .cl', el => el.textContent);
     await filtra(page, {aba: 'ICS_GC'});
@@ -17069,6 +17096,184 @@ describe('Parte PB — aba Prêmia Band e o selo BATEU! (KO, 09/12/2026)', {skip
         const t = await page.$eval('.tab[data-g="PREMIA"]', el => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 1; });
         assert.ok(t, `${onde}: aba ativa visível`);
       }
+      assert.deepEqual(erros, []);
+      await ctx.close();
+    }
+  });
+});
+
+/* ---------- Parte PC — Prêmia Band, Etapa B: online, oportunidades, listas e "BATEU!" com o online (KO, 09/12/2026) ----------
+   Os itens da chave CADERNO_ITENS (coberturas Sprite Individual e B2B, faturamento B2B, os 5 de volume) com o online de
+   hoje do online.json (itensCaderno) e a compra do mês por cliente do payload (COBERTOS_CADERNO), pelas contas que o
+   painel já usa. Recontagem INDEPENDENTE em premia_invariantes.js (esperado/compara/listaPb). Variantes: 'pb' (montaPremia
+   com a itensCaderno), 'pbsemon' (online.json sem a chave), 'pbfech' (fechamento) e o online de outro dia (onlineCru). */
+describe('Parte PC — Prêmia Band: online, oportunidades, listas e BATEU! com o online (KO, 09/12/2026)', {skip: pular}, () => {
+  const CV = CV_INV.lePlanilhaCv(DIR_JS), PL = CAD_INV.lePlanilha(DIR_JS), ITENS = PB_INV.itensPb(CV, PL);
+  const P_ = nome => JSON.parse(fs.readFileSync(path.join(DADOS[nome], 'payload.json'), 'utf-8'));
+  const card = (page, k) => page.$eval(`#lista .ind[data-k="${k}"]`, el => ({onl: el.dataset.onl, ro: el.dataset.ro, bateu: el.dataset.bateu,
+    dif: el.querySelector('.dif').textContent.trim(), cr: [...el.querySelectorAll('.cr .olab, .cr .obox b, .cr .obox span')].map(x => x.textContent.trim()).join(' '),
+    cor: el.querySelector('.cr .obox').className, opo: ((el.querySelector('.opo') || {}).textContent || '')}));
+  const confere = async (page, P, esc, onde) => {
+    const ON = await page.evaluate(() => ONLINE), st = await page.evaluate(() => CONFIG.STATUS_INCLUI_ONLINE === true);
+    const e = PB_INV.esperado(P, ON, PB_INV.rotasEscopo(P, esc), ITENS, {statusOnline: st});
+    assert.deepEqual(PB_INV.compara(e, await page.evaluate(eval(PB_INV.LE_PB))), [], onde);
+    return e;
+  };
+
+  test('(1) caixa Online, Real ∪ online, oportunidades e Diferença com o online: G111, G112 (online sem Real), G1, G2 e a Diretoria', async () => {
+    const P = P_('pb');
+    const {page, ctx, erros} = await abre('pb', {entrar: {perfil: 'rota', gc: 'G1', rota: 'G111'}, aba: 'PREMIA'});
+    await filtra(page, {aba: 'PREMIA'});
+    await confere(page, P, {nivel: 'rota', rota: 'G111'}, 'G111');
+    // Sprite Individual na G111: Real 2 (1º e 2º PVs), online = 1º PV (já comprou) e 3º (novo) -> caixa 2, Real ∪ online 3
+    const sp = await card(page, 'PB itc SPRITE INDIVIDUAL');
+    assert.deepEqual([sp.onl, sp.ro, sp.dif], ['2', '3', 'Diferença -7']);
+    assert.match(sp.cr, /^Online 2 (meta do dia \d+|no ritmo)$/);
+    const b2 = await card(page, 'PB itc B2B');
+    assert.deepEqual([b2.onl, b2.ro, b2.dif], ['1', '2', 'Diferença -6']);
+    // volume: rota sem o item = card "Sem meta"; faturamento com o online negativo
+    assert.deepEqual((await card(page, 'PB itf B2B')).onl, '-300');
+    // G112: Sprite sem ninguém no Real e com um pedido hoje -> Real 0, Real ∪ online 1; oportunidades = a agenda inteira
+    await vaiPara(page, {perfil: 'rota', gc: 'G1', rota: 'G112'}, 'PREMIA');
+    await filtra(page, {aba: 'PREMIA'});
+    await confere(page, P, {nivel: 'rota', rota: 'G112'}, 'G112');
+    const s2 = await card(page, 'PB itc SPRITE INDIVIDUAL');
+    const agenda = await page.evaluate(() => CLIENTES_HOJE.G112.length);
+    assert.deepEqual([s2.onl, s2.ro, s2.opo], ['1', '1', agenda ? `oportunidades do dia ${agenda}` : '']);
+    for(const [entrar, esc] of [['dir', {nivel: 'dir'}], [{perfil: 'gc', gc: 'G1'}, {nivel: 'gc', gc: 'G1'}],
+                                [{perfil: 'gc', gc: 'G2'}, {nivel: 'gc', gc: 'G2'}], [{perfil: 'sv', gc: 'G1', sv: 'SV.G1.1'}, {nivel: 'sv', gc: 'G1', sv: 'SV.G1.1'}]]){
+      await vaiPara(page, entrar, 'PREMIA');
+      await filtra(page, {aba: 'PREMIA'});
+      const e = await confere(page, P, esc, JSON.stringify(entrar));
+      if(esc.gc === 'G2'){
+        const ps = e.itens.find(x => x.key === 'PB itv POWERADE');
+        assert.deepEqual([ps.onl, ps.ro], [5, ps.real + 5]);
+        const c = await card(page, 'PB itv POWERADE');
+        assert.equal(c.dif, `Diferença ${Math.round(ps.real + 5 - ps.meta).toLocaleString('pt-BR')}`);
+      }
+    }
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(2) "BATEU!" e "itens na meta" com o online: Real abaixo da meta e Real + online acima; sem o online, só o Real', async () => {
+    const P = P_('pb');
+    const {page, ctx, erros} = await abre('pb', {entrar: {perfil: 'rota', gc: 'G2', rota: 'G211'}, aba: 'PREMIA'});
+    await filtra(page, {aba: 'PREMIA'});
+    const antes = await confere(page, P, {nivel: 'rota', rota: 'G211'}, 'antes');
+    // Powerade na G211: Meta 40, Real 10; online 100 -> Real + online 110 >= 40: selo e +1 item na meta no topo
+    await page.evaluate(() => { ONLINE.itensCaderno.volume.G211.POWERADE = 100; render(); });
+    const depois = await confere(page, P, {nivel: 'rota', rota: 'G211'}, 'depois');
+    const c = await card(page, 'PB itv POWERADE');
+    assert.deepEqual([c.bateu, c.cor], ['1', 'obox ok']);
+    assert.equal(depois.topo.x, antes.topo.x + 1);
+    // B2B clientes na G111 (Meta 8, Real 1): com 7 pedidos novos hoje, a união chega a 8 = Meta
+    await vaiPara(page, {perfil: 'rota', gc: 'G1', rota: 'G111'}, 'PREMIA');
+    await filtra(page, {aba: 'PREMIA'});
+    await page.evaluate(() => { ONLINE.itensCaderno.clientes.G111.B2B = [P.COBERTOS_CADERNO.G111.B2B[0], 90001, 90002, 90003, 90004, 90005, 90006, 90007]; render(); });
+    await confere(page, P, {nivel: 'rota', rota: 'G111'}, 'B2B união');
+    assert.deepEqual(Object.values(await card(page, 'PB itc B2B')).slice(0, 3), ['8', '8', '1']);
+    // a Executiva e o Back Office não contam o online no "x / n" (só o card do topo das abas)
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(3) cascata das coberturas até o cliente (listaCobertura: roster − COBERTOS_CADERNO, riscado com o pedido de hoje); volume e R$ param na rota', async () => {
+    const P = P_('pb');
+    const {page, ctx, erros} = await abre('pb', {entrar: {perfil: 'gc', gc: 'G1'}, aba: 'PREMIA'});
+    await filtra(page, {aba: 'PREMIA'});
+    await page.click('#lista .ind[data-k="PB itc SPRITE INDIVIDUAL"]');
+    const ON = await page.evaluate(() => ONLINE);
+    // supervisões: cada linha x recontagem
+    const linhas = await page.$$eval('#dCorpo .cLin', ls => ls.map(l => ({nome: l.querySelector('.cNome b').textContent, ro: l.dataset.ro,
+      onl: l.dataset.onl, real: +l.dataset.real, clic: l.hasAttribute('data-i')})));
+    for(const l of linhas){
+      const rs = l.nome === 'Neutraliza' ? PB_INV.rotasEscopo(P, {nivel: 'neu', gc: 'G1'}) : PB_INV.rotasEscopo(P, {nivel: 'sv', gc: 'G1', sv: l.nome.split(' · ')[0]});
+      const e = PB_INV.esperado(P, ON, rs, [ITENS.find(i => i.key === 'PB itc SPRITE INDIVIDUAL')], {}).itens[0];
+      assert.deepEqual([+l.onl, +l.ro, l.real, l.clic], [e.onl, e.ro, e.real, true], l.nome);
+    }
+    await page.click('#dCorpo .cLin[data-i]');                // SV.G1.1 -> rotas
+    assert.ok(await page.$$eval('#dCorpo .cLin', ls => ls.length > 0 && ls.every(l => l.hasAttribute('data-i'))));
+    await page.click('#dCorpo .cLin[data-i]');                // G111 -> clientes
+    await page.click('#dLista .dchip[data-d="Todos"]');
+    const esp = PB_INV.listaPb(P, ON, ['G111'], 'SPRITE INDIVIDUAL').G111;
+    const t = await page.$$eval('#dLista .item', is => [is.length, is.filter(i => i.classList.contains('riscado')).length]);
+    assert.deepEqual(t, [esp.n, esp.riscados]);
+    assert.deepEqual(t, [1, 1]);                              // o 3º PV: não comprou no mês e pediu hoje
+    assert.match(await page.textContent('#dTit'), /^Sprite Individual · Rota G111/);
+    await page.keyboard.press('Escape');
+    // faturamento: as rotas não abrem clientes
+    await page.click('#lista .ind[data-k="PB itf B2B"]');
+    await page.click('#dCorpo .cLin[data-i]');
+    assert.ok(await page.$$eval('#dCorpo .cLin', ls => ls.length > 0 && ls.every(l => !l.hasAttribute('data-i'))));
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(4) botão Clientes: B2B clientes e Sprite Individual (os itens com COBERTOS_CADERNO) ao lado do KS TT; lista e busca', async () => {
+    const P = P_('pb');
+    const {page, ctx, erros} = await abre('pb', {entrar: {perfil: 'gc', gc: 'G1'}, aba: 'PREMIA'});
+    await filtra(page, {aba: 'PREMIA'});
+    await page.click('#btnClientes');
+    assert.deepEqual(await page.$$eval('#cliKs .dchip', b => b.map(x => [x.dataset.k, x.textContent])),
+      [['PB itc B2B', 'B2B · clientes'], ['PB itc SPRITE INDIVIDUAL', 'Sprite Individual'], ['KS TT', 'KS TT']]);
+    await page.click('#cliKs .dchip[data-k="PB itc B2B"]');
+    await page.click('#dLista .dchip[data-d="Todos"]');
+    const ON = await page.evaluate(() => ONLINE), rs = await page.evaluate(() => rotasListas().filter(r => temItemCli('PB itc B2B', r)));
+    const esp = Object.values(PB_INV.listaPb(P, ON, rs, 'B2B')).reduce((a, x) => [a[0] + x.n, a[1] + x.riscados], [0, 0]);
+    assert.deepEqual(await page.$$eval('#dLista .item', is => [is.length, is.filter(i => i.classList.contains('riscado')).length]), esp);
+    assert.equal(await page.textContent('#dTit'), 'Clientes · B2B · clientes');
+    // busca pelo PV de quem pediu hoje
+    const pv = String(ON.itensCaderno.clientes.G111.B2B[0]);
+    await page.fill('#cliQ', pv);
+    assert.equal(await page.$$eval('#dLista .item', is => is.length), 1);
+    await page.keyboard.press('Escape');
+    // nas outras abas os agrupadores do botão não mudam
+    await filtra(page, {aba: 'ICS_GC'});
+    await page.click('#btnClientes');
+    assert.ok(!(await page.$$eval('#cliKs .dchip', b => b.map(x => x.dataset.k))).some(k => /^PB /.test(k)));
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(5) sem itensCaderno, online de outro dia e fechamento: caixa "—" / só o online do dia, Diferença e selo só com o Real', async () => {
+    for(const [nome, op, onde] of [['pbsemon', {}, 'sem a chave'], ['pb', {onlineCru: true}, 'online de outro dia']]){
+      const P = P_(nome);
+      const {page, ctx, erros} = await abre(nome, {entrar: {perfil: 'rota', gc: 'G1', rota: 'G111'}, aba: 'PREMIA', ...op});
+      await filtra(page, {aba: 'PREMIA'});
+      const e = await confere(page, P, {nivel: 'rota', rota: 'G111'}, onde);
+      assert.ok(e.itens.filter(x => x.fonte !== 'ind' && !x.off).every(x => x.onl == null && x.ro == null), onde);
+      const sp = await card(page, 'PB itc SPRITE INDIVIDUAL');
+      assert.deepEqual([sp.onl, sp.ro, sp.dif], ['', '', 'Diferença -8'], onde);
+      assert.match(sp.cr, /^Online — meta do dia \d+$/, onde);
+      assert.match((await card(page, 'PB itf B2B')).cr, /^Online — online hoje$/, onde);
+      // a lista continua (COBERTOS_CADERNO), sem riscado
+      await page.click('#lista .ind[data-k="PB itc SPRITE INDIVIDUAL"]');
+      await page.click('#dLista .dchip[data-d="Todos"]').catch(() => null);
+      assert.deepEqual(erros, [], onde);
+      await ctx.close();
+    }
+    // fechamento: a caixa mostra só o online de hoje ("online hoje"), sem Real + online no selo nem na Diferença
+    const P = P_('pbfech');
+    const {page, ctx, erros} = await abre('pbfech', {entrar: {perfil: 'gc', gc: 'G2'}, aba: 'PREMIA'});
+    await filtra(page, {aba: 'PREMIA'});
+    await confere(page, P, {nivel: 'gc', gc: 'G2'}, 'fechamento');
+    const rs = await card(page, 'PB itv REFRI SS');
+    assert.deepEqual([rs.onl, rs.ro, rs.cr, rs.cor], ['7', '', 'Online 7 online hoje', 'obox nd']);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(6) KS TT da Prêmia e as outras abas: o mesmo HTML do card do ICS GC; 360/390/1000/1440 px sem rolagem lateral nem número cortado', async () => {
+    for(const largura of [360, 390, 1000, 1440]){
+      const {page, ctx, erros} = await abre('pb', {entrar: {perfil: 'gc', gc: 'G1'}, largura, aba: 'PREMIA'});
+      await filtra(page, {aba: 'PREMIA'});
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${largura}: rolagem lateral`);
+      const cortes = await page.$$eval('#lista .ind .big, #lista .ind .cl div, #lista .ind .obox b, #lista .ind .opo',
+        els => els.filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent));
+      assert.deepEqual(cortes, [], String(largura));
+      await page.click('#lista .ind[data-k="PB itc SPRITE INDIVIDUAL"]');
+      assert.ok(await page.evaluate(() => document.getElementById('drw').scrollWidth <= document.getElementById('drw').clientWidth + 1), `${largura}: gaveta`);
       assert.deepEqual(erros, []);
       await ctx.close();
     }

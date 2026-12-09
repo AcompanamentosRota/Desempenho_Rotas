@@ -7,8 +7,12 @@
    - itensPb(cv, pl): os itens do programa PREMIA BAND, na ordem da planilha, um por par (fonte, chave); key = a do card.
    - rotasEscopo(P, esc): as rotas que o painel soma em cada escopo ({nivel:'dir'} | {nivel:'gc', gc: 'G1' | 'IT+MO'} |
      {nivel:'sv', gc, sv} | {nivel:'neu', gc} | {nivel:'rota', rota}).
-   - esperado(P, ON, rotas, itens, op): por item, Meta, Real, tendência e meta do dia (volume), rotas com o item, Real + online
-     (só o KS TT tem online) e o selo; e o card do topo (x / n itens na meta). op.statusOnline = CONFIG.STATUS_INCLUI_ONLINE.
+   - esperado(P, ON, rotas, itens, op): por item, Meta, Real, tendência e meta do dia (volume), rotas com o item, o online de
+     hoje e o Real + online (KS TT: online.json do painel; os itens da chave, desde a Etapa B: itensCaderno do online.json,
+     a cobertura pela união com o COBERTOS_CADERNO), as oportunidades do dia (agenda de hoje fora do COBERTOS_CADERNO) e o
+     selo; e o card do topo (x / n itens na meta). op.statusOnline = CONFIG.STATUS_INCLUI_ONLINE.
+   - listaPb(P, ON, rotas, chave): a lista de clientes de uma cobertura da chave (roster − COBERTOS_CADERNO) por rota, com
+     quantos estão riscados (pedido de hoje); só contagens.
    - LE_PB: texto de uma função para o page.evaluate, que lê os cards e o card do topo (só data-* e textos).
    - compara(esp, tela): a lista das diferenças (vazia = igual). Nunca nome nem PV de cliente: só chaves e totais.
    - bateuNn(P, ON, rotas, ks) / LE_BATEU: o selo nos cards de Novos Negócios e Todos a Bordo (cobertura: clientes distintos
@@ -16,6 +20,30 @@
 'use strict';
 
 const FONTES = {itv: {campo: 'v', tab: 'IND_VOL'}, itc: {campo: 'c', tab: 'IND_COB'}, itf: {campo: 'f', tab: 'IND_FAT'}};
+const ONL = {itv: 'volume', itc: 'clientes', itf: 'faturamento'};
+// online de hoje do item da chave nas rotas (null sem o dado: sem online, sem itensCaderno, item fora das IND_*)
+function onlChave(ON, it, rs){
+  const I = ON && ON.itensCaderno;
+  if(!I || !Array.isArray(I[FONTES[it.fonte].tab]) || !I[FONTES[it.fonte].tab].includes(it.chave) || !I[ONL[it.fonte]]) return null;
+  let t = 0;
+  for(const r of rs){
+    if(it.fonte === 'itf') t += I.faturamento[r] || 0;
+    else if(it.fonte === 'itv') t += (I.volume[r] || {})[it.chave] || 0;
+    else t += ((I.clientes[r] || {})[it.chave] || []).length;
+  }
+  return t;
+}
+const pvsHoje = (ON, it, r) => ((((ON || {}).itensCaderno || {}).clientes || {})[r] || {})[it.chave] || [];
+const cobCad = (P, it, r) => ((P.COBERTOS_CADERNO || {})[r] || {})[it.chave] || [];
+function listaPb(P, ON, rotas, chave){
+  const it = {fonte: 'itc', chave}, out = {};
+  for(const r of rotas){
+    const ja = new Set(cobCad(P, it, r)), hoje = new Set(pvsHoje(ON, it, r));
+    const l = ((P.CLIENT_ROSTER || {})[r] || []).filter(c => !ja.has(c[0]));
+    out[r] = {n: l.length, riscados: l.filter(c => hoje.has(c[0])).length};
+  }
+  return out;
+}
 const disp = b => !!b && !b.unavailable;
 
 function itensPb(cv, pl){
@@ -55,7 +83,8 @@ function esperado(P, ON, rotas, itens, op){
   const out = [];
   for(const it of itens){
     const e = {key: it.key, fonte: it.fonte};
-    let rs = [], meta = 0, real = 0, tend = 0, md = null, ro = null;
+    let rs = [], meta = 0, real = 0, tend = 0, md = null, ro = null, onl = null, opo = null;
+    const reais = {};
     if(it.fonte === 'ind'){
       rs = rotas.filter(r => disp(((nos[r] || {}).indicators || {})[it.chave]));
       for(const r of rs){ const b = nos[r].indicators[it.chave]; meta += b.meta || 0; real += b.real || 0; }
@@ -72,14 +101,24 @@ function esperado(P, ON, rotas, itens, op){
       for(const r of rotas){
         const par = i < 0 ? null : (((C.ROTAS || {})[r] || {})[FONTES[it.fonte].campo] || [])[i];
         if(par == null) continue;
-        rs.push(r); meta += par[0] || 0; real += par[1] || 0;
+        rs.push(r); meta += par[0] || 0; real += par[1] || 0; reais[r] = par[1] || 0;
         if(it.fonte === 'itv'){ tend += par[4] || 0; if(par[3] != null) md = (md || 0) + par[3]; }
       }
+    }
+    if(it.fonte !== 'ind' && rs.length){
+      onl = onlChave(ON, it, rs);
+      const temCob = !!P.COBERTOS_CADERNO;
+      if(online && onl != null && (it.fonte !== 'itc' || temCob)){
+        if(it.fonte !== 'itc') ro = real + onl;
+        else { ro = 0; for(const r of rs){ const ja = new Set(cobCad(P, it, r)); ro += reais[r] + pvsHoje(ON, it, r).filter(pv => !ja.has(pv)).length; } }
+      }
+      if(it.fonte === 'itc') opo = !temCob ? 0 : rs.reduce((a, r) => { const ja = new Set(cobCad(P, it, r));
+        return a + ((P.CLIENTES_HOJE || {})[r] || []).filter(c => !ja.has(c[0])).length; }, 0);
     }
     e.n = rs.length;
     e.nRotas = vis(rs) < vis(rotas) ? vis(rs) : null;      // "· n rotas" só quando nem todas têm o item
     if(!rs.length){ e.off = true; out.push(e); continue; }
-    Object.assign(e, {off: false, meta, real, ro});
+    Object.assign(e, {off: false, meta, real, ro, onl, opo});
     if(it.fonte === 'itv'){ e.tend = fech ? null : tend; e.md = fech ? null : md; }
     e.bateu = meta > 0 && (ro == null ? real : ro) >= meta;
     e.naMeta = meta > 0 && (real >= meta || (!!op.statusOnline && ro != null && ro >= meta));
@@ -99,7 +138,9 @@ const LE_PB = `() => {
     return {key: c.dataset.k, off: false, meta: num(c.dataset.meta), real: num(c.dataset.real), tend: num(c.dataset.tend),
       md: num(c.dataset.md), bateu: !!c.querySelector('.acao.bateu'), nRotas: nr ? Number(nr) : null,
       selo: (c.querySelector('.bateuSelo') || {}).textContent || '', falta: !!c.querySelector('.acao.falta'),
-      constr: !!c.querySelector('.pbObs'), obox: !!c.querySelector('.cr .obox'), opo: !!c.querySelector('.opo')};
+      onl: num(c.dataset.onl), ro: num(c.dataset.ro), constr: /em construção/.test(c.textContent),
+      obox: !!c.querySelector('.cr .obox'), oboxNum: ((c.querySelector('.cr .obox b') || {}).textContent || '').trim(),
+      opo: !!c.querySelector('.opo'), opoN: Number(((c.querySelector('.opo') || {}).textContent || '').match(/oportunidades do dia (\\d+)/)?.[1] || 0)};
   });
   const nr = document.getElementById('nRitmo').textContent.match(/(\\d+)\\s*\\/\\s*(\\d+)/);
   const st = document.getElementById('stRitmo');
@@ -122,9 +163,16 @@ function compara(e, t){
     if(c.bateu !== x.bateu) dif.push(`${x.key}: BATEU! ${c.bateu} x ${x.bateu}`);
     if(c.bateu && c.selo !== '✓ BATEU!') dif.push(`${x.key}: selo "${c.selo}"`);
     if(c.bateu && c.falta) dif.push(`${x.key}: "faltam" junto do selo`);
-    // os itens da chave: sem caixa Online, sem oportunidades, com a linha "em construção" (o volume tem a caixa da meta do dia)
-    if(x.fonte !== 'ind' && !c.constr) dif.push(`${x.key}: sem a linha "em construção"`);
-    if((x.fonte === 'itc' || x.fonte === 'itf') && c.obox) dif.push(`${x.key}: caixa Online`);
+    // os itens da chave (Etapa B): caixa Online com o online do itensCaderno ("—" sem ele), Real + online, oportunidades
+    if(x.fonte !== 'ind'){
+      if(c.constr) dif.push(`${x.key}: ainda "em construção"`);
+      if(!c.obox) dif.push(`${x.key}: sem caixa Online`);
+      if(!perto(c.onl, x.onl)) dif.push(`${x.key}: online ${c.onl} x ${x.onl}`);
+      if(!perto(c.ro, x.ro)) dif.push(`${x.key}: Real + online ${c.ro} x ${x.ro}`);
+      if(x.onl == null && c.oboxNum !== '—') dif.push(`${x.key}: caixa "${c.oboxNum}" sem online`);
+      if(x.fonte === 'itc' && c.opoN !== x.opo) dif.push(`${x.key}: oportunidades ${c.opoN} x ${x.opo}`);
+      if(x.fonte !== 'itc' && c.opo && x.fonte !== 'itv') dif.push(`${x.key}: oportunidades no card`);
+    }
   }
   const tp = t.topo;
   if(tp.rot !== 'Itens na meta') dif.push(`topo: rótulo "${tp.rot}"`);
@@ -154,4 +202,5 @@ function bateuCob(P, ON, k, rs){
 const LE_BATEU = `() => Object.fromEntries([...document.querySelectorAll('#lista .ind[data-k]')].map(c => [c.dataset.k,
   {bateu: !!c.querySelector('.acao.bateu'), falta: !!c.querySelector('.acao.falta')}]))`;
 
-module.exports = {itensPb, cargosPb, rotasEscopo, esperado, LE_PB, compara, bateuCob, LE_BATEU, FONTES, noDe, virtual, neutra};
+module.exports = {itensPb, cargosPb, rotasEscopo, esperado, LE_PB, compara, bateuCob, LE_BATEU, FONTES, noDe, virtual, neutra,
+  listaPb, onlChave};
