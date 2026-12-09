@@ -1433,6 +1433,27 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   recontagem INDEPENDENTE em `frontend/tests/premia_invariantes.js`: `itensPb`, `rotasEscopo`, `esperado`, `LE_PB`,
   `compara`, `bateuCob`, `LE_BATEU`) e o bloco "Prêmia Band e o selo BATEU! com dado real" do `conferencia_real.test.js`
   (recontagem, KS TT = ICS, = Caderno de GC/SV, selo; antes x depois contra `2317f03`; larguras).
+- **Cards por segmento: mista x segmentada e o "puxa a média" (KO, 09/12/2026; README, "Cards por segmento"; proposta de
+  regra nova R-ESC-xx; só front, `app.js` seção "itens por segmento" e uma regra no `ritmo.js`)**: ICS GC, Novos Negócios,
+  Todos a Bordo e Prêmia Band mostram os itens do programa da aba na planilha (`itensProg`, `PROG_ABA`; as duas planilhas,
+  só LIDAS) no segmento da unidade (`segsUnid`): ICS GC = o da GERÊNCIA em todos os níveis (soma todas as rotas, R-COB-10);
+  incentivos = o da PRÓPRIA unidade (rota `escoposRota` → sv → gc; sv → gc; gerência/grupo/Diretoria = os das
+  supervisões, senão o da gerência), os dois segmentos no escopo = os itens dos dois e cada item soma só as rotas cujo
+  segmento (`segSomaRota` = o da supervisão, senão o da gerência) é o dele (`rotasSegItem`; escopo de rota = ela mesma).
+  `itensAba(aba, u)` = a lista (null = a de antes: sem planilha, aba fora das quatro ou sem segmento); fonte `ind` = card do
+  painel, `itv/itc/itf` = card da `CADERNO_ITENS` (`cardPb`); Venda Zero/Imperdoáveis ficam (`fora`). Cascata (`CASC.segf`,
+  `segfDe`), Clientes (`agrupadoresCli`, `temItemCli`), selo, "x / n" (`parItem`) e quadrinhos da busca (`grupoBusca`)
+  seguem. Item fora do segmento não aparece. "Puxa a média" (`piorSv`): por unidade, os itens de cobertura do painel que
+  a aba mostra para ela; sem nenhum com meta > 0 = fora do ranking (a AT, segmentada, no ICS GC). Ritmo (`montaRitmo`):
+  coluna sem cobertura com meta > 0 (fora a VZ) fora do ranking e `icsDoGc` (página de gerência sem cobertura do ICS GC
+  no segmento dela na planilha = sem "Puxando"; lê `CAD_PLANILHA` com `typeof`, a função continua pura). NÃO mudam:
+  Volume, Executiva, Resumo, Prioridades, Back Office, Caderno (nos escopos mistos o total de um incentivo neles soma todas
+  as rotas e o card só as do segmento). Dúvida em aberto: a linha `EISENBAHN` do Todos a Bordo da mista na planilha (o
+  card Eisenbahn do ICS aparece no TaB). **Testes**: Parte SG do front.test.js (`segmento_invariantes.js`, recontagem
+  INDEPENDENTE; variante 'seg' = o 'pb' + `montaSegmento`; antes x depois contra `b5ada6c`, `REF_PRE_SEG`). As Partes de
+  antes do segmento que testam a mecânica das abas ou comparam os cards com a Executiva/Resumo/fronts antigos (B e D foram
+  ajustadas, e o (j) da AQ; L, PB, PC, V, W, AF, AG, AH, AL, AU, AX, AY rodam com `comTrocaPadrao(SEM_SEG)`: o `caderno_planilha.js` servido com
+  `"escopos": {}`, o caminho "sem segmento", byte a byte o de antes). `premia_invariantes.esperado` ganhou `op.rotasItem`.
 - **Front**: Diretoria: filtro "Todas as gerências" ou uma delas (`sel.dgc`, separado do `sel.gc` da Gerência; volta
   para "Todas" ao reabrir a Diretoria). Cards abrem a cascata única (`abreIndicador` → `pintaCascata`): gerências →
   supervisões → rotas → clientes; com uma gerência no filtro da Diretoria, começa nas supervisões dela

@@ -1143,16 +1143,46 @@ Karen: **online cujo dia de trabalho não é o de hoje é tratado como "sem onli
       hoje"), sem somar ao Real. Sem `COBERTOS_CADERNO` (payload antigo): sem união, oportunidades nem lista.
     - Cascata: as coberturas descem até o cliente; volume e R$ param na rota. Linha = a do ICS (Meta · Real | Real +
       Online | % | Dif | Online · meta do dia).
-  - "· n rotas" no título quando nem todas as rotas do escopo têm o item. **Premissa**: a chave não separa mista e
-    segmentada (os itens de volume vêm em quase todas as rotas), então o escopo soma TODAS as rotas com o item, como a
-    folha do Caderno (KS TT da Prêmia = KS TT do ICS e as somas = os cartões do Caderno de GC e SV, conferido com dado
-    real). Um filtro pelo segmento seria uma troca numa função só (`rotasPb`).
+  - "· n rotas" no título quando nem todas as rotas do escopo têm o item. Desde 09/12/2026 os itens e as rotas seguem o
+    **segmento** (bloco "Cards por segmento" logo abaixo): `rotasPb` = as rotas do escopo com o item E do segmento dele.
   - Card do topo "x / n itens na meta" + Status, como no Todos a Bordo; o selo "✓ BATEU!" por item.
   - Fechamento (R-MES-08): sem tendência e meta do dia; sem a chave no fechamento, um card "Indisponível no
     fechamento"; payload sem `CADERNO_ITENS` fora do fechamento = sem a aba.
   - Executiva, Resumo, Painel de Ritmo e Back Office **não** trazem a Prêmia Band (precisariam: na Executiva, uma aba nas
     Coberturas por unidade com os itens da chave; no Resumo, um bloco com a soma por coluna; no Ritmo, as linhas na
     página; no BO, uma tabela por categoria — cada uma é etapa própria).
+- **Cards por segmento: mista x segmentada (KO, 09/12/2026; só front; proposta de regra nova R-ESC-xx, número a definir)**: as abas
+  **ICS GC, Novos Negócios, Todos a Bordo e Prêmia Band** mostram os itens que a **planilha de segmentação** dá ao
+  programa da aba (`caderno_planilha.js` + `caderno_planilha_cv.js`, os mesmos arquivos do Caderno; `itensProg`), no
+  segmento da unidade (`escopos` / `escoposRota`, `MISTA` | `SEGMENTADA`); fonte `ind` = o card do painel, fontes
+  `itv`/`itc`/`itf` = o card da chave `CADERNO_ITENS` (a mesma máquina da Prêmia Band, pelo NOME).
+  - **ICS GC = o segmento da GERÊNCIA**, em todos os níveis abaixo dela (a SV.AN.1, segmentada numa gerência mista, mostra
+    os itens da mista), e cada item soma **todas** as rotas do escopo (R-COB-10).
+  - **Incentivos (Novos Negócios, Todos a Bordo, Prêmia Band) = o segmento da PRÓPRIA unidade**: rota = `escoposRota`
+    (sem ele, o da supervisão; sem ele, o da gerência); supervisão = o dela (sem ele, o da gerência); gerência, grupo e
+    Diretoria = os das supervisões (sem nenhum, o da gerência). **Escopo com os dois segmentos mostra os itens dos dois**
+    e cada item soma **só as rotas das unidades do segmento dele** (`rotasSegItem`; PREMISSA: a supervisão da rota decide,
+    sem segmento a gerência; no escopo de uma rota, ela mesma). Rota sem segmento (Neutraliza, virtuais, Cokenet, EV*)
+    entra nos totais pelo segmento da supervisão/gerência e não decide itens.
+  - Item fora do segmento **não aparece** (nem "Sem meta"). Venda Zero e Imperdoáveis (fora da planilha) ficam no ICS GC
+    como antes. Ordem: a do `GROUPS` da aba e depois a da planilha. Card de volume com o mesmo rótulo de um de cobertura
+    ganha " · volume" (Eisenbahn, Cervejas). A cascata (`CASC.segf`), o botão Clientes, o selo "BATEU!", o "x / n itens
+    na meta" e os quadrinhos da busca seguem os mesmos itens e rotas.
+  - **Sem a planilha ou sem os segmentos** (`escopos` vazio): as listas e as somas de antes, byte a byte (Parte SG).
+  - **O que NÃO muda**: aba Volume, Executiva (inclusive as Coberturas por unidade), Resumo, Painel de Ritmo (fora o
+    "Puxando a média", abaixo), Prioridades, Back Office e Caderno. Consequência conhecida: nos escopos mistos, o total
+    de um incentivo na Executiva e no Resumo (todas as rotas) fica diferente do card (só as rotas do segmento do item);
+    a folha do Caderno da GC também soma todas as rotas da gerência e usa só o segmento da GC.
+  - **Dúvida em aberto (planilha)**: a linha `EISENBAHN` do bloco Todos a Bordo (mista) aponta para a cobertura do ICS GC,
+    então o card Eisenbahn aparece também no Todos a Bordo da mista (5 → 6 itens e o "x / n"); se ela deveria ser o
+    Eisenbahn 600ml, é a planilha que muda (o front segue a linha).
+- **"Puxa a média" só com cobertura que valha para a unidade (KO, 09/12/2026; regra geral)**: unidade **sem nenhum item
+  de cobertura com meta** no escopo fica **fora do ranking** — no painel (`piorSv`, por aba: os itens de cobertura do
+  painel que a aba mostra PARA a unidade, pela regra acima) e no **"Puxando a média" do Painel de Ritmo** (coluna sem
+  cobertura com meta > 0 fora do ranking, a Venda Zero não conta; e a página de uma gerência cujo segmento não tem
+  cobertura do ICS GC na planilha não aponta ninguém, `icsDoGc` em ritmo.js). A **AT** (segmentada) nunca é apontada
+  no ICS GC nem no Ritmo; em Novos Negócios ela tem itens de cobertura da segmentada com meta (Campari, Aperol, Dreher)
+  e continua no ranking como as outras (hoje, no ritmo). As Prioridades de hoje não mudam.
 - **Del Valle Frut** (agrupador "Del Valle Frut"): card de volume só na G2 (inclusive por supervisor e rota), com
   as mesmas regras de volume e nunca somado aos 5 agrupadores; fora do Resumo e da Diretoria. Sem META_VOLUME
   nem META_NEG do agrupador na G2, o card não aparece e o gerador avisa no log.
