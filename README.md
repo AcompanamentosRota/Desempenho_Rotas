@@ -3155,6 +3155,111 @@ macros** nos dois horários (às 11:18 nenhuma nota de 04/12 havia sido faturada
 em toda a BAND (03/12, G3, 1,0 cx no online contra 8,1 cx na nota) — ou seja, o pedido faturado **sai** da linha
 'WF Online' e não há dupla contagem.
 
+### Online de hoje dos itens da planilha (`itensCaderno`) e a compra do mês por cliente (`COBERTOS_CADERNO`; seção E19)
+
+**Etapa A da aba Prêmia Band, 09/12/2026.** A aba Prêmia Band (PR #89) nasceu sem **caixa Online**, sem
+**oportunidades do dia** e sem **lista de clientes** nos itens que não são do painel — a linha "online e lista de
+clientes: em construção (depende do gerador)" é esta etapa. Esses itens só tinham **Meta e Real por rota**, na
+chave `CADERNO_ITENS`. São oito (o KS TT já tem tudo: é item do ICS GC):
+
+| medida | itens |
+|---|---|
+| cobertura (clientes) | SPRITE INDIVIDUAL, B2B |
+| faturamento (R$) | B2B |
+| volume | POWERADE, SUCOS, ARTD KO, REFRI SS, REFRI SABORES ZERO |
+
+**Nenhuma tela lê as duas chaves nesta etapa** — a tela vem na Etapa B, como já acontece com `negHoje`,
+`PRE_VENDA`, `MES_ANT_CHEIO`, `CADERNO_ITENS` e `CADERNO_CLIENTES`. **Nenhuma chave existente muda de forma ou
+de valor** (provado byte a byte com o mesmo cache nos dois lados).
+
+#### `itensCaderno` (online.json; `gerador/itens_online.py`)
+
+A **última** chave do `online.json`, opcional, depois do `gdmCliente`. Forma **esparsa** (só rota que tem
+pedido hoje), como o `volume` e o `clientes` de hoje:
+
+    {"IND_VOL": [...], "IND_COB": [...], "IND_FAT": ["B2B"],
+     "volume":        {rota: {item: cx}},
+     "volumeCliente": {rota: {pv: {item: cx}}},
+     "clientes":      {rota: {item: [PVs]}},
+     "faturamento":   {rota: R$}}
+
+As três `IND_*` são as **mesmas tabelas de índice** da `CADERNO_ITENS` (`M.INDICADORES_CADERNO_ITENS_VOL/COB/FAT`:
+só crescem no fim), e a chave traz **todos** os itens da `CADERNO_ITENS`, não só os oito: é a mesma consulta (a
+lista de agrupadores entra num `or` do `$filter`) e a tela do Caderno de Vendas já precisa do resto.
+
+**A regra do online é a de hoje, sem nada novo** (R-VOL-16/R-VOL-17, R-COB-03):
+
+    FONTE eq 'WF Online' and SITUACAO_Pedido eq 'Inc. e Exp.' and DATA_MOVIMENTO gt <DATA_ONTEM>
+
+O corte de data sai do **mesmo** `fontes.filtro_online_depois` do painel (com `FONTE eq 'WF Online'` ao lado, o
+termo `(FONTE ne 'WF Online' or DATA gt X)` se reduz a `DATA gt X`): a regra mora num lugar só. `DATA_ONTEM` nulo
+= sem corte, como no painel; a data **só no `$filter`, nunca no groupby**.
+
+- **volume**: Σ `FX_VOL_PADRAO_WF_ONLINE` por rota e por cliente, como o `volume` e o `volumeCliente` de hoje —
+  **sem exigir `Cob Online`** (R-VOL-06), com o agrupador **exato** de cada item (o `AGRUPADOR` da `CADERNO_ITENS`).
+- **cobertura**: clientes **distintos** com `FX_COBERTURA_WF_ONLINE` > 0 na rota da venda (R-COB-03). O **KS TT
+  não é filtrado aqui** (não é item desta chave; quem filtra os 4 segmentos é o painel).
+- **B2B**: a mesma cobertura, mas por `ORIGEM_Pedido eq 'B2B'` e **sem agrupador no groupby** (com agrupador a
+  mesma venda se repete nos ~750 agrupadores sobrepostos e o faturamento sairia somado muitas vezes), como as duas
+  consultas de B2B do `caderno_itens.py`. Sem `ORIGEM_Pedido` no `$metadata`, os dois itens de B2B ficam fora da
+  chave, com aviso — nunca outra conta.
+- **faturamento (R$)**: Σ **`FX_VL_FATURAMENTO_WF_ONLINE`** dos pedidos de origem B2B — a medida 'WF Online' que
+  espelha a `FX_VL_FATURAMENTO_REALIZADO` do mês, como a `FX_COBERTURA_WF_ONLINE` espelha a cobertura e a
+  `FX_VOL_PADRAO_WF_ONLINE` o volume. **Conferida no `$metadata` em 09/12/2026** (`Edm.Decimal`). Sem ela, o
+  faturamento fica fora da chave, com aviso. **Pode ser negativo** (devolução), como o faturamento do mês.
+- **Rotas EV\* ficam fora**, como no online de hoje do painel: as rotas ocultas `{GC}-EV` existem no Real e na
+  cobertura do mês, nunca no online (`fontes._itens_online_so_painel` descarta tudo o que não é rota do painel,
+  junto do `so_painel` de sempre).
+- **Rota sem pedido do item hoje** simplesmente não aparece (forma esparsa). Quem diz se a rota **tem** o item é a
+  `CADERNO_ITENS` do payload (`null` = sem o item), que é a chave em que a disponibilidade já vive; gravar `null`
+  ou 0 por rota × item num arquivo que o front recarrega a cada ciclo custaria peso sem informação nova.
+- **Rodada só-online** (`--so-online`): a chave entra também lá (as consultas são as mesmas, com o `DATA_ONTEM`
+  do cálculo local, como o resto do online dessa rodada).
+- **Fechamento**: nada de especial — o online continua sendo o de hoje (R-MES-08), e é o mês de hoje que as duas
+  consultas usam.
+- **Falha**: as duas consultas rodam em threads **daemon** com limite próprio (`M.ITENS_ONLINE_LIMITE_S`, 45 s) e
+  no máximo `itens_online.SIMULTANEAS` (2) em voo. Falha, estouro de tempo ou valor não finito = a chave fica
+  **fora** com aviso e a rodada segue, sem mexer em nenhuma chave existente (nem no `volume`/`clientes` de hoje).
+
+#### `COBERTOS_CADERNO` (payload.json; `caderno_itens.cobertos_caderno`)
+
+A **última** chave do `payload.json`, opcional, depois da `CADERNO_CLIENTES` e fora de `CHAVES_PAYLOAD`:
+`{rota: {item: [PVs]}}`, no molde do `COBERTOS`, só para as duas coberturas **SPRITE INDIVIDUAL** e **B2B**
+(`M.ITENS_CADERNO_COBERTOS`) — é a carteira inteira da rota, para a lista "quem já comprou / quem falta" e as
+oportunidades do dia. **Nenhuma consulta nova**: sai da mesma consulta de cobertura por cliente que a
+`CADERNO_ITENS` já faz (mesma regra: `FX_COBERTURA_REALIZADO` > 0, sem NF cancelada, pela **rota da venda**, EV\*
+na rota oculta `{GC}-EV`), então `len(PVs)` **é** o Real daquele item na `CADERNO_ITENS` rota por rota.
+
+**Os volumes por cliente dos itens não existem no payload**: o `VOLUME_CLIENTE` só tem os 6 macros (5 + Del Valle
+Frut). Trazer o Real do mês por cliente dos cinco itens de volume seria uma consulta a mais (rota × cliente ×
+agrupador no mês) e, pelo que o `volumeCliente` dos itens pesou no online (189 KB para 1.760 clientes de um dia),
+a carteira inteira ficaria na casa de **1,5 a 2,5 MB** no payload — num arquivo que hoje tem 7,46 MB, com limite
+de atenção em 8 MB. **Não entra nesta etapa**: se a Etapa B precisar do Real por cliente desses itens, é decisão
+e PR próprios.
+
+#### Validação (só avisos)
+
+`validacao._itens_online` (no `validar_online`) e `_cobertos_caderno` (no `validar_payload`) **só avisam**: volume
+online do item maior que o do macro dele (`M.MACRO_DO_ITEM_CADERNO`, por rota × item e na BAND), cliente da
+cobertura online fora do `QUALQUER` da rota, rota fora do payload e `len(PVs)` diferente do Real da
+`CADERNO_ITENS`. Erro só com valor não finito.
+
+#### Seção E19 do `conferir_tendencia.py`
+
+Com rede, dentro do `conferir()` (depois da E18), rodando as **próprias funções do gerador**:
+
+- **E19a** as duas consultas da chave (filtros, linhas, segundos) + a consulta dos **macros** de volume (só a E19
+  faz essa, para o item × macro na fonte), e as rotas EV\* e fora do painel que ficam de fora.
+- **E19b** por item: o online de hoje na BAND (volume, clientes, R$) com o online do **macro** ao lado (item ≤
+  macro) e, por gerência, uma tabela de cada medida. Grava `e19_itens_online.json`.
+- **E19c**, **E19d** e **E19e** sem rede (`--e19 PAYLOAD`, também disparada pela `--e11`, como a E13/E15/E16):
+  a chave gravada × a consulta direta da E19b (resíduo), item ≤ macro por **rota** contra o próprio `volume` do
+  `online.json`, a `COBERTOS_CADERNO` × o Real da `CADERNO_ITENS` por rota (resíduo) e o **peso em KB** de cada
+  chave nova. Só itens, totais, contagens e códigos de rota — **nunca nome nem código de cliente**.
+
+O tempo das consultas entra no log e no `GITHUB_OUTPUT` do `gerar.py` (`itens_online_s` e
+`itens_online_espera_s`) e pode ser passado à seção por `--e19-tempo`.
+
 ## Quando o modelo do Datasphere mudar
 
 1. Rode `python scripts/descobrir.py` e abra `backend/saida/descoberta/relatorio.md`.

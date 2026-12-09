@@ -1030,6 +1030,9 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
     if carga_ant:
         log.info("Mês anterior (%s): consultas em %.1f s; espera depois das do mês %.1f s.",
                  M.CHAVE_MES_ANTERIOR, tempos["mes_anterior_s"], tempos["mes_anterior_espera_s"])
+    if carga_io:
+        log.info("Online dos itens (%s): consultas em %.1f s; espera depois das do mês %.1f s.",
+                 M.CHAVE_ITENS_ONLINE, tempos["itens_online_s"], tempos["itens_online_espera_s"])
     if fonte_neg == ROTA_CLIENTE:
         avisos.append(f"META_NEG por {CM.META_ROTA} indisponível: Neg Restante escalonado pela curva da rota do cliente")
     elif casos[modelo.CURVA] and not cal.fechamento:
