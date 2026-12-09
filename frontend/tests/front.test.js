@@ -2492,8 +2492,9 @@ describe('Parte Y — entrada com logos (Etapa 7)', {skip: pular}, () => {
         assert.ok(!e.entrada, `${tema} ${acesso[0]}: entrou`);
         assert.deepEqual(e.acesso, acesso, tema);
         assert.deepEqual(e.guardado, {perfil: acesso[0], gc: acesso[1], sv: acesso[2], rota: acesso[3], dia: DIA, v: 2});
-        // aba inicial (Etapa 5): Executiva na Diretoria, na Gerência e na Supervisão; Volume na Rota (que não tem a Executiva)
-        const inicial = acesso[0] === 'rota' ? 'VOLUME' : 'EXEC';
+        // aba inicial (Etapa 5): Executiva na Diretoria, na Gerência e na Supervisão; desde 08/12/2026 também na Rota (a aba
+        // "Rota"; até então o Volume, R-UI-16)
+        const inicial = 'EXEC';
         assert.equal(await page.$eval('.tab.on', t => t.dataset.g), inicial, `${tema} ${acesso[0]}: aba inicial`);
         // recarregar reabre o mesmo acesso sem a entrada, na mesma aba inicial; a casa volta para ela com o fundo escolhido
         await page.reload();
@@ -11970,6 +11971,16 @@ const FRONT_PRE_PN60 = (() => {
   } catch(e) { return null; }
 })();
 
+/* main antes da tela da rota mais leve (KO, 08/12/2026): fora do escopo de rota, a Executiva, as abas, a cascata e o Resumo
+   têm de sair byte a byte iguais aos dela (o (j) roda contra as duas referências) */
+const REF_PRE_RL = 'f27ab58';
+const FRONT_PRE_RL = (() => {
+  try {
+    const arq = f => execSync(`git show ${REF_PRE_RL}:frontend/${f}`, {cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore']}).toString();
+    const [html, css, js] = ['index.html', 'css/app.css', 'js/app.js'].map(arq);
+    return {'/index.html': () => html, '/css/app.css': () => css, '/js/app.js': () => js};
+  } catch(e) { return null; }
+})();
 const ROTA_AQ = 'G111', GC_AQ = 'G1', SV_AQ = 'SV.G1.1';
 const ENTRA_ROTA = {perfil: 'rota', gc: GC_AQ, rota: ROTA_AQ};
 /* os blocos por unidade (o id do conteúdo; o cabeçalho vem junto, na mesma <section class="bloco">); desde o Mapa por unidade
@@ -11984,52 +11995,97 @@ const blocosNovos = page => page.evaluate(() => { const c = document.getElementB
 const chipsAbrir = page => page.$$eval('#exAbrir .fchip',
   bs => bs.map(b => b.dataset.ab + (b.classList.contains('on') ? '*' : '')));
 
-describe('Parte AQ — aba Executiva no escopo de uma rota (PN-60)', {skip: pular}, () => {
+/* Tela da rota mais leve (KO, 08/12/2026): a recontagem independente da tela (rota_invariantes.js) e as leituras */
+const RL_INV = require('./rota_invariantes.js');
+const payloadDe = nome => JSON.parse(fs.readFileSync(path.join(DADOS[nome], 'payload.json'), 'utf-8'));
+// o que a tela da rota tem de mostrar, só dos JSONs (o online é o que a página usa: o abre() troca a data do updatedAt)
+async function confereRl(page, nome, rota, op = {}){
+  await page.waitForFunction(() => typeof ONLINE === 'undefined' || !ONLINE ||
+    !document.querySelector('#exGauges .gCard.rlG[data-online=""]') || P.FECHAMENTO);
+  const ON = await page.evaluate(() => typeof ONLINE !== 'undefined' ? ONLINE : null);
+  const inc = await page.evaluate(() => CONFIG.INCENTIVO_ATIVO !== false);
+  const e = RL_INV.esperado(payloadDe(nome), ON, rota,
+    {incentivo: inc, cv: CV_INV.lePlanilhaCv(DIR_JS), pl: CAD_INV.lePlanilha(DIR_JS), ...op});
+  const t = await RL_INV.le(page);
+  return {e, t, dif: RL_INV.compara(e, t)};
+}
+const BLOCOS_RL = ['Clientes de hoje', 'O que falta hoje', 'Sem compra no mês por dia de visita', 'Coberturas: Oportunidades', 'Venda Zero'];
+// títulos dos blocos da rota, na ordem (h3 sem o total do "Clientes de hoje")
+const blocosRl = page => page.evaluate(() => { const c = document.getElementById('exRota');
+  return c ? [...c.querySelectorAll(':scope > .bloco > .bCab h3')].map(h => (h.querySelector('.rlRecT') || h).textContent) : null; });
 
-  /* ---- (a) acesso e nome da aba ---- */
-  test('(a) perfil Rota: a aba Executiva existe, abre e se chama "Rota"; a aba inicial continua o Volume', async () => {
+describe('Parte AQ — aba Executiva no escopo de uma rota (PN-60; tela da rota mais leve, KO 08/12/2026)', {skip: pular}, () => {
+
+  /* ---- (a) acesso, aba inicial e nome da aba ---- */
+  test('(a) perfil Rota: abre NA aba "Rota" (Executiva; R-UI-16 de 08/12/2026) e ela se chama "Rota"', async () => {
     const {page, ctx, erros} = await abre('exrota', {entrar: ENTRA_ROTA, aba: null});
-    assert.equal(await page.$eval('.tab.on', e => e.dataset.g), 'VOLUME', 'aba inicial do perfil Rota');
+    assert.equal(await page.$eval('.tab.on', e => e.dataset.g), 'EXEC', 'aba inicial do perfil Rota');
     const t = await page.$eval('.tab[data-g="EXEC"]', e => ({hidden: e.hidden, nome: e.querySelector('span').textContent,
       titulo: e.title, aria: e.getAttribute('aria-label')}));
     assert.deepEqual(t, {hidden: false, nome: 'Rota', titulo: 'Rota', aria: 'Rota'});
-    await vaiAba(page, 'EXEC');
     assert.equal(await page.$eval('#exec', e => e.hidden), false, 'a Executiva abre');
     assert.equal(await page.$eval('#abTit', e => e.textContent), 'Rota', 'título do cabeçalho da aba');
     assert.equal(await page.$eval('#lista', e => e.hidden), true, 'sem os cards por trás');
+    // as outras abas continuam lá; trocar e voltar pela casa abre de novo na Rota
+    await vaiAba(page, 'VOLUME');
+    assert.equal(await page.$eval('.tab.on', e => e.dataset.g), 'VOLUME');
+    await vaiPara(page, ENTRA_ROTA, null);
+    assert.equal(await page.$eval('.tab.on', e => e.dataset.g), 'EXEC', 'cada entrada volta à aba Rota');
+    // reabrir com o acesso guardado (recarregar) também abre na Rota
+    await page.reload(); await esperaCarga(page);
+    assert.equal(await page.$eval('.tab.on', e => e.dataset.g), 'EXEC', 'acesso guardado');
     assert.deepEqual(erros, []);
     await ctx.close();
+  });
+
+  test('(a) as outras entradas não mudam a aba inicial: Diretoria, Gerência e Supervisão na Executiva', async () => {
+    for(const entrar of ['dir', {perfil: 'gc', gc: GC_AQ}, {perfil: 'sv', gc: 'G2', sv: '1'}]){
+      const {page, ctx, erros} = await abre('exrota', {entrar, aba: null});
+      assert.equal(await page.$eval('.tab.on', e => e.dataset.g), 'EXEC', JSON.stringify(entrar));
+      assert.equal(await page.$('#rlTopo'), null, JSON.stringify(entrar) + ': sem a tela da rota');
+      assert.deepEqual(erros, []);
+      await ctx.close();
+    }
   });
 
   test('(a) pelo filtro de outro perfil (Gerência -> uma rota) é o escopo que decide, não o perfil', async () => {
     const {page, ctx, erros} = await abre('exrota', {entrar: {perfil: 'gc', gc: GC_AQ}, aba: 'EXEC'});
-    assert.equal(await blocosNovos(page), null, 'sem rota no filtro: nenhum bloco novo');
+    assert.equal(await blocosRl(page), null, 'sem rota no filtro: nenhum bloco novo');
     await filtra(page, {gc: GC_AQ, sv: SV_AQ, rota: ROTA_AQ, aba: 'EXEC'});
-    assert.deepEqual(await blocosNovos(page), ['Clientes de hoje', 'O que falta hoje', 'Venda Zero da rota', 'Cobertura: quem falta']);
+    assert.deepEqual(await blocosRl(page), BLOCOS_RL);
+    assert.ok(await page.$('#rlTopo'), 'cabeçalho da rota');
     // o nome da aba segue o PERFIL (Gerencial), não o escopo
     assert.equal(await page.$eval('.tab[data-g="EXEC"] span', e => e.textContent), 'Gerencial');
     // tirando a rota, tudo volta ao normal
     await filtra(page, {gc: GC_AQ, sv: SV_AQ, rota: '', aba: 'EXEC'});
-    assert.equal(await blocosNovos(page), null);
+    assert.equal(await blocosRl(page), null);
+    assert.equal(await page.$('#rlTopo'), null, 'sem o cabeçalho da rota');
     for(const id of ANTIGOS_AQ) assert.equal(await escondido(page, id), false, id);
+    for(const sel of ['.exKpis', '.exFocos']) assert.equal(await page.$eval('#exec ' + sel, e => e.hidden), false, sel);
+    assert.equal(await page.$('#exGauges.rlGauges'), null, 'medidores de sempre');
     assert.deepEqual(erros, []);
     await ctx.close();
   });
 
-  /* ---- (b) o que sai e o que entra ---- */
-  test('(b) na rota: os blocos por unidade escondidos e os 4 da rota à vista, na ordem', async () => {
-    const {page, ctx, erros} = await abre('exrota', {entrar: ENTRA_ROTA, aba: 'EXEC'});
+  /* ---- (b) o que sai, o que entra e a ordem ---- */
+  test('(b) na rota: cabeçalho, faixa, Categorias e os 5 blocos da rota, nessa ordem; KPIs, Foco e Meta do dia fora', async () => {
+    const {page, ctx, erros} = await abre('exrota', {entrar: ENTRA_ROTA, aba: null});
     for(const id of ANTIGOS_AQ) assert.equal(await escondido(page, id), true, `${id} escondido`);
-    assert.deepEqual(await blocosNovos(page), ['Clientes de hoje', 'O que falta hoje', 'Venda Zero da rota', 'Cobertura: quem falta']);
-    // a linha dupla (Sem compra | Agenda) não existe mais desde o Mapa por unidade
+    assert.deepEqual(await blocosRl(page), BLOCOS_RL);
     assert.equal(await page.$('.dupla'), null, 'sem a linha dupla');
-    // a caixa dos blocos novos fica logo depois dos medidores e antes da Evolução
-    assert.deepEqual(await page.$$eval('#exec > *', es => es.map(e => e.id || e.className)
-      .filter(n => n === 'exRota' || n === 'exEvo' || n === 'exFocos')), ['exFocos', 'exRota', 'exEvo']);
-    // o resto da Executiva continua de pé
-    for(const id of ['exBase', 'exSem', 'exVis', 'exCat', 'exFoco', 'exDia', 'exGauges', 'exEvo'])
-      assert.equal(await page.$eval('#' + id, e => e.getClientRects().length > 0), true, id);
+    // ordem na página: cabeçalho da rota -> faixa -> Categorias (medidores) -> blocos da rota -> Evolução
+    const ordem = await page.evaluate(() => {
+      const vis = e => e && e.getClientRects().length > 0;
+      const ids = ['rlTopo', 'rlFaixa', 'exGauges', 'exrHoje', 'exrFalta', 'exrSc', 'exrCob', 'exrVz', 'exEvo'];
+      return ids.map(id => { const e = document.getElementById(id); return vis(e) ? [id, e.getBoundingClientRect().top] : [id, null]; });
+    });
+    for(const [id, y] of ordem) assert.notEqual(y, null, `${id} à vista`);
+    const ys = ordem.map(([, y]) => y);
+    assert.deepEqual([...ys].sort((x, y) => x - y), ys, 'ordem: ' + ordem.map(([i]) => i).join(' > '));
+    // KPIs e quadros fora na rota (a faixa os substitui)
+    for(const sel of ['.exKpis', '.exFocos']) assert.equal(await page.$eval('#exec ' + sel, e => e.getClientRects().length), 0, sel);
     assert.equal((await page.$$('#exGauges .gCard')).length, 5, 'os 5 medidores');
+    assert.equal(await page.$('#exGauges .gMR, #exGauges .gFalta'), null, 'medidor compacto: sem quadro nem faltam');
     assert.deepEqual(erros, []);
     await ctx.close();
   });
@@ -12039,182 +12095,203 @@ describe('Parte AQ — aba Executiva no escopo de uma rota (PN-60)', {skip: pula
       const {page, ctx, erros} = await abre('exrota', {entrar, aba: 'EXEC'});
       const onde = JSON.stringify(entrar);
       for(const id of ANTIGOS_AQ) assert.equal(await escondido(page, id), false, `${onde}: ${id} à vista`);
-      assert.equal(await blocosNovos(page), null, `${onde}: sem a caixa .exr`);
-      assert.equal(await page.$('#exRota'), null, `${onde}: o #exRota nem existe na página`);
+      assert.equal(await blocosRl(page), null, `${onde}: sem a caixa .exr`);
+      for(const id of ['exRota', 'rlTopo']) assert.equal(await page.$('#' + id), null, `${onde}: o #${id} nem existe na página`);
       assert.deepEqual(erros, [], onde);
       await ctx.close();
     }
   });
 
-  /* ---- (c) "Clientes de hoje" ---- */
-  test('(c) "Clientes de hoje": total = CLIENTES_HOJE da rota e as 3 situações pelo critério do agendaHtml', async () => {
-    const {page, ctx, erros} = await abre('exrota', {entrar: ENTRA_ROTA, aba: 'EXEC'});
-    // recontagem independente, do payload e do online, com o critério do agendaDe/agendaHtml
-    const conta = await page.evaluate(r => {
-      const hoje = (CLIENTES_HOJE[r] || []).map(c => c[0]);
-      const sem = new Set(SEM_COMPRA_HOJE[r] || []);
-      const on = new Set(((ONLINE.clientes || {})[r] || {}).QUALQUER || []);
-      const o = {n: hoje.length, ja: 0, ped: 0, resta: 0};
-      for(const pv of hoje){ if(!sem.has(pv)) o.ja++; else if(on.has(pv)) o.ped++; else o.resta++; }
-      return o;
-    }, ROTA_AQ);
-    assert.ok(conta.ja > 0 && conta.ped > 0 && conta.resta > 0, 'a variante tem as três situações: ' + JSON.stringify(conta));
-    const tela = await page.evaluate(() => {
-      const box = document.getElementById('exrHoje');
-      const sit = {ja: 0, ped: 0, resta: 0};
-      box.querySelectorAll('.exrSit').forEach(s => { sit[s.className.split(' ')[1]]++; });
-      return {linhas: box.querySelectorAll('.item').length, sit, n: Number(box.dataset.n),
-              resta: Number(box.dataset.resta), sub: document.getElementById('exrSHoje').textContent};
-    });
-    assert.equal(tela.n, conta.n, 'total');
-    assert.equal(tela.linhas, conta.n, 'uma linha por cliente de hoje');
-    assert.equal(tela.resta, conta.resta, 'restam');
-    assert.deepEqual(tela.sit, {ja: conta.ja, ped: conta.ped, resta: conta.resta}, 'situações');
-    assert.match(tela.sub, new RegExp(`^${conta.n} clientes com visita agendada hoje · ${conta.ja} j`), tela.sub);
-    assert.match(tela.sub, new RegExp(`restam ${conta.resta}$`), tela.sub);
-    // o total bate com o KPI "Visitas hoje" e com o card Base da aba Volume
-    assert.equal(await page.$eval('#exNVis', e => e.textContent), String(conta.n));
+  /* ---- (c) recontagem independente: todos os números da tela ---- */
+  test('(c) recontagem independente (rota_invariantes.js): cabeçalho, faixa, medidores e os 5 blocos', async () => {
+    const {page, ctx, erros} = await abre('exrota', {entrar: ENTRA_ROTA, aba: null});
+    const {e, t, dif} = await confereRl(page, 'exrota', ROTA_AQ);
+    assert.deepEqual(dif, []);
+    // a variante cobre os casos: as quatro situações, uma "Meta batida!", falta, item ICS com meta 0 e VZ a reverter
+    assert.ok(e.hoje.ped > 0 && e.hoje.ja > 0 && e.hoje.sc > 0, JSON.stringify(e.hoje));
+    assert.ok(e.falta.some(f => f.bat) && e.falta.some(f => f.falta > 0), 'meta batida e falta');
+    assert.ok(e.vz.gap > 0, 'Venda Zero a reverter');
+    // KAPO com meta 0 e o item disponível: entra nas Oportunidades (antes saía de "Cobertura: quem falta")
+    assert.ok(t.cob.some(c => c.k === 'KAPO' && c.meta === 0), 'KAPO com meta 0 aparece');
+    // o número de "visitas hoje" = o total de Clientes de hoje; e o ritmo do cabeçalho com o title do dia útil
+    assert.equal(t.visitas, t.hoje.n);
+    assert.equal(await page.$eval('#rlRitmo', x => x.title), await page.evaluate(() => `Dia útil ${P.DIA_HOJE} de ${P.TOTAL_DIAS_UTEIS}`));
+    // cabeçalho em uma linha: "Rota <código> · <primeiro nome>", SV · GC · mês embaixo
+    assert.match(await page.$eval('#rlTit', x => x.textContent), new RegExp(`^Rota ${ROTA_AQ} · \\S`));
+    assert.equal(await page.$eval('#rlTopo .rlSub', x => x.textContent),
+      await page.evaluate(([sv, gc]) => `${sv} · GC.${gc} · ${P.MES_LABEL}`, [SV_AQ, GC_AQ]));
     assert.deepEqual(erros, []);
     await ctx.close();
   });
 
-  /* ---- (d) "O que falta hoje" ---- */
-  test('(d) "O que falta hoje": a meta do dia de cada macro = metaDia do indicador e "Meta batida!" com <= 0', async () => {
-    const {page, ctx, erros} = await abre('exrota', {entrar: ENTRA_ROTA, aba: 'EXEC'});
-    const ind = await page.evaluate(r => Object.fromEntries(GROUPS.VOLUME.map(k => {
-      const b = agrega([r]).ind[k];
-      return [k, b && !b.unavailable ? {md: b.metaDia, onl: onlineVol([r], k)} : null];
-    })), ROTA_AQ);
-    const linhas = await page.$$eval('#exrFalta tbody tr', ts => ts.map(t => ({k: t.dataset.k,
-      md: t.dataset.md === '' ? null : Number(t.dataset.md), onl: t.dataset.onl === undefined ? null : Number(t.dataset.onl),
-      falta: t.dataset.falta === '' ? null : Number(t.dataset.falta), bat: t.dataset.bat,
-      cels: [...t.children].map(c => c.textContent)})));
-    assert.deepEqual(linhas.map(l => l.k), Object.keys(ind), 'os 5 macros, na ordem de GROUPS.VOLUME');
-    let batidas = 0, comFalta = 0;
-    for(const l of linhas){
-      const b = ind[l.k];
-      if(!b){ assert.deepEqual(l.cels.slice(1), ['—', '—', '—'], `${l.k}: sem dado`); continue; }
-      assert.equal(l.md, b.md, `${l.k}: meta do dia = metaDia do indicador`);
-      assert.equal(l.onl, b.onl, `${l.k}: online = onlineVol`);
-      if(b.md <= 1e-9){ batidas++; assert.equal(l.bat, 'true'); assert.equal(l.cels[3], 'Meta batida!', `${l.k}`); }
-      else { comFalta++; assert.equal(l.falta, Math.max(0, b.md - b.onl), `${l.k}: falta = meta do dia − online`);
-        assert.equal(l.cels[3], await page.evaluate(v => fmt0(v), Math.max(0, b.md - b.onl)), `${l.k}: fmt0`); }
+  test('(c) os números das Categorias = os do medidor de sempre (mesmo agrega; só o desenho muda)', async () => {
+    const {page, ctx, erros} = await abre('exrota', {entrar: ENTRA_ROTA, aba: null});
+    const rl = await page.$$eval('#exGauges .gCard', gs => gs.map(g => ({k: g.dataset.k, meta: g.dataset.meta, real: g.dataset.real,
+      online: g.dataset.online, pct: g.dataset.pct, desvio: g.dataset.desvio, tend: g.dataset.tend})));
+    // a mesma conta, desenhada pelo medidor de sempre com as rotas = [G111], fora da tela
+    const sempre = await page.evaluate(r => { const box = document.getElementById('exGauges'), guarda = box.innerHTML;
+      pintaMedidores([r], agrega([r]).ind, catExec, false);
+      const o = [...box.querySelectorAll('.gCard')].map(g => ({k: g.dataset.k, meta: g.dataset.meta, real: g.dataset.real,
+        online: g.dataset.online, pct: g.dataset.pct, desvio: g.dataset.desvio, tend: g.dataset.tend}));
+      box.innerHTML = guarda; return o; }, ROTA_AQ);
+    assert.deepEqual(rl, sempre);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  /* ---- (d) Clientes de hoje: recolher, legenda, grupos e a ficha ---- */
+  test('(d) "Clientes de hoje": aberto ao chegar, recolhe pela seta (teclado), grupos na ordem e a ficha do cliente', async () => {
+    const {page, ctx, erros} = await abre('exrota', {entrar: ENTRA_ROTA, aba: null});
+    assert.equal(await page.$eval('#rlHojeRec', b => b.getAttribute('aria-expanded')), 'true', 'aberto ao chegar');
+    // grupos na ordem Sem compra -> Pediu online -> Comprou + online -> Já comprou; nomes em ordem dentro de cada um
+    const grs = await page.$$eval('#exrHoje .rlGr', gs => gs.map(g => ({g: g.dataset.g,
+      nomes: [...g.querySelectorAll('.rlCli .rlNm')].map(n => n.textContent)})));
+    const ORD = ['sc', 'ped', 'jaon', 'ja'];
+    assert.deepEqual(grs.map(x => x.g), ORD.filter(g => grs.some(x => x.g === g)), 'ordem dos grupos');
+    for(const x of grs) assert.deepEqual(x.nomes, [...x.nomes].sort((a, b) => a.localeCompare(b)), `${x.g}: em ordem de nome`);
+    // legenda com as contagens = os grupos
+    const leg = await page.$$eval('#rlHojeCorpo .rlLg', ls => ls.map(l => [l.dataset.g, Number(l.querySelector('b').textContent)]));
+    for(const [g, n] of leg) assert.equal(n, (await page.$eval('#exrHoje', (e, g) => { const x = e.querySelector(`.rlGr[data-g="${g}"]`);
+      return x ? Number(x.dataset.n) : 0; }, g)), `legenda ${g}`);
+    // a seta recolhe e abre de novo pelo teclado
+    await page.focus('#rlHojeRec'); await page.keyboard.press('Enter');
+    assert.equal(await page.$eval('#rlHojeRec', b => b.getAttribute('aria-expanded')), 'false');
+    assert.equal(await page.$eval('#rlHojeCorpo', c => c.hidden), true);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'rlHojeRec', 'o foco fica na seta');
+    await page.keyboard.press('Space');
+    assert.equal(await page.$eval('#rlHojeCorpo', c => c.hidden), false);
+    // a ficha do cliente: volume por categoria, coberturas e GDM, numa gaveta
+    const pv = await page.$eval('#exrHoje .rlCli', b => b.dataset.rlPv);
+    await page.focus(`#exrHoje .rlCli[data-rl-pv="${pv}"]`); await page.keyboard.press('Enter');
+    await page.waitForSelector('#drw.on .rlFicha');
+    const ficha = await page.evaluate(() => ({vol: [...document.querySelectorAll('#drw .rlFicha tbody tr[data-k]')].map(t => t.dataset.k),
+      cob: document.querySelectorAll('#drw .rlFc').length, gdm: !!document.querySelector('#drw .rlGdm')}));
+    assert.deepEqual(ficha.vol, await page.evaluate(() => GROUPS.VOLUME), 'volume por categoria');
+    assert.ok(ficha.cob > 0, 'coberturas na ficha');
+    // as coberturas da ficha = os itens do bloco Coberturas: Oportunidades
+    assert.deepEqual(await page.$$eval('#drw .rlFc', l => l.map(x => x.dataset.k)), await page.$$eval('#exrCob .rlCob', l => l.map(x => x.dataset.k)));
+    // volume da ficha = Meta NEG e Real do VOLUME_CLIENTE (+ online do cliente)
+    const fv = await page.$$eval('#drw .rlFicha tbody tr[data-k]', ts => ts.map(t => [t.dataset.k, t.dataset.meta, t.dataset.real]));
+    const pe = payloadDe('exrota'), vc = ((pe.VOLUME_CLIENTE || {})[ROTA_AQ] || {})[pv];
+    for(const [k, m, r] of fv){ const i = pe.GROUPS.VOLUME.indexOf(k), bl = vc && vc[i];
+      assert.deepEqual([m === '' ? null : Number(m), r === '' ? null : Number(r)], bl ? [bl[0], bl[1]] : [null, null], `ficha ${k}`); }
+    await page.keyboard.press('Escape');
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  /* ---- (e) Sem compra por dia e Venda Zero por dia ---- */
+  test('(e) barras de sem compra por dia e chips da Venda Zero: abrem em hoje, cada dia mostra a lista dele', async () => {
+    const {page, ctx, erros} = await abre('exrota', {entrar: ENTRA_ROTA, aba: null});
+    const {e} = await confereRl(page, 'exrota', ROTA_AQ);
+    const hoje = e.hojeDia;
+    assert.equal(await page.$eval('#rlScLista', l => l.dataset.d), hoje, 'a lista começa em hoje');
+    for(const d of Object.keys(e.semDia)){
+      await page.click(`#exrSc .rlBar[data-d="${d}"]`);
+      const l = await page.$eval('#rlScLista', x => ({d: x.dataset.d, n: Number(x.dataset.n), it: x.querySelectorAll('.rlCli').length}));
+      assert.deepEqual([l.d, l.n], [d, e.semDia[d]], `sem compra ${d}`);
+      assert.equal(l.it, Math.min(e.semDia[d], await page.evaluate(() => CONFIG.LIMITE_LISTA || 1e9)), `${d}: linhas`);
+      assert.equal(await page.$eval(`#exrSc .rlBar[data-d="${d}"]`, b => b.getAttribute('aria-pressed')), 'true');
     }
-    assert.ok(batidas >= 1 && comFalta >= 1, `a variante tem "Meta batida!" e falta: ${batidas}/${comFalta}`);
-    assert.deepEqual(erros, []);
-    await ctx.close();
-  });
-
-  /* ---- (e) "Venda Zero da rota" ---- */
-  test('(e) "Venda Zero da rota": o número é o gap do indicador e a lista traz só os não revertidos; sem percentual', async () => {
-    const {page, ctx, erros} = await abre('exrota', {entrar: ENTRA_ROTA, aba: 'EXEC'});
-    const gap = await page.evaluate(r => agrega([r]).ind.VENDAZERO.gap, ROTA_AQ);
-    const naFonte = await page.evaluate(r => (VENDAZERO_CLIENTES[r] || []).filter(e => !e.revertido).length, ROTA_AQ);
-    assert.ok(gap > 0, 'a variante tem o que reverter');
-    const vz = await page.evaluate(() => ({gap: Number(document.getElementById('exrVz').dataset.gap),
-      n: document.querySelector('#exrVz .exrN').textContent, seta: document.querySelector('#exrVz .exrSeta').textContent,
-      setaCls: document.querySelector('#exrVz .exrSeta').className, rot: document.querySelector('#exrVz .exrRot').textContent,
-      texto: document.getElementById('exrVz').textContent,
-      linhas: document.getElementById('exrVzLista').querySelectorAll('.item').length}));
-    assert.equal(vz.gap, gap, 'o número é o gap do indicador');
-    assert.equal(vz.n, await page.evaluate(v => fmt0(v), gap));
-    assert.equal(vz.rot, 'reverter');
-    assert.equal(vz.seta, '▼'); assert.equal(vz.setaCls, 'exrSeta no');
-    assert.ok(!/%/.test(vz.texto), 'sem percentual (R-RIT-01): ' + vz.texto);
-    assert.equal(await page.$('#exrVz .gSvg'), null, 'sem medidor');
-    assert.equal(vz.linhas, naFonte, 'só os equipamentos ainda por reverter');
-    assert.equal(naFonte < (await page.evaluate(r => (VENDAZERO_CLIENTES[r] || []).length, ROTA_AQ)), true, 'a variante tem um revertido de fora');
-    assert.deepEqual(erros, []);
-    await ctx.close();
-  });
-
-  /* ---- (f) "Cobertura: quem falta" ---- */
-  test('(f) "Cobertura: quem falta": por item com meta, o número = base − cobertos; item sem meta não aparece', async () => {
-    const {page, ctx, erros} = await abre('exrota', {entrar: ENTRA_ROTA, aba: 'EXEC'});
-    const conta = await page.evaluate(r => {
-      const ics = P.COV_GRUPO.ICS_GC, ind = agrega([r]).ind, out = [];
-      for(const k of ics){
-        const b = ind[k];
-        if(!b || b.unavailable || !(b.meta > 0)) continue;
-        const ja = new Set((COBERTOS[r] || {})[k] || []);
-        const base = (CLIENT_ROSTER[r] || []).filter(c => k !== 'KS TT' || ehKstt(c));
-        out.push({k, falta: base.filter(c => !ja.has(c[0])).length, base: (CLIENT_ROSTER[r] || []).length});
+    if(e.vz){
+      assert.equal(await page.$eval('#exrVzLista', l => l.dataset.d), e.vz.porDia[hoje] != null ? hoje : await page.$eval('#exrVzB .rlVzD', b => b.dataset.d));
+      for(const d of Object.keys(e.vz.porDia)){
+        await page.click(`#exrVzB .rlVzD[data-d="${d}"]`);
+        const l = await page.$eval('#exrVzLista', x => ({d: x.dataset.d, n: Number(x.dataset.n), it: x.querySelectorAll('.item, .rlCli, li').length}));
+        assert.deepEqual([l.d, l.n], [d, e.vz.porDia[d]], `VZ ${d}`);
       }
-      return {itens: out, semMeta: ics.filter(k => { const b = ind[k]; return b && !b.unavailable && !(b.meta > 0); })};
-    }, ROTA_AQ);
-    assert.ok(conta.semMeta.length >= 1, 'a variante tem um item do ICS sem meta na rota');
-    const tela = await page.$$eval('#exrCob .exrDet', ds => ds.map(d => ({k: d.dataset.k, falta: Number(d.dataset.falta),
-      base: Number(d.dataset.base), aberto: d.open, linhas: d.querySelectorAll('.item').length,
-      rot: d.querySelector('.exrQt').textContent})));
-    assert.deepEqual(tela.map(x => x.k), conta.itens.map(x => x.k), 'só os itens com meta, na ordem do ICS GC');
-    for(const k of conta.semMeta) assert.equal(tela.some(x => x.k === k), false, `${k}: item sem meta fora (não vira "0")`);
-    for(const x of tela){
-      const e = conta.itens.find(y => y.k === x.k);
-      assert.equal(x.falta, e.falta, `${x.k}: base − cobertos`);
-      assert.equal(x.rot, String(e.falta), `${x.k}: o número exibido`);
-      assert.equal(x.linhas, e.falta, `${x.k}: uma linha por cliente que falta`);
-      assert.equal(x.base, e.base, `${x.k}: base da rota`);
-      assert.equal(x.aberto, false, `${x.k}: fechado por padrão`);
+      assert.ok(!/%/.test(await page.$eval('#exrVz', x => x.textContent)), 'Venda Zero sem percentual (R-RIT-01)');
+      assert.equal(await page.$('#exrVz .gSvg'), null, 'Venda Zero sem medidor');
     }
-    // abre um item: a lista aparece
-    await page.click('#exrCob .exrDet .exrSum');
-    assert.equal(await page.$eval('#exrCob .exrDet', d => d.open), true);
-    // os rótulos são os do painel (rotuloInd)
-    assert.deepEqual(await page.$$eval('#exrCob .exrItem', es => es.map(e => e.textContent)),
-      await page.evaluate(ks => ks.map(k => rotuloInd(k)), tela.map(x => x.k)));
     assert.deepEqual(erros, []);
     await ctx.close();
+  });
+
+  /* ---- (f) Coberturas: Oportunidades ---- */
+  test('(f) "Coberturas: Oportunidades": um chip por item, com os selos; a lista do item = o N do chip', async () => {
+    const {page, ctx, erros} = await abre('exrota', {entrar: ENTRA_ROTA, aba: null});
+    const {e} = await confereRl(page, 'exrota', ROTA_AQ);
+    // os itens do ICS GC, NN e Todos a Bordo uma vez só (ARTD KO e as cervejas com dois selos)
+    const ks = e.cob.map(c => c.k);
+    assert.equal(new Set(ks).size, ks.length, 'cada item uma vez');
+    assert.ok(e.cob.some(c => c.selos.length > 1), 'algum item com dois selos');
+    for(const c of e.cob.slice(0, 4)){
+      await page.click(`#exrCob .rlCob[data-k="${c.k}"][data-fonte="${c.fonte}"]`);
+      const d = await page.$eval('#rlCobDet', x => ({k: x.dataset.k, n: x.querySelectorAll('.rlCli').length, lim: Number(x.dataset.n)}));
+      assert.equal(d.k, c.k);
+      assert.equal(d.lim, c.n, `${c.k}: a lista tem o N do chip`);
+      assert.equal(await page.$eval(`#exrCob .rlCob[data-k="${c.k}"][data-fonte="${c.fonte}"]`, b => b.getAttribute('aria-pressed')), 'true');
+    }
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(f) Prêmia Band: itens do consultor pela planilha do vendedor; lista só da agenda de hoje (CADERNO_CLIENTES), com a nota', async () => {
+    const troca = {'/js/caderno_planilha_cv.js': () => PLCV_TESTE()};
+    const ent = {perfil: 'rota', gc: 'G2', rota: 'G211'};
+    for(const nome of ['cadvend', 'semcc']){
+      const {page, ctx, erros} = await abre(nome, {entrar: ent, aba: null, troca});
+      const cv = CV_INV.lePlanilhaCv(null, PLCV_TESTE()), pl = CAD_INV.lePlanilha(DIR_JS);
+      const {e, dif} = await confereRl(page, nome, 'G211', {cv, pl});
+      assert.deepEqual(dif, [], nome);
+      const pb = e.cob.filter(c => c.selos.includes('Prêmia Band'));
+      assert.ok(pb.length > 0, `${nome}: a rota tem itens da Prêmia Band`);
+      const itc = pb.filter(c => c.fonte === 'itc');
+      for(const c of itc){
+        await page.click(`#exrCob .rlCob[data-k="${c.k}"][data-fonte="itc"]`);
+        const nota = await page.$eval('#rlCobDet', x => x.textContent);
+        // (só o veredito no log: a lista tem nomes)
+        if(nome === 'cadvend') assert.ok(/lista só dos clientes de hoje/i.test(nota), `${c.k}: a nota da lista`);
+        else assert.ok(/sem lista hoje/i.test(nota), `${c.k}: sem CADERNO_CLIENTES`);
+      }
+      assert.deepEqual(erros, [], nome);
+      await ctx.close();
+    }
   });
 
   /* ---- (g) fechamento do mês ---- */
-  test('(g) fechamento do mês: "Clientes de hoje", "O que falta hoje" e "Venda Zero" somem; o resto da rota fica', async () => {
-    const {page, ctx, erros} = await abre('exrotafech', {entrar: ENTRA_ROTA, aba: 'EXEC'});
-    assert.deepEqual(await blocosNovos(page), ['Cobertura: quem falta'], 'só a cobertura no fechamento');
+  test('(g) fechamento do mês: sem "Clientes de hoje", "O que falta hoje" e Venda Zero; o resto da rota fica e confere', async () => {
+    const {page, ctx, erros} = await abre('exrotafech', {entrar: ENTRA_ROTA, aba: null});
+    assert.equal(await page.$eval('.tab.on', e => e.dataset.g), 'EXEC');
+    assert.deepEqual(await blocosRl(page), BLOCOS_RL.filter(t => !['Clientes de hoje', 'O que falta hoje', 'Venda Zero'].includes(t)));
     for(const id of ['exrHoje', 'exrFalta', 'exrVz']) assert.equal(await page.$('#' + id), null, id);
-    assert.ok((await page.$$('#exrCob .exrDet')).length >= 1, 'a cobertura continua');
     for(const id of ANTIGOS_AQ) assert.equal(await escondido(page, id), true, `${id} escondido`);
-    // o resto da Executiva no fechamento: sem o quadro "Meta do dia", com os KPIs e os medidores
     assert.equal(await page.$eval('#exDia', e => e.hidden), true, 'sem "Meta do dia" no fechamento');
     assert.equal(await page.$eval('#exGauges', e => e.children.length), 5);
-    assert.equal(await page.$eval('#exFocoTxt', e => e.textContent.length > 0), true);
+    // medidores do fechamento: sem seta de tendência e sem rodapé do dia
+    assert.equal(await page.$('#exGauges .rlBola, #exGauges .rlGDia'), null);
+    const {dif} = await confereRl(page, 'exrotafech', ROTA_AQ);
+    assert.deepEqual(dif, []);
     assert.deepEqual(erros, []);
     await ctx.close();
   });
 
-  /* ---- (h) os dois textos dos quadros ---- */
-  test('(h) na rota, o Foco e a Meta do dia não falam de unidades; fora dela, as frases de sempre', async () => {
-    const {page, ctx, erros} = await abre('exrota', {entrar: ENTRA_ROTA, aba: 'EXEC'});
-    const foco = await page.$eval('#exFocoTxt', e => e.textContent);
-    const dia = await page.$eval('#exDiaTxt', e => e.textContent);
-    assert.ok(!/concentra/.test(foco), 'Foco sem a frase de unidades: ' + foco);
-    assert.match(foco, /clientes? da base ainda não compr\w+ no mês; .* (tem|têm) visita hoje\.$/, foco);
-    // os dois números do Foco são os dos KPIs já na tela
-    const sem = await page.$eval('#exNSem', e => e.textContent), vis = await page.$eval('#exNVis', e => e.textContent);
-    assert.ok(foco.includes(` ${sem} `), `Foco com o KPI Sem compra (${sem}): ${foco}`);
-    assert.ok(foco.includes(` ${vis} `), `Foco com o KPI Visitas hoje (${vis}): ${foco}`);
-    assert.ok(!/ de \d+ (rota|cliente|supervis)/.test(dia), 'Meta do dia sem a contagem de unidades: ' + dia);
-    assert.match(dia, /contra meta do dia de .*\(\d+%\)\.$/, dia);
+  /* ---- (h) dia não útil ---- */
+  test('(h) dia não útil (sábado): "sem meta do dia" no rodapé e na tabela, tendência com o online, e confere', async () => {
+    const ent = {perfil: 'rota', gc: 'G1', rota: ROTA_AQ};
+    const {page, ctx, erros} = await abre('sab', {entrar: ent, aba: null});
+    const {e, t, dif} = await confereRl(page, 'sab', ROTA_AQ);
+    assert.deepEqual(dif, []);
+    assert.ok(t.medidores.filter(m => !m.off).every(m => /^sem meta do dia/.test(m.dia)), JSON.stringify(t.medidores.map(m => m.dia)));
+    assert.ok(e.falta.every(f => !f.bat && f.falta == null));
+    assert.ok(/sem meta do dia/.test(await page.$eval('#exrFalta', x => x.textContent)));
+    assert.deepEqual(erros, []);
     await ctx.close();
-    // numa supervisão as duas frases continuam as de sempre
-    const b = await abre('exrota', {entrar: {perfil: 'sv', gc: 'G2', sv: '1'}, aba: 'EXEC'});
-    const diaSv = await b.page.$eval('#exDiaTxt', e => e.textContent);
-    assert.match(diaSv, / de \d+ rotas? já alcanç/, diaSv);
-    assert.deepEqual([...erros, ...b.erros], []);
-    await b.ctx.close();
   });
 
   /* ---- (i) "Abrir por" ---- */
   test('(i) "Abrir por": na rota começa em Clientes e sem o chip do nível; fora dela, no nível, como hoje', async () => {
     const {page, ctx, erros} = await abre('exrota', {entrar: ENTRA_ROTA, aba: 'EXEC'});
     assert.deepEqual(await chipsAbrir(page), ['canal', 'cli*', 'ka'], 'sem o chip do nível, Clientes marcado');
-    // trocar de chip continua funcionando e volta ao padrão a cada entrada
     await page.click('#exAbrir .fchip[data-ab="canal"]');
     assert.deepEqual(await chipsAbrir(page), ['canal*', 'cli', 'ka']);
     await vaiPara(page, ENTRA_ROTA, 'EXEC');
     assert.deepEqual(await chipsAbrir(page), ['canal', 'cli*', 'ka'], 'cada entrada volta ao padrão');
+    // a lupa do cabeçalho da rota abre a busca da Executiva
+    await page.click('#rlLupa');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'exQ', 'a lupa leva à busca');
     assert.deepEqual(erros, []);
     await ctx.close();
-    // fora da rota, o chip do nível e o padrão de sempre
     for(const [entrar, rot] of [['dir', 'Gerência'], [{perfil: 'gc', gc: 'G1'}, 'Supervisão'],
                                 [{perfil: 'sv', gc: 'G2', sv: '1'}, 'Rota']]){
       const b = await abre('exrota', {entrar, aba: 'EXEC'});
@@ -12226,9 +12303,37 @@ describe('Parte AQ — aba Executiva no escopo de uma rota (PN-60)', {skip: pula
     }
   });
 
+  /* ---- (k) larguras, fundos e o "cabe em 390 x 700" ---- */
+  test('(k) 360/390/430/1000/1440 px nos dois fundos: sem rolagem lateral nem texto cortado; cabeçalho + faixa + Categorias em 390 x 700', async () => {
+    const vistos = [];
+    for(const largura of [360, 390, 430, 1000, 1440]) for(const fundo of ['preta', 'branca']){
+      const {page, ctx, erros} = await abre('exrota', {entrar: ENTRA_ROTA, aba: null, largura, altura: 700,
+        armazenado: {drotas_entrada: fundo}});
+      const m = await page.evaluate(() => {
+        const corte = [...document.querySelectorAll('#rlTopo *, #exGauges *, #exRota *')].filter(e => e.getClientRects().length &&
+          getComputedStyle(e).overflow === 'hidden' && e.scrollWidth > e.clientWidth + 1 && !e.closest('.rolaX') && !e.classList.contains('sr-only')).map(e => e.id || e.className);
+        return {sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, corte,
+                fim: document.getElementById('exGauges').getBoundingClientRect().bottom + scrollY,
+                partes: ['.barra', '#abaTopo', '#rlTopo', '#rlFaixa', '#exGauges'].map(q => { const e = document.querySelector(q);
+                  return e ? q + ' ' + Math.round(e.getBoundingClientRect().bottom + scrollY) : q; }).join(' · ') + ' · medidores ' +
+                  [...document.querySelectorAll('#exGauges .gCard')].map(g => g.dataset.k + ':' + Math.round(g.getBoundingClientRect().height)
+                    + ':' + (g.querySelector('.gDia') || {}).textContent).join(', ')};
+      });
+      assert.ok(m.sw <= m.cw, `${largura} ${fundo}: rolagem lateral (${m.sw} > ${m.cw})`);
+      assert.deepEqual(m.corte, [], `${largura} ${fundo}: cortado`);
+      if(largura === 390) assert.ok(m.fim <= 700, `390 x 700: as Categorias terminam em ${Math.round(m.fim)} px (${m.partes})`);
+      assert.deepEqual(erros, [], `${largura} ${fundo}`);
+      vistos.push(`${largura}/${fundo}`);
+      await ctx.close();
+    }
+    assert.equal(vistos.length, 10);
+  });
+
   /* ---- (j) antes x depois: fora do escopo de rota, nada mudou ---- */
-  test(`(j) antes x depois (main ${REF_PN60}, mesmo payload): Executiva, cabeçalho, cards, cascata e Resumo iguais fora da rota`,
-    {skip: !FRONT_PRE_PN60 && `sem o commit ${REF_PN60}`}, async () => {
+  for(const [REF, FRONT_REF] of [[REF_PN60, FRONT_PRE_PN60], [REF_PRE_RL, FRONT_PRE_RL]])
+  test(`(j) antes x depois (main ${REF}, mesmo payload): Executiva, cabeçalho, cards, cascata e Resumo iguais fora da rota`,
+    {skip: !FRONT_REF && `sem o commit ${REF}`}, async () => {
+    const FRONT_PRE_PN60 = FRONT_REF;
     const vistos = [];
     for(const entrar of ['dir', {perfil: 'gc', gc: 'G1'}, {perfil: 'gc', gc: 'IT+MO'}, {perfil: 'sv', gc: 'G2', sv: '1'}]){
       const onde = JSON.stringify(entrar);

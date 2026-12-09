@@ -4153,3 +4153,96 @@ describe('Impressão por gerência com dado real (dois botões e seletor de pág
     }
   });
 });
+
+/* ---------- Tela da rota mais leve com dado real (KO, 08/12/2026; PN-60, R-EXE-10, R-UI-16) ----------
+   (a) recontagem INDEPENDENTE (rota_invariantes.js, só os JSONs e as planilhas do caderno) numa rota de cada gerência
+   liberada (G1 G2 G3 AP IT MO) e numa Neutraliza, entrando pelo perfil Rota (abre na aba "Rota"); (b) antes x depois
+   contra a main f27ab58: fora da rota (Diretoria, gerência, grupo, supervisão) o #exec, os cards e a 1ª cascata iguais;
+   (c) 360/390/430/1000/1440 px nos dois fundos sem rolagem lateral nem corte, e o cabeçalho + faixa + Categorias em
+   390 x 700. Só códigos de rota e contagens no log (nunca nome nem PV de cliente). */
+const RL_INV = require('./rota_invariantes.js');
+describe('Tela da rota com dado real', {skip: pular}, () => {
+  const P = JSON.parse(fs.readFileSync(PAYLOAD, 'utf-8'));
+  const REF = 'f27ab58';
+  const FRONT_PRE = (() => { try {
+    const arq = f => execSync(`git show ${REF}:frontend/${f}`, {cwd: path.resolve(FRONT, '..'), stdio: ['ignore', 'pipe', 'ignore']}).toString();
+    return Object.fromEntries(['index.html', 'css/app.css', 'js/app.js'].map(f => { const t = arq(f); return ['/' + f, () => t]; }));
+  } catch(e) { return null; } })();
+  const N = new Set(P.NEUTRALIZA_ROTAS || []), V = new Set([...(P.VIRTUAIS_ROTAS || []), ...(P.EVENTUAIS_ROTAS || [])]);
+  const ordem = (a, b) => a.localeCompare(b, 'pt-BR', {numeric: true});
+  const opcao = g => ({IT: 'IT+MO', MO: 'IT+MO', PA: 'PA+DI', DI: 'PA+DI', GU: 'GU+PO', PO: 'GU+PO', UR: 'UR+RI', RI: 'UR+RI'})[g] || g;
+  const rotaDe = (g, neu) => { for(const sv of Object.keys(P.DATA[g] || {}).sort(ordem)) for(const r of Object.keys(P.DATA[g][sv]).sort(ordem))
+    if(!V.has(r) && N.has(r) === !!neu) return {gc: g, sv, rota: r}; return null; };
+  const ROTAS = [...['G1', 'G2', 'G3', 'AP', 'IT', 'MO'].map(g => rotaDe(g)), rotaDe('G2', true) || rotaDe('G1', true)].filter(Boolean);
+  const cv = CV_INV.lePlanilhaCv(DIR_JS), pl = CAD_INV.lePlanilha(DIR_JS);
+  const confere = async (page, x) => {
+    await page.waitForSelector('#rlTopo');
+    await page.waitForFunction(() => !ONLINE || !document.querySelector('#exGauges .gCard.rlG[data-online=""]') || P.FECHAMENTO);
+    const ON = await page.evaluate(() => ONLINE), inc = await page.evaluate(() => CONFIG.INCENTIVO_ATIVO !== false);
+    const e = RL_INV.esperado(P, ON, x.rota, {incentivo: inc, cv, pl});
+    return {e, dif: RL_INV.compara(e, await RL_INV.le(page))};
+  };
+
+  test('(a) recontagem independente numa rota de cada gerência liberada e numa Neutraliza; abre na aba "Rota"', async () => {
+    assert.ok(ROTAS.length >= 7, ROTAS.map(x => x.rota).join(' '));
+    const tab = [];
+    for(const x of ROTAS){
+      const {page, ctx, erros} = await abre(390);
+      await entra(page, {perfil: 'rota', gc: opcao(x.gc), rota: x.rota});
+      assert.equal(await page.$eval('.tab.on', t => t.dataset.g), 'EXEC', `${x.rota}: aba inicial`);
+      const {e, dif} = await confere(page, x);
+      assert.deepEqual(dif, [], x.rota);
+      const h = e.hoje || {};
+      tab.push(`| ${x.gc} | ${x.rota}${N.has(x.rota) ? ' (Neutraliza)' : ''} | ${e.pace}% | ${e.visitas} | ${e.cat.x}/${e.cat.n} | ` +
+        `${e.cobRitmo.x}/${e.cobRitmo.n} | ${[h.sc, h.ped, h.jaon, h.ja].map(v => v == null ? '—' : v).join('/')} | ` +
+        `${e.semDia ? Object.entries(e.semDia).map(([d, n]) => d + ' ' + n).join(', ') : '—'} | ` +
+        `${e.vz ? Object.entries(e.vz.porDia).map(([d, n]) => d + ' ' + n).join(', ') : '—'} | ${e.cob.length} |`);
+      assert.deepEqual(erros, [], x.rota);
+      await ctx.close();
+    }
+    console.log(['| GC | Rota | Ritmo | Visitas | Cat. | Cob. | Sem compra/Pediu/Comprou+on/Já | Sem compra por dia | VZ por dia | Itens |',
+      '|---|---|---|---|---|---|---|---|---|---|', ...tab].join('\n'));
+  });
+
+  test(`(b) antes x depois (main ${REF}): fora da rota a Executiva, os cards e a cascata iguais`, {skip: !FRONT_PRE && `sem o commit ${REF}`}, async () => {
+    const g2 = rotaDe('G2');
+    for(const ent of [{perfil: 'dir'}, {perfil: 'gc', gc: 'G1'}, {perfil: 'gc', gc: 'IT+MO'}, {perfil: 'sv', gc: 'G2', sv: g2.sv}]){
+      const onde = JSON.stringify(ent);
+      const [novo, velho] = [await abre(1280), await abre(1280, null, FRONT_PRE)];
+      for(const x of [novo, velho]){ await entra(x.page, ent); await x.page.waitForSelector('#exGauges .gCard'); }
+      assert.equal(await execHtml(novo.page), await execHtml(velho.page), `${onde}: Executiva`);
+      for(const aba of ['VOLUME', 'ICS_GC']){
+        for(const x of [novo, velho]) await x.page.evaluate(a => document.querySelector(`.tab[data-g="${a}"]`).click(), aba);
+        assert.equal(await novo.page.innerHTML('#lista'), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
+        const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
+        for(const x of [novo, velho]) await x.page.click(`#lista .ind[data-k="${k}"]`);
+        assert.equal(await novo.page.innerHTML('#drw'), await velho.page.innerHTML('#drw'), `${onde} ${aba}: cascata`);
+        for(const x of [novo, velho]) await x.page.keyboard.press('Escape');
+      }
+      assert.deepEqual([...novo.erros, ...velho.erros], [], onde);
+      for(const x of [novo, velho]) await x.ctx.close();
+    }
+  });
+
+  test('(c) 360/390/430/1000/1440 px nos dois fundos: sem rolagem lateral nem corte; 390 x 700 até as Categorias', async () => {
+    const x = rotaDe('G2'), linhas = [];
+    for(const larg of [360, 390, 430, 1000, 1440]) for(const tema of ['preta', 'branca']){
+      const {page, ctx, erros} = await abre(larg, tema);
+      await page.setViewportSize({width: larg, height: 700});
+      await entra(page, {perfil: 'rota', gc: x.gc, rota: x.rota});
+      await page.waitForSelector('#rlTopo');
+      const m = await page.evaluate(() => ({sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth,
+        fim: Math.round(document.getElementById('exGauges').getBoundingClientRect().bottom + scrollY),
+        corte: [...document.querySelectorAll('#rlTopo *, #exGauges *, #exRota *')].filter(e => e.getClientRects().length &&
+          getComputedStyle(e).overflow === 'hidden' && e.scrollWidth > e.clientWidth + 1 && !e.closest('.rolaX') &&
+          !e.classList.contains('sr-only')).length}));
+      assert.ok(m.sw <= m.cw, `${larg} ${tema}: rolagem lateral`);
+      assert.equal(m.corte, 0, `${larg} ${tema}: cortado`);
+      if(larg === 390) assert.ok(m.fim <= 700, `390 x 700: Categorias até ${m.fim} px`);
+      linhas.push(`${larg} ${tema}: Categorias até ${m.fim} px`);
+      assert.deepEqual(erros, [], `${larg} ${tema}`);
+      await ctx.close();
+    }
+    console.log(linhas.join('\n'));
+  });
+});

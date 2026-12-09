@@ -1450,53 +1450,70 @@ filtro). O nome vale no botão da aba (barra do celular e painel lateral do PC),
 `title`/`aria-label` (o painel recolhido mostra só o ícone) e no título da aba (`#abTit`). Sem acesso guardado (link do
 Resumo), pelo modo do filtro.
 
-Desde a Etapa 5 (21/10/2026), a primeira aba da barra e a aba inicial de Diretoria, Gerência e Supervisão; a Rota abre no
-Volume. Desde a PN-60 (16/11/2026) a aba **existe em todos os escopos**, inclusive com uma rota escolhida: ali ela vira a
+Desde a Etapa 5 (21/10/2026), a primeira aba da barra e a aba inicial de Diretoria, Gerência e Supervisão; desde
+08/12/2026 também da Rota (até então ela abria no Volume). Desde a PN-60 (16/11/2026) a aba **existe em todos os escopos**, inclusive com uma rota escolhida: ali ela vira a
 tela de quem roda a rota (bloco "A Executiva no escopo de uma rota", abaixo). Tudo segue o filtro, com os mesmos grupos da cascata: Diretoria → gerências (as com dados); uma gerência →
 supervisões + a linha "Neutraliza"; grupo no Total (ex.: GC.IT + GC.MO) → as supervisões das duas, com o total do grupo;
 uma supervisão → rotas; "Neutraliza" no filtro → as rotas Neutraliza. Rotas virtuais e clientes em rotas eventuais (EV*)
 ficam fora das listas de unidades e dentro dos totais. Linha de total: **BAND** na Diretoria; com filtro, o código (GC.AT,
 GC.IT+MO, SV.AP.1, Neutraliza). Nenhum número é recalculado por fora: tudo sai da mesma agregação dos cards.
 
-- **A Executiva no escopo de uma rota** (PN-60, 16/11/2026; só front): com **uma rota escolhida** — no perfil Rota ou pelo
-  filtro da Diretoria, da gerência ou da supervisão — a aba passa a ser a tela de **quem roda a rota**. Quem decide é o
-  **escopo**, não o perfil. A aba **inicial** do perfil Rota continua sendo o **Volume**: a Executiva existe e é clicável,
-  mas não abre sozinha.
-  - **Fica tudo o que serve à rota**: os 4 KPIs, o quadro "Foco do fechamento", o quadro "Meta do dia (SAP)", os cinco
-    medidores, a "Evolução contra o mês anterior", o "Abrir por" e a busca.
-  - **Saem os blocos por unidade** — "Mapa por rota", "Agenda de hoje por rota" e "Coberturas por rota" (até 07/12/2026,
-    "Tendência x Meta", "Sem compra", "Agenda" e "Coberturas") —, porque com uma unidade só eles mostrariam a própria rota duas vezes (o total e a linha).
-    Eles continuam na página, apenas escondidos; nos outros escopos a tela é exatamente a de antes.
-  - **Entram quatro blocos da rota**, entre os medidores e a Evolução. Nenhum número novo: tudo sai da mesma agregação dos
-    cards (`agrega()`), do online de hoje (o mesmo da caixa Online do card) e do payload.
-    1. **Clientes de hoje** — a lista nominal de quem tem visita agendada hoje (`CLIENTES_HOJE` da rota, em ordem de nome),
-       cada um com a situação: **comprou no mês**, **pediu online hoje** (está no `SEM_COMPRA_HOJE` e no "qualquer compra
-       hoje" do online) ou **resta** (sem compra no mês e sem pedido hoje). São as mesmas três situações da barra "Agenda
-       de hoje", pelo mesmo critério. O cabeçalho traz o total, quantos já compraram, quantos pediram online e quantos
-       restam. Rota sem dado de compra no mês: a lista aparece sem situação. Acima de 400 clientes, o rodapé "+ N
-       clientes" das gavetas.
-    2. **O que falta hoje** — uma linha por categoria de volume, com a **meta do dia** (a mesma do quadro "Meta do dia" e
-       da caixa Online do card), o **online de hoje** e **quanto falta** (meta do dia − online, nunca abaixo de zero).
-       Meta do dia zerada = **"Meta batida!"** no lugar do número, pela regra do painel (o online continua exibido e
-       somado, e nenhum valor muda); em dia não útil, "sem meta do dia", como no resto do painel.
-    3. **Venda Zero da rota** — o número é o mesmo **"reverter N"** do Painel de Ritmo (o saldo Real − Meta do indicador,
-       com piso em zero), com a seta verde em 0 e vermelha acima. A Venda Zero é invertida (menor é melhor) e vale só para
-       o Agrupador Equipamento "Total Ko": **sem medidor, sem percentual e sem tendência**. Abaixo, os equipamentos ainda
-       por reverter (os já revertidos ficam fora). **Indisponível no fechamento do mês** e nas rotas "Neutraliza", que não
-       têm Venda Zero.
-    4. **Cobertura: quem falta** — por item do **ICS GC** em que a rota tem meta (item sem meta não entra e não vira "0"),
-       quantos clientes da base ainda não compraram o item e quais: a base é o `CLIENT_ROSTER` da rota menos os
-       `COBERTOS` dela (em KS TT, só os 4 segmentos elegíveis). Cada item abre e fecha a lista; todos começam fechados.
-       Novos Negócios e Todos a Bordo ficam de fora desta etapa.
-    No **fechamento do mês** os três primeiros somem (não há "hoje" e a Venda Zero é indisponível) e a cobertura fica.
-  - **"Abrir por" na rota**: o botão do nível sai (abrir a rota por rota é a própria rota) e o padrão passa a ser
-    **Clientes**; ficam Canal · Clientes · Key Accounts, com a busca igual. Fora da rota nada muda: o padrão continua o
-    nível do filtro. Com isso, tocar num medidor abre a gaveta da categoria **por cliente**, e o detalhe da Evolução
-    também.
-  - **Os dois quadros**: no "Foco do fechamento" a frase que comparava unidades ("A supervisão X concentra Y% dessa
-    falta") dá lugar à da rota — quantos clientes da base ainda não compraram no mês e quantos têm visita hoje, os dois
-    números dos KPIs que já estão na tela. Na "Meta do dia (SAP)" sai a contagem de unidades; o resto da frase é o mesmo.
-    Em qualquer outro escopo as duas frases ficam idênticas às de hoje.
+- **A Executiva no escopo de uma rota** (PN-60, 16/11/2026; tela "Rota" mais leve desde 08/12/2026, KO; só front): com
+  **uma rota escolhida** — no perfil Rota ou pelo filtro da Diretoria, da gerência ou da supervisão — a aba passa a ser a
+  tela de **quem roda a rota**. Quem decide é o **escopo**, não o perfil. **Desde 08/12/2026 o perfil Rota ENTRA nesta
+  aba** (o nome dela é "Rota"; até então a Rota abria no Volume, R-UI-16); as outras abas continuam na barra.
+  Nenhum número novo: tudo sai da mesma agregação dos cards (`agrega()`), do online de hoje (o mesmo da caixa Online do
+  card) e do payload. Ordem da tela, de cima para baixo:
+  1. **Cabeçalho** (`#rlTopo`, uma linha): "Rota 211 · <primeiro nome do consultor>", embaixo "SV · GC · mês"; a lupa (abre
+     a busca da Executiva), o dia da semana e o **ritmo esperado hoje** = DIA_HOJE ÷ TOTAL_DIAS_UTEIS, numa caixa preta
+     (title "Dia útil X de Y").
+  2. **Faixa** (`#rlFaixa`) no lugar dos 4 KPIs: **visitas hoje** (abre a gaveta Base, como o KPI), **categorias na
+     tendência x/5** (a regra do card) e **coberturas no ritmo x/n** (ICS GC + Novos Negócios; verde com x×2 >= n). Os
+     quadros "Foco do fechamento" e "Meta do dia (SAP)" saem na rota.
+  3. **Categorias** — os cinco medidores **compactos** (3 por linha no celular, 5 a partir de 700 px): nome, arco, % =
+     (Real + Online) ÷ Meta com uma casa e "real + online", a seta numa bolinha (▲ verde com a tendência >= 100%, ▼
+     vermelha abaixo) com o % da tendência, e o rodapé "dia N · ±dif" (meta do dia e online − meta do dia, a cor do PR
+     #82). Sem o quadro Meta | Real | Online e sem o "faltam". Meta do dia <= 0 = "Meta batida!"; dia não útil = "sem
+     meta do dia · sábado" (e a tendência com o online, como no medidor de sempre); fechamento = sem seta e sem rodapé.
+     Os `data-*` do medidor são os de sempre (a conta é a mesma). Cabeçalho + faixa + Categorias cabem em 390 x 700
+     (medido: terminam em 663 px com o dado real de 08/12/2026).
+  4. **Clientes de hoje** — o total e a seta de recolher (aberto a cada chegada, não fica guardado), a legenda com as
+     contagens e os clientes da agenda em quatro grupos, nesta ordem: **Sem compra** (no `SEM_COMPRA_HOJE` e sem pedido
+     hoje), **Pediu online** (no `SEM_COMPRA_HOJE` e no "qualquer compra hoje" do online), **Comprou + online hoje** (já
+     comprou no mês e pediu de novo) e **Já comprou**; em ordem de nome. Cada linha: nome, "PV · segmento" e a etiqueta em
+     texto. Tocar no cliente abre a **ficha** (gaveta): volume por categoria (Meta NEG, Real e online do cliente), as
+     coberturas (✓ comprou · online hoje · falta; os mesmos itens do bloco Oportunidades, KS TT só nos 4 segmentos) e o
+     desempenho GDM. Rota sem dado de compra no mês: a lista sem grupos.
+  5. **O que falta hoje** — Categoria | Meta do dia | Online | Falta (meta do dia − online, nunca abaixo de zero), com
+     mapa de calor na Falta (falta ÷ meta do dia), "Meta batida!" com meta do dia <= 0, "sem meta do dia" em dia não útil
+     e o selo "online até hh:mm".
+  6. **Sem compra no mês por dia de visita** (novo) — uma barra por dia (Seg…Sex; Sab só se houver cliente com visita no
+     sábado ou se hoje for sábado), hoje em vermelho, com os clientes do `SEM_COMPRA_MES` pelo dia de visita do
+     `CLIENT_ROSTER` (a regra `noDia` das gavetas: "Seg - Qui" conta na Seg e na Qui). Tocar numa barra mostra a lista;
+     começa em hoje. Sem `SEM_COMPRA_MES` (payload antigo) o bloco não aparece.
+  7. **Coberturas: Oportunidades** — todos os itens do ICS GC, de Novos Negócios e do Todos a Bordo, **uma vez cada**, com
+     os selos dos programas (ARTD KO, Cervejas e Cervejas 600ml com dois), mais os itens da **Prêmia Band** do cargo
+     CONSULTOR e do segmento da rota (`caderno_planilha_cv.js`; sem segmento, o da supervisão ou o da gerência). Item do
+     painel: meta e real do `agrega()` e a lista = a base da rota menos os cobertos (KS TT só nos 4 segmentos). Item da
+     Prêmia que não é do painel: meta e real da `CADERNO_ITENS` (bloco `c`) e a lista **só dos clientes de hoje**, pelos
+     bits da `CADERNO_CLIENTES`, com a nota "lista só dos clientes de hoje (a compra por cliente dos itens da Prêmia Band
+     ainda não vem para a carteira inteira)"; sem a `CADERNO_CLIENTES`, "sem lista hoje" (nenhuma compra inventada). Chip
+     "Item % · N", com os selos; a lista do item em ordem do 1º dia de visita e depois do nome, com a etiqueta "online"
+     de quem pediu hoje, e o resumo Meta · Real · faltam. Item do Todos a Bordo só se a rota tem o item.
+  8. **Venda Zero** — o resumo **reverter N** (o gap do indicador, o mesmo do Painel de Ritmo; sem medidor, sem
+     percentual e sem tendência), **na agenda de hoje** (`OPORTUNIDADE_HOJE`) e **revertidos hoje** (`REVERTIDO_HOJE`);
+     chips por dia da semana (abre em hoje) com os equipamentos do dia (nome, número e tipo de equipamento, meta de
+     comodato, volume e "revertido"/"a reverter"). Fora no fechamento e nas rotas Neutraliza.
+  9. **Evolução** contra o mês anterior, compacta, com a linha "Ano anterior: em construção" (nenhuma conta).
+  - **Saem os blocos por unidade** ("Mapa por rota", "Agenda de hoje por rota", "Coberturas por rota"), os 4 KPIs e os
+    dois quadros. Eles continuam na página, apenas escondidos; nos outros escopos a tela é **exatamente** a de antes
+    (antes x depois byte a byte contra a main `f27ab58` na Parte AQ (j)).
+  - **Fechamento do mês**: sem Clientes de hoje, O que falta hoje e Venda Zero; ficam cabeçalho, faixa, Categorias
+    ("Real do mês fechado ÷ meta"), Sem compra por dia, Oportunidades e Evolução.
+  - **"Abrir por" na rota**: o botão do nível sai e o padrão é **Clientes**; ficam Canal · Clientes · Key Accounts.
+  - Testes: Parte AQ do `front.test.js` (variantes 'exrota', 'exrotafech', 'sab', 'cadvend'/'semcc' para a Prêmia Band)
+    com a recontagem independente de `frontend/tests/rota_invariantes.js` (`esperado`/`le`/`compara`) e, com dado real,
+    o bloco "Tela da rota com dado real" do `conferencia_real.test.js`.
   - O botão de **escopo do nível acima** continua só em Gerência e Supervisão.
 - **Cabeçalho fixo** (Etapa 5 do pacote v3, 30/10/2026): o nome da aba (Diretoria, Gerencial ou Supervisão; até o ajuste de
   rótulos, "Resumo executivo"), o botão de **escopo** (Gerência e Supervisão; abaixo), os botões **"Abrir por"**, a **busca**

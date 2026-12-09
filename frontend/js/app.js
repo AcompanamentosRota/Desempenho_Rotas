@@ -663,8 +663,8 @@ const CURTO_COB = {'CCTM 2L PET':'CCTM 2L Pet', 'KS TT':'KS TT', 'REFRI SABORES 
 let catExec = '';      // categoria em análise (chave de GROUPS.VOLUME); '' = a primeira (Refrigerantes)
 /* A aba existe em todos os escopos desde a PN-60 (16/11/2026): com uma rota no filtro ela passou a ser a tela de quem
    roda a rota (abaixo, "Executiva no escopo de uma rota"). Não há mais nenhum caso em que a aba some, então a linha do
-   render que troca para o Volume quando ela está escondida nunca dispara (fica como rede de segurança). A aba INICIAL do
-   perfil Rota continua sendo o Volume (aplicaAcesso). */
+   render que troca para o Volume quando ela está escondida nunca dispara (fica como rede de segurança). Desde 08/12/2026
+   ela é também a aba INICIAL do perfil Rota (aplicaAcesso; antes era o Volume, R-UI-16). */
 const temExecutiva = () => true;
 /* Escopo de uma rota: exatamente o caso em que ctxInicial() devolve nivel 'cli' (uma rota no filtro, fora da Diretoria e
    do escopo do nível acima). Decide o que a Executiva mostra; nunca mexe no acesso, no sel nem na entrada. */
@@ -705,10 +705,15 @@ function pintaExecutiva(rotas, a, visitas){
   const soRota = ctx.nivel==='cli';
   pintaKpisExec(a, visitas);
   pintaPrioExec(ctx);
-  $('exFocoTxt').innerHTML = textoFoco(k, a.ind[k], us, niv, soRota ? a.tot : null, visitas);
+  /* tela da rota (08/12/2026): os 4 KPIs e os dois quadros saem (no lugar deles, o cabeçalho e a faixa da rota); fora
+     dela o hidden = false não deixa atributo nenhum, então o HTML fica o de antes */
+  $('exec').querySelector('.exKpis').hidden = soRota;
+  $('exec').querySelector('.exFocos').hidden = soRota;
+  $('exFocoTxt').innerHTML = soRota ? '' : textoFoco(k, a.ind[k], us, niv);
   $('exDia').hidden = fech;
-  $('exDiaTxt').innerHTML = fech ? '' : textoMetaDia(k, a.ind[k], rotas, us, niv, soRota);
-  pintaMedidores(rotas, a.ind, k);
+  $('exDiaTxt').innerHTML = fech || soRota ? '' : textoMetaDia(k, a.ind[k], rotas, us, niv);
+  $('exGauges').classList.toggle('rlGauges', soRota);
+  pintaMedidores(rotas, a.ind, k, soRota);
   // "Abrir por" (cabeçalho fixo): o nível do filtro (padrão), canal, cliente, Key Account ou marca (só o aviso)
   const ab = modoAbrir();
   blocoExec('exDivs').hidden = soRota;
@@ -718,7 +723,7 @@ function pintaExecutiva(rotas, a, visitas){
     // nada por unidade: o HTML antigo sai para não ficar escondido e desatualizado
     $('exDivs').innerHTML = ''; $('exChips').innerHTML = ''; $('exMapaTab').innerHTML = ''; $('exMapaLeg').innerHTML = '';
     $('exAgenda').innerHTML = ''; $('exAgSelo').textContent = ''; $('exCob').innerHTML = ''; $('exCobAbas').innerHTML = '';
-    pintaRotaExec(ctx, rotas, a);
+    pintaRotaExec(ctx, rotas, a, visitas);
   } else {
     tiraRotaExec();
     // modo nível = o Mapa por unidade; canal, cliente, Key Account ou marca = o bloco por dimensão de sempre, no lugar dele
@@ -820,40 +825,30 @@ function pintaKpisExec({ind, tot}, visitas){
 
 /* Foco do fechamento (categoria em análise): falta = Meta - Tendência; a maior falta entre as unidades fora da tendência
    (pctTendencia < 100), em % da soma das faltas positivas delas. No fechamento do mês, pelo realizado (Meta - Real).
-   PN-60, escopo de uma rota (totRota != null): não há o que comparar entre unidades (a única é a própria rota), então a
-   2ª frase vira a da rota — os dois números dos KPIs que já estão na tela (Sem compra e Visitas hoje), sem recontar. */
-function textoFoco(k, b, us, niv, totRota, visitas){
+   No escopo de uma rota o quadro não aparece (tela da rota, 08/12/2026). */
+function textoFoco(k, b, us, niv){
   const nome = esc(rotuloInd(k)), fech = !!P.FECHAMENTO;
   if(!comMeta(b)) return `${nome}: sem meta neste escopo.`;
   const pct = x => fech ? x.pctReal : x.pctTendencia, proj = x => fech ? x.real : x.tendencia;
   if(b.onPace){
     const t0 = fech ? `${nome} fechou o mês em <b class="ok">${pct(b)}%</b> da meta: meta batida.`
                     : `${nome} está em <b class="ok">${pct(b)}%</b> de tendência: no caminho da meta.`;
-    return totRota ? t0 + fraseRota(totRota, visitas) : t0;
+    return t0;
   }
   const fora = us.map(u=>({u, b:u.a.ind[k]})).filter(x=>comMeta(x.b) && pct(x.b) < 100)
     .map(x=>({...x, f:x.b.meta - proj(x.b)})).filter(x=>x.f > 0);
   const soma = fora.reduce((s,x)=>s+x.f, 0), top = fora.reduce((m,x)=>!m || x.f > m.f ? x : m, null);
   let t = fech ? `${nome} fechou o mês em <b class="no">${pct(b)}%</b> da meta; faltaram <b class="no">${fmt0(b.meta - proj(b))}</b>.`
     : `${nome} está em <b class="no">${pct(b)}%</b> de tendência; faltam <b class="no">${fmt0(b.meta - proj(b))}</b> para a meta.`;
-  if(totRota) return t + fraseRota(totRota, visitas);
   if(top){
     const quem = top.u.cod===SV_NEUTRA ? `A linha <b>${SV_NEUTRA}</b>` : `${niv[2]} <b>${esc(top.u.cod)}</b>`;
     t += ` ${quem} concentra <b class="no">${Math.round(top.f/soma*100)}%</b> dessa falta (${fmt0(top.f)}).`;
   }
   return t;
 }
-// 2ª frase do Foco no escopo de uma rota: os números dos KPIs "Sem compra" (tot.semCompra) e "Visitas hoje" (visitas)
-function fraseRota(tot, visitas){
-  const vis = ` <b>${(visitas || 0).toLocaleString('pt-BR')}</b> ${visitas===1 ? 'tem visita hoje' : 'têm visita hoje'}.`;
-  if(tot.semCompra==null) return ` Sem dado de compra no mês nesta rota;${vis}`;
-  return ` <b class="no">${tot.semCompra.toLocaleString('pt-BR')}</b> ${tot.semCompra===1 ? 'cliente da base ainda não comprou' : 'clientes da base ainda não compraram'}`+
-    ` no mês;${vis}`;
-}
-
 /* Meta do dia (SAP): online de hoje x meta do dia (META_RECUPERAVEL_ROTA somada, como no card); a unidade "alcançou" com a
    meta do dia batida (<= 0) ou com o online >= a meta do dia (a regra da caixa Online). */
-function textoMetaDia(k, b, rotas, us, niv, soRota){
+function textoMetaDia(k, b, rotas, us, niv){
   const nome = esc(rotuloInd(k)), md = b && !b.unavailable ? b.metaDia : null;
   if(md==null) return `${nome}: sem meta do dia do SAP neste escopo.`;
   const onl = onlineVol(rotas, k);
@@ -861,14 +856,12 @@ function textoMetaDia(k, b, rotas, us, niv, soRota){
     const q = diaNaoUtil();
     return `${nome}: hoje não é dia útil${q ? ` (${q})` : ''}; não há meta do dia. Online de hoje: <b>${fmt0(onl)}</b>.`;
   }
-  /* Meta do dia <= 0 em dia útil: a mesma regra do painel (metaBatida, R-UI-11) — a frase de sempre nos outros escopos
-     e, no escopo de uma rota (PN-60), o "Meta batida!" do painel no lugar da contagem de unidades. */
-  if(metaBatida(md)) return `${nome}: ${soRota ? META_BATIDA : 'meta do dia já batida neste escopo.'}`+
+  /* Meta do dia <= 0 em dia útil: a mesma regra do painel (metaBatida, R-UI-11). No escopo de uma rota o quadro não
+     aparece (tela da rota, 08/12/2026). */
+  if(metaBatida(md)) return `${nome}: meta do dia já batida neste escopo.`+
     ` Online de hoje: <b class="ok">${fmt0(onl)}</b>.`;
   const frase = `${nome}: online de hoje <b class="${onl >= md ? 'ok' : 'no'}">${fmt0(onl)}</b> contra meta do dia de <b>${fmt0(md)}</b>`+
     ` (${Math.round(onl/md*100)}%).`;
-  // PN-60, escopo de uma rota: sem a contagem de unidades (a única unidade é a própria rota)
-  if(soRota) return frase;
   const com = us.map(u=>({md:(u.a.ind[k] || {}).metaDia, onl:onlineVol(u.rotas, k)})).filter(x=>x.md!=null);
   const alc = com.filter(x=>metaBatida(x.md) || x.onl >= x.md).length;
   return `${frase} ${alc} de ${com.length} ${com.length===1 ? niv[0] : niv[1]}`+
@@ -893,14 +886,20 @@ function escolheCat(k, caixa){
    exato; em dia não útil com online, Real + online + Neg Restante: ver abaixo); a linha da meta do dia do card. O online da
    categoria é calculado uma vez (data-online no .gCard; vazio no fechamento e sem online.json); data-pct = o % mostrado, exato
    (base / Meta, sem formatar). */
-function pintaMedidores(rotas, ind, k){
+/* compacto (tela da rota, 08/12/2026): o cartão menor — nome, arco, o mesmo % (Real + Online ÷ Meta, uma casa) com
+   "real + online", a seta numa bolinha (▲ verde com o % da tendência >= 100, ▼ vermelha abaixo; em dia não útil com
+   online, a Tendência do medidor de sempre, Real + online + Neg Restante) seguida do % da tendência, e o rodapé "dia N ·
+   ±dif" (a dif da meta do dia, a mesma conta e a mesma cor do rodapé de sempre). Sem o quadro Meta | Real | Online e sem
+   o "faltam" (estão na gaveta da categoria). Fechamento: sem seta nem rodapé; dia não útil: "sem meta do dia · sábado". */
+function pintaMedidores(rotas, ind, k, compacto){
   const fech = !!P.FECHAMENTO;
-  $('exSCat').textContent = fech ? 'Real do mês fechado contra a meta do mês'
+  $('exSCat').textContent = compacto ? (fech ? 'Real do mês fechado ÷ meta do mês' : 'Real + online ÷ meta do mês · tendência e meta do dia')
+    : fech ? 'Real do mês fechado contra a meta do mês'
     : 'Real até ontem contra a meta do mês · tendência pelo critério do SAC';
   $('exGauges').innerHTML = GROUPS.VOLUME.map(c=>{
     const b = ind[c], nome = esc(rotuloInd(c));
     if(!comMeta(b)) return `<div class="gCard off" data-k="${esc(c)}"><div class="gTit">${nome}</div>`+
-      `<div class="gDia gSem">sem meta neste escopo</div></div>`;
+      `<div class="gDia gSem">${compacto ? 'sem meta' : 'sem meta neste escopo'}</div></div>`;
     const onl = fech || !ONLINE ? null : onlineVol(rotas, c), ro = realOnline(c, rotas, b, onl), base = ro == null ? b.real : ro;
     /* dia não útil (decisão da Karen, 31/10/2026): a Neg de hoje é zero (o SAP não tem o dia), então a venda de hoje entra
        por cima do plano: Tendência = Real + online + Neg Restante e o desvio sobre ela. Sem online (sem online.json), tudo
@@ -920,6 +919,26 @@ function pintaMedidores(rotas, ind, k){
       : onl == null ? `<div class="gDia">meta do dia ${mdTxt} · sem online</div>`
       : `<div class="gDia ${dCru >= 0 ? 'ok' : 'no'}"${onTit}>meta do dia ${mdTxt} · dif <b>${dR > 0 ? '+' : dR < 0 ? '−' : ''}${fmt0(Math.abs(dR))}</b>`+
         `<span class="sr-only"> (online ${fmt0(onl)})</span></div>`;
+    if(compacto){
+      const pt = fech ? null : sdu ? Math.round(tend / b.meta * 100) : b.pctTendencia, okT = pt!=null && pt >= 100;
+      const sx = dR > 0 ? '+' : dR < 0 ? '−' : '';
+      const rod = fech ? '' : b.metaDia==null ? '<div class="gDia rlGDia">dia —</div>'
+        : semDiaUtil() ? `<div class="gDia rlGDia">${rotuloSemMetaDia()}</div>`
+        : metaBatida(b.metaDia) ? `<div class="gDia rlGDia ok"${onTit}>${META_BATIDA}</div>`
+        : onl == null ? `<div class="gDia rlGDia">dia ${mdTxt} · sem online</div>`
+        : `<div class="gDia rlGDia ${dCru >= 0 ? 'ok' : 'no'}"${onTit}>dia ${mdTxt} · <b>${sx}${fmt0(Math.abs(dR))}</b>`+
+          `<span class="sr-only"> (online ${fmt0(onl)})</span></div>`;
+      return `<div class="gCard rlG${on ? ' sel' : ''}" role="button" tabindex="0" aria-pressed="${on}" data-k="${esc(c)}" data-desvio="${d}"`+
+        ` data-meta="${b.meta}" data-real="${b.real}" data-online="${onl == null ? '' : onl}" data-pct="${base / b.meta}"`+
+        ` data-tend="${tend == null ? '' : tend}" data-pct-tend="${pt == null ? '' : pt}" data-md="${b.metaDia == null ? '' : b.metaDia}">`+
+        `<div class="gTit">${nome}</div>`+
+        `<svg class="gSvg" viewBox="0 0 120 66" aria-hidden="true"><path class="tr" d="M10 60 A50 50 0 0 1 110 60"/>`+
+        `<path class="vl" d="M10 60 A50 50 0 0 1 110 60" style="stroke:${COR_CAT[c] || 'var(--cinza-escuro)'}" pathLength="100"`+
+        ` stroke-dasharray="${v.toFixed(2)} 100"/></svg>`+
+        `<div class="gPct">${pctBR(base / b.meta * 100, 1)}%<small>${ro != null ? 'real + online' : 'real'}</small></div>`+
+        (pt == null ? '' : `<div class="rlGT ${okT ? 'ok' : 'no'}"><span class="rlBola" aria-hidden="true">${okT ? '▲' : '▼'}</span>`+
+          `${pt}%<span class="sr-only"> de tendência</span></div>`) + rod + '</div>';
+    }
     const dif = b.real - b.meta;
     return `<div class="gCard${on ? ' sel' : ''}" role="button" tabindex="0" aria-pressed="${on}" data-k="${esc(c)}" data-desvio="${d}"`+
       ` data-meta="${b.meta}" data-real="${b.real}" data-online="${onl == null ? '' : onl}" data-pct="${base / b.meta}" data-tend="${tend == null ? '' : tend}">`+
@@ -1340,16 +1359,22 @@ function pintaCoberturasExec(us, tot, niv){
   }; });
 }
 
-/* ---------- Executiva no escopo de uma rota (PN-60, 16/11/2026) ----------
-   Com uma rota no filtro (ctxInicial().nivel === 'cli'; perfil Rota ou o filtro de outro perfil) os blocos por
-   unidade mostrariam a própria rota repetida: o Mapa (ou o bloco por dimensão), "Coberturas" e "Agenda de hoje" ficam
-   escondidos (o HTML deles continua na página, só com hidden) e entram, no lugar, os quatro blocos desta seção. Tudo o
-   mais da Executiva (os 4 KPIs, os dois quadros, os medidores, a Evolução, o "Abrir por" e a busca) continua igual.
-   NENHUM NÚMERO NOVO: cada valor sai de agrega() (o mesmo dos cards), de onlineVol (a caixa Online do card) ou do
-   payload (CLIENTES_HOJE, SEM_COMPRA_HOJE, VENDAZERO_CLIENTES, CLIENT_ROSTER, COBERTOS) e do QUALQUER do online; não há
-   conta nova de Meta, Real, %, Dif, tendência ou meta do dia aqui. Fora do escopo de rota a caixa é removida da página,
-   então o #exec continua byte a byte o de antes. */
-let _exrBox = null;
+/* ---------- Executiva no escopo de uma rota (PN-60, 16/11/2026; tela "Rota" mais leve desde 08/12/2026) ----------
+   Com uma rota no filtro (ctxInicial().nivel === 'cli'; perfil Rota ou o filtro de outro perfil) a aba é a tela de quem
+   roda a rota. Desde 08/12/2026 (KO, mockup "Tela da Rota"): o cabeçalho da rota (rota · consultor, "SV · GC · mês", a
+   busca, o dia da semana e o ritmo esperado de hoje) e uma faixa estreita (visitas hoje, categorias na tendência e
+   coberturas no ritmo) no lugar dos 4 KPIs e dos quadros "Foco do fechamento" e "Meta do dia (SAP)", que ficam
+   escondidos; os medidores compactos (pintaMedidores com `compacto`); e, entre os medidores e a Evolução, a caixa .exr
+   com Clientes de hoje, O que falta hoje, Sem compra no mês por dia de visita, Coberturas: Oportunidades e Venda Zero.
+   Os blocos por unidade (Mapa, Agenda e Coberturas por unidade) continuam na página, escondidos.
+   NENHUM NÚMERO NOVO: cada valor sai de agrega() (o mesmo dos cards), de onlineVol (a caixa Online do card), do
+   payload (CLIENTES_HOJE, SEM_COMPRA_HOJE, SEM_COMPRA_MES, VENDAZERO_CLIENTES, CLIENT_ROSTER, COBERTOS, VOLUME_CLIENTE,
+   COMODATO_CLIENTE, CADERNO_ITENS, CADERNO_CLIENTES) e do online (QUALQUER e o item, volumeCliente); não há conta nova
+   de Meta, Real, tendência ou meta do dia aqui. Fora do escopo de rota as duas caixas (#rlTopo e #exRota) são removidas
+   e o que foi escondido volta: o #exec continua byte a byte o de antes. */
+let _exrBox = null, _rlTopo = null;
+// estado da tela da rota: vale enquanto a rota for a mesma (trocar de rota, entrar de novo ou recarregar volta ao padrão)
+const RL = {rota:'', hojeFechado:false, dia:'', cob:'', vz:''};
 // a caixa dos blocos da rota, logo depois dos medidores (antes do bloco do Mapa, que fica escondido)
 function caixaRotaExec(){
   if(_exrBox && _exrBox.isConnected) return _exrBox;
@@ -1359,115 +1384,344 @@ function caixaRotaExec(){
   $('exec').insertBefore(_exrBox, blocoExec('exDivs'));
   return _exrBox;
 }
+// a caixa do cabeçalho e da faixa da rota, no alto do #exec (antes dos KPIs, que ficam escondidos)
+function topoRotaExec(){
+  if(_rlTopo && _rlTopo.isConnected) return _rlTopo;
+  _rlTopo = document.createElement('div');
+  _rlTopo.className = 'rlTopo';
+  _rlTopo.id = 'rlTopo';
+  $('exec').insertBefore(_rlTopo, $('exec').firstElementChild);
+  return _rlTopo;
+}
 function tiraRotaExec(){
   if(_exrBox && _exrBox.isConnected) _exrBox.remove();
-  _exrBox = null;
+  if(_rlTopo && _rlTopo.isConnected) _rlTopo.remove();
+  _exrBox = null; _rlTopo = null;
 }
-function pintaRotaExec(ctx, rotas, a){
+// dia da semana de hoje como nos DIAS ('Seg'...'Sab'); domingo (ou sem a chave) = ''
+const DIAS_RL = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sab'];
+const diaHojeRl = () => { const d = semAcento(String(P.DIA_SEMANA || '')).trim().slice(0, 3);
+  const i = DIAS_RL.findIndex(x => semAcento(x)===d); return i < 0 ? '' : DIAS_RL[i]; };
+// 1º dia de visita do cliente (posição em DIAS_RL; sem agenda = no fim) e a linha "PV · segmento"
+const diaIdxRl = c => { const i = DIAS_RL.indexOf(String(DIAS[c[3]] || '').split(' - ')[0].trim()); return i < 0 ? DIAS_RL.length : i; };
+const idCliRl = c => `PV ${c[0]}${SEGS[c[2]] ? ' · ' + SEGS[c[2]] : ''}`;
+// o cliente da rota pelo PV (roster; quem saiu da base e ainda está na agenda, pelo CLIENTES_HOJE)
+const cliRl = (r, pv) => (CLIENT_ROSTER[r] || []).find(c => c[0]===pv) || (CLIENTES_HOJE[r] || []).find(c => c[0]===pv) || null;
+// linha de cliente clicável (abre a ficha); extra = a etiqueta (texto, nunca só cor)
+const linhaCliRl = (c, extra) => `<button type="button" class="rlCli" data-rl-pv="${esc(c[0])}">`+
+  `<span class="rlCliT"><span class="rlNm">${esc(c[1])}</span><span class="rlId">${esc(idCliRl(c))}</span></span>${extra || ''}</button>`;
+
+function pintaRotaExec(ctx, rotas, a, visitas){
   const r = ctx.rotas[0], fech = !!P.FECHAMENTO;
+  if(RL.rota!==r) Object.assign(RL, {rota:r, hojeFechado:false, dia:'', cob:'', vz:''});
+  _rlCob = cobRota(r, a.ind);
+  pintaTopoRota(r, a, visitas);
   // no fechamento do mês não há "hoje": Clientes de hoje, O que falta hoje e Venda Zero (indisponível) não aparecem
-  caixaRotaExec().innerHTML = (fech ? '' : exrClientesHoje(r)) + (fech ? '' : exrFaltaHoje(rotas, a.ind))
-    + exrVendaZero(rotas, r, a.ind) + exrCobertura(r, a.ind);
+  const box = caixaRotaExec();
+  box.innerHTML = (fech ? '' : exrClientesHoje(r)) + (fech ? '' : exrFaltaHoje(rotas, a.ind))
+    + exrSemCompraDia(r) + exrCobertura(r) + exrVendaZero(rotas, r, a.ind);
+  ligaRotaExec(box, r, rotas, a.ind);
 }
 
-/* "Clientes de hoje": os clientes com visita agendada hoje na rota (CLIENTES_HOJE, em nome, como as gavetas), cada um
-   com a situação. As três situações são as mesmas que a "Agenda de hoje" desenha em barra, pelo critério do agendaDe:
-   sem compra no mês = estar no SEM_COMPRA_HOJE da rota; desses, quem pediu online hoje está no QUALQUER do online
-   (onlineIds); os demais "restam". Rota sem dado de compra no mês (SEM_COMPRA_HOJE null): a lista aparece sem situação,
-   como a Agenda, que deixa a rota de fora. */
-const EXR_SIT = {ja:'comprou no mês', ped:'pediu online hoje', resta:'resta'};
+/* Cabeçalho da rota (uma linha): "Rota 211 · <primeiro nome do consultor>", embaixo "SV · GC · mês"; a lupa (a busca da
+   Executiva, a mesma do cabeçalho fixo), o dia da semana e o ritmo esperado de hoje (o "ritmo hoje" do #ritmo:
+   DIA_HOJE ÷ TOTAL_DIAS_UTEIS; no fechamento e em dia não útil, o mesmo número que o #ritmo mostra), com "dia útil X de Y"
+   no title. Faixa: visitas hoje (o KPI Visitas hoje), categorias na tendência e coberturas no ritmo (os KPIs da Executiva:
+   ritmoGrupo, verde com x × 2 >= n). Tocar em "visitas hoje" abre a gaveta Base (a do KPI de sempre). */
+function pintaTopoRota(r, a, visitas){
+  const no = nodo(sel.gc, r) || {}, ix = ROTA_IDX[r] || [sel.gc, sel.sv];
+  const nome = String(no.consultor || '').trim(), pn = !nome || /SEM\s+VENDEDOR/i.test(nome) ? 'Sem vendedor' : titulo(nome.split(/\s+/)[0]);
+  const sv = ehNeutraliza(r) ? SV_NEUTRA : ix[1];
+  const pace = Math.round(P.DIA_HOJE / P.TOTAL_DIAS_UTEIS * 100);
+  const v = ritmoGrupo(a.ind, 'VOLUME'), ics = ritmoGrupo(a.ind, 'ICS_GC'), nn = ritmoGrupo(a.ind, 'NOVOS_NEG');
+  const cx = ics.x + nn.x, cn = ics.n + nn.n, okc = cx*2 >= cn;
+  const cor = (n, ok) => n ? (ok ? 'ok' : 'no') : 'nd';
+  const lupa = '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4.5 4.5"/></svg>';
+  topoRotaExec().innerHTML =
+    `<div class="rlCab" data-rota="${esc(r)}"><div class="rlId0"><h3 class="rlTit" id="rlTit">Rota ${esc(r)} · ${esc(pn)}</h3>`+
+    `<span class="rlSub">${esc([sv, 'GC.' + ix[0], P.MES_LABEL].filter(Boolean).join(' · '))}</span></div>`+
+    `<button type="button" class="rlLupa" id="rlLupa" aria-label="Buscar cliente" title="Buscar cliente">${lupa}</button>`+
+    `<span class="rlDia" title="${esc(P.DIA_SEMANA || '')}">${esc(diaHojeRl() || String(P.DIA_SEMANA || '').slice(0, 3))}</span>`+
+    `<div class="rlRitmo" id="rlRitmo" data-pace="${pace}" title="Dia útil ${P.DIA_HOJE} de ${P.TOTAL_DIAS_UTEIS}">`+
+    `<b>${pace}%</b><small>ritmo hoje</small></div></div>`+
+    `<div class="rlFaixa" id="rlFaixa">`+
+    `<button type="button" class="rlF" id="rlFVis" data-n="${visitas}"><b>${visitas.toLocaleString('pt-BR')}</b> visitas hoje</button>`+
+    `<span class="rlF ${cor(v.n, v.ok)}" id="rlFCat" data-x="${v.x}" data-n="${v.n}"><b>${v.x}/${v.n}</b> categorias na tendência</span>`+
+    `<span class="rlF ${cor(cn, okc)}" id="rlFCob" data-x="${cx}" data-n="${cn}"><b>${cx}/${cn}</b> coberturas no ritmo</span></div>`;
+  _rlTopo.querySelector('#rlFVis').onclick = abreBase;
+  _rlTopo.querySelector('#rlLupa').onclick = () => {
+    const l = $('exLupa'), q = $('exQ');
+    if(l && l.getClientRects().length && l.getAttribute('aria-expanded')!=='true') l.click();
+    if(q){ q.scrollIntoView({block:'nearest'}); q.focus(); }
+  };
+}
+
+// cliques e teclado dos blocos da rota (uma vez por desenho: o HTML é trocado inteiro a cada render)
+function ligaRotaExec(box, r, rotas, ind){
+  box.querySelectorAll('[data-rl-pv]').forEach(b => { b.onclick = () => abreFichaRota(r, Number(b.dataset.rlPv)); });
+  const rec = box.querySelector('#rlHojeRec');
+  if(rec) rec.onclick = () => { RL.hojeFechado = !RL.hojeFechado;
+    rec.setAttribute('aria-expanded', String(!RL.hojeFechado)); $('rlHojeCorpo').hidden = RL.hojeFechado; };
+  box.querySelectorAll('.rlBar').forEach(b => { b.onclick = () => { RL.dia = b.dataset.d; trocaRl(box, 'exrSc', exrSemCompraDia(r)); }; });
+  box.querySelectorAll('.rlCob').forEach(b => { b.onclick = () => { RL.cob = b.dataset.k; trocaRl(box, 'exrCob', exrCobertura(r)); }; });
+  box.querySelectorAll('.rlVzD').forEach(b => { b.onclick = () => { RL.vz = b.dataset.d; trocaRl(box, 'exrVzB', exrVendaZero(rotas, r, ind)); }; });
+}
+// redesenha só um bloco (a escolha de um dia, item ou chip) e devolve o foco ao botão escolhido
+function trocaRl(box, id, html){
+  const sec = box.querySelector(`#${id}`).closest('.bloco'), ativo = document.activeElement;
+  const sel0 = ativo && ativo.dataset ? (ativo.dataset.d || ativo.dataset.k || '') : '';
+  const t = document.createElement('div'); t.innerHTML = html;
+  sec.replaceWith(t.firstElementChild);
+  ligaRotaExec(box, RL.rota, rotasAtuais(), agrega(rotasAtuais()).ind);
+  const novo = box.querySelector(`#${id}`).closest('.bloco').querySelector(`[aria-pressed="true"]`);
+  if(novo && sel0) novo.focus({preventScroll:true});
+}
+
+/* "Clientes de hoje": os clientes com visita agendada hoje (CLIENTES_HOJE), em quatro grupos, pelo critério da Agenda
+   (agendaDe): sem compra no mês = estar no SEM_COMPRA_HOJE da rota; pedido online hoje = estar no QUALQUER do online.
+   Ordem: Sem compra (sem compra no mês, sem pedido) → Pediu online (sem compra no mês, com pedido) → Comprou + online
+   hoje (já comprou e pediu hoje) → Já comprou; dentro do grupo, nome. Sem compra + Pediu online = SEM_COMPRA_HOJE (só
+   os da agenda). Rota sem dado de compra no mês (SEM_COMPRA_HOJE null): a lista sem grupos. Chega aberto; a seta recolhe. */
+const GR_HOJE = [['sc', 'Sem compra'], ['ped', 'Pediu online'], ['jaon', 'Comprou + online hoje'], ['ja', 'Já comprou']];
 function exrClientesHoje(r){
   const l = listaClientes([r]), sch = SEM_COMPRA_HOJE[r], sem = sch==null ? null : new Set(sch);
-  const on = new Set(onlineIds(r)), LIM = CONFIG.LIMITE_LISTA;
-  const sit = c => sem==null ? '' : !sem.has(c[0]) ? 'ja' : on.has(c[0]) ? 'ped' : 'resta';
-  const n = {ja:0, ped:0, resta:0};
-  l.forEach(([, c]) => { const s = sit(c); if(s) n[s]++; });
-  const linhas = l.slice(0, LIM).map(([rr, c]) => {
-    const s = sit(c);
-    return itemHtml(rr, c, (s ? `<span class="exrSit ${s}">${EXR_SIT[s]}</span> ` : '') + `<span class="exrPv">PV ${esc(c[0])}</span>`,
-                    on.has(c[0]));
-  }).join('') + (l.length > LIM ? `<div class="vazio">+ ${l.length - LIM} clientes</div>` : '');
-  const sub = sem==null ? `${qtd(l.length, 'cliente', 'clientes')} com visita agendada hoje · sem dado de compra no mês nesta rota`
-    : `${qtd(l.length, 'cliente', 'clientes')} com visita agendada hoje · ${n.ja} ${n.ja===1 ? 'já comprou' : 'já compraram'} no mês`+
-      ` · ${n.ped} ${n.ped===1 ? 'pediu' : 'pediram'} online hoje · restam ${n.resta}`;
-  return `<section class="bloco" aria-labelledby="exrTHoje"><div class="bCab"><h3 id="exrTHoje">Clientes de hoje</h3>`+
-    `<span class="s" id="exrSHoje">${esc(sub)}</span></div>`+
-    `<div class="exrLista" id="exrHoje" data-n="${l.length}" data-resta="${sem==null ? '' : n.resta}">`+
-    (linhas || '<div class="vazio">Nenhuma visita agendada.</div>') + '</div></section>';
+  const on = new Set(onlineIds(r));
+  const gr = c => sem.has(c[0]) ? (on.has(c[0]) ? 'ped' : 'sc') : (on.has(c[0]) ? 'jaon' : 'ja');
+  let corpo, leg = '';
+  const n = {sc:0, ped:0, jaon:0, ja:0};
+  if(sem==null){
+    corpo = `<p class="rlNota">Sem dado de compra no mês nesta rota.</p>` + l.map(([, c]) => linhaCliRl(c)).join('');
+  } else {
+    l.forEach(([, c]) => n[gr(c)]++);
+    leg = GR_HOJE.map(([g, t]) => `<span class="rlLg ${g}" data-g="${g}"><i aria-hidden="true"></i>${esc(t)} <b>${n[g]}</b></span>`).join('');
+    corpo = GR_HOJE.filter(([g]) => n[g]).map(([g, t]) => `<div class="rlGr" data-g="${g}" data-n="${n[g]}">`+
+      `<h4 class="rlGrT">${esc(t)} · ${n[g]}</h4>`+
+      l.filter(([, c]) => gr(c)===g).map(([, c]) => linhaCliRl(c, `<span class="rlEt ${g}">${esc(t)}</span>`)).join('') + '</div>').join('');
+  }
+  const ab = !RL.hojeFechado;
+  return `<section class="bloco rlHoje" aria-labelledby="exrTHoje"><div class="bCab rlCabB">`+
+    `<h3 id="exrTHoje"><button type="button" class="rlRec" id="rlHojeRec" aria-expanded="${ab}" aria-controls="rlHojeCorpo">`+
+    `<svg class="rlSeta" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg>`+
+    `<span class="rlRecT">Clientes de hoje</span><span class="rlTot" id="exrSHoje">${qtd(l.length, 'cliente', 'clientes')}</span>`+
+    `</button></h3></div>`+
+    `<div id="rlHojeCorpo"${ab ? '' : ' hidden'}>${leg ? `<div class="rlLeg legenda">${leg}</div>` : ''}`+
+    `<div class="rlLista" id="exrHoje" data-n="${l.length}" data-resta="${sem==null ? '' : n.sc}">`+
+    (l.length ? corpo : '<div class="vazio">Nenhuma visita agendada.</div>') + '</div></div></section>';
 }
 
-/* "O que falta hoje": os 5 macros de volume, com a meta do dia do indicador (b.metaDia, o mesmo número do quadro "Meta
-   do dia"), o online de hoje (onlineVol, o mesmo da caixa Online do card) e o que falta (meta do dia menos online, nunca
-   abaixo de 0). Meta do dia <= 0 = "Meta batida!" (metaBatida, R-UI-11: o online continua exibido e nenhum valor muda);
-   em dia não útil, o rótulo "sem meta do dia" do painel (rotuloSemMetaDia), sem falta. Tudo com fmt0. */
+/* "O que falta hoje": Categoria | Meta do dia | Online | Falta, os 5 macros. Meta do dia = b.metaDia (o mesmo número do
+   rodapé do medidor), online = onlineVol (a caixa Online do card), falta = meta do dia − online, nunca abaixo de 0. Mapa de
+   calor na Falta: intensidade = falta ÷ meta do dia (0 a 1); meta do dia <= 0 = "Meta batida!" em verde (metaBatida,
+   R-UI-11); em dia não útil, "sem meta do dia". Selo "online até hh:mm" (a hora do online.json). */
 function exrFaltaHoje(rotas, ind){
-  const sdu = semDiaUtil();
+  const sdu = semDiaUtil(), h = horaAgenda();
   const linhas = GROUPS.VOLUME.map(c => {
     const b = ind[c], nome = esc(rotuloInd(c));
     if(!b || b.unavailable)
       return `<tr data-k="${esc(c)}" data-md=""><th scope="row">${nome}</th><td class="exrNd">—</td><td class="exrNd">—</td><td class="exrNd">—</td></tr>`;
     const md = b.metaDia, onl = onlineVol(rotas, c), bat = md!=null && !sdu && metaBatida(md);
     const falta = md==null || sdu || bat ? null : Math.max(0, md - onl);
-    const mdTxt = md==null ? 'meta do dia —' : sdu ? esc(rotuloSemMetaDia(true)) : fmt0(md);
-    const fTxt = falta==null ? (bat ? META_BATIDA : '—') : falta > 0 ? fmt0(falta) : '0';
-    const fCls = bat || falta===0 ? 'exrOk' : falta==null ? 'exrNd' : 'exrNo';
+    const mdTxt = md==null ? '—' : sdu ? esc(rotuloSemMetaDia(true)) : fmt0(md);
+    const fTxt = falta==null ? (bat ? META_BATIDA : sdu ? rotuloSemMetaDia(true) : '—') : falta > 0 ? fmt0(falta) : '0';
+    const int = falta==null || !(md > 0) ? 0 : Math.min(1, falta / md);
+    const fCls = bat || falta===0 ? 'rlQ ok' : falta==null ? 'exrNd' : 'rlQ';
     return `<tr data-k="${esc(c)}" data-md="${md==null ? '' : md}" data-onl="${onl}" data-falta="${falta==null ? '' : falta}"`+
-      ` data-bat="${bat}"><th scope="row">${nome}</th><td${md==null || sdu ? ' class="exrNd"' : ''}>${mdTxt}</td>`+
-      `<td>${fmt0(onl)}</td><td class="${fCls}">${esc(fTxt)}</td></tr>`;
+      ` data-bat="${bat}" data-int="${int}"><th scope="row">${nome}</th><td${md==null || sdu ? ' class="exrNd"' : ''}>${mdTxt}</td>`+
+      `<td>${fmt0(onl)}</td><td class="${fCls}"${fCls==='rlQ' ? ` style="--rl-i:${int.toFixed(3)}"` : ''}>${esc(fTxt)}</td></tr>`;
   }).join('');
   return `<section class="bloco" aria-labelledby="exrTFalta"><div class="bCab"><h3 id="exrTFalta">O que falta hoje</h3>`+
-    `<span class="s">Meta do dia do SAP, o que já entrou online hoje e quanto falta em cada categoria.</span></div>`+
-    `<div class="rolaX"><table class="exrTab" id="exrFalta"><thead><tr><th scope="col">Categoria</th>`+
-    `<th scope="col">Meta do dia</th><th scope="col">Online hoje</th><th scope="col">Falta</th></tr></thead>`+
+    `<span class="agSelo${h ? '' : ' nd'}" id="rlFaltaSelo">${h ? `online até ${h}` : 'sem online'}</span></div>`+
+    `<div class="rolaX"><table class="exrTab rlFalta" id="exrFalta"><thead><tr><th scope="col">Categoria</th>`+
+    `<th scope="col">Meta do dia</th><th scope="col">Online</th><th scope="col">Falta</th></tr></thead>`+
     `<tbody>${linhas}</tbody></table></div></section>`;
 }
 
-/* "Venda Zero da rota": o número é o mesmo "reverter N" do Painel de Ritmo - o gap do indicador VENDAZERO que agrega()
-   devolve (saldo líquido Real menos Meta com piso em 0, R-VZ-11/R-RIT-01), nunca recontado do VENDAZERO_CLIENTES.
-   A Venda Zero é invertida (menor é melhor) e só vale para o Agrupador Equipamento "Total Ko" (R-VZ-01): sem medidor,
-   sem percentual e sem seta de tendência - só a seta do gap (verde com 0, vermelha acima), como no Painel de Ritmo.
-   Abaixo, os equipamentos ainda por reverter (os do VENDAZERO_CLIENTES sem revertido), no formato das outras listas.
+/* "Sem compra no mês por dia de visita": os clientes do roster da rota sem compra no mês (SEM_COMPRA_MES) por dia de
+   visita (DIAS do cliente, a regra do noDia: quem tem mais de um dia conta em cada um), Seg a Sex (Sab só com cliente ou
+   no sábado); o dia de hoje em vermelho. Tocar numa barra abre a lista logo abaixo (em nome); começa no dia de hoje. Sem
+   SEM_COMPRA_MES (ou a rota sem o dado): o card não aparece. */
+function exrSemCompraDia(r){
+  const scm = (P.SEM_COMPRA_MES || {})[r];
+  if(!P.SEM_COMPRA_MES || scm==null) return '';
+  const ids = new Set(scm), hj = diaHojeRl();
+  const ros = (CLIENT_ROSTER[r] || []).filter(c => ids.has(c[0]));
+  const dias = DIAS_RL.filter(d => d!=='Sab' || hj==='Sab' || ros.some(c => noDia(c, 'Sab')));
+  const cnt = Object.fromEntries(dias.map(d => [d, ros.filter(c => noDia(c, d)).length]));
+  const mx = Math.max(1, ...dias.map(d => cnt[d]));
+  if(!dias.includes(RL.dia)) RL.dia = dias.includes(hj) ? hj : (dias.find(d => cnt[d]) || dias[0]);
+  const lista = porNome(ros.filter(c => noDia(c, RL.dia)).map(c => [r, c]));
+  const barras = dias.map(d => `<button type="button" class="rlBar${d===hj ? ' hoje' : ''}${d===RL.dia ? ' on' : ''}" data-d="${d}"`+
+    ` data-n="${cnt[d]}" aria-pressed="${d===RL.dia}" aria-label="${esc(`${d}${d===hj ? ' (hoje)' : ''}: ${qtd(cnt[d], 'cliente', 'clientes')} sem compra no mês`)}">`+
+    `<span class="rlBn">${cnt[d]}</span><span class="rlBt"><i style="height:${(cnt[d] / mx * 100).toFixed(1)}%"></i></span>`+
+    `<span class="rlBd">${d}</span></button>`).join('');
+  return `<section class="bloco" aria-labelledby="exrTSc"><div class="bCab"><h3 id="exrTSc">Sem compra no mês por dia de visita</h3>`+
+    `<span class="s">${esc(qtd(ros.length, 'cliente da base', 'clientes da base'))} sem compra no mês · toque num dia para ver a lista</span></div>`+
+    `<div class="rlBarras" id="exrSc" role="group" aria-label="Dia de visita">${barras}</div>`+
+    `<div class="rlLista rlSub0" id="rlScLista" data-d="${RL.dia}" data-n="${lista.length}"><h4 class="rlGrT">${esc(RL.dia)} · ${lista.length}</h4>`+
+    (lista.length ? lista.map(([, c]) => linhaCliRl(c)).join('') : '<div class="vazio">Ninguém sem compra neste dia.</div>') + '</div></section>';
+}
+
+/* "Coberturas: Oportunidades" (KO, 08/12/2026): todos os itens de cobertura do ICS GC e dos incentivos (Novos Negócios,
+   Todos a Bordo e Prêmia Band), cada item UMA vez com todos os selos (ARTD KO = ICS + NN; CERVEJAS e CERVEJAS 600ML
+   RETORNAVEL = ICS + TaB; R-INC-01), na ordem dos GROUPS e depois os itens só da Prêmia Band.
+   - ICS GC, Novos Negócios, Todos a Bordo: o bloco do indicador da rota (agrega(), o do card); indisponível = fora (no
+     Todos a Bordo, temItemInc); meta 0 aparece com Meta 0 e o Real. Lista = CLIENT_ROSTER − COBERTOS[rota][item] (KS TT
+     só nos 4 segmentos), como a listaCobertura.
+   - Prêmia Band: os itens de COBERTURA do programa PREMIA BAND para o cargo CONSULTOR (planilha do caderno do vendedor,
+     CAD_PLANILHA_CV, mais as linhas de cargo TODOS do CAD_PLANILHA) no segmento da rota (escoposRota; null = o da SV,
+     senão o da GC: a regra do caderno do vendedor). Item do painel (fonte 'ind', ex.: KS TT) vira selo no cartão dele;
+     item da CADERNO_ITENS (fonte 'itc') = Meta e Real do bloco `c` da rota, pelo NOME em IND_COB (null = fora). A compra
+     por cliente desses itens só existe para a agenda de hoje (CADERNO_CLIENTES, os bits do POSITIVAR do caderno do
+     vendedor): a lista é só dos clientes de hoje que ainda não compraram; sem a chave, "sem lista hoje".
+   Lista em ordem do 1º dia de visita (Seg → Sab; sem agenda no fim) e depois do nome; "online" = pediu o item hoje
+   (o online do item, onde ele existe). Resumo: Meta · Real · faltam para a meta (Meta − Real, nunca abaixo de 0). */
+const ROT_PB = {'SPRITE INDIVIDUAL':'Sprite Individual', 'FINI':'Fini', 'ARTD 3 SKUS':'Artd 3 Skus', 'SKYY':'Skyy', 'B2B':'B2B'};
+const SELO_COB = {ics:'ICS GC', nn:'Novos Neg.', tab:'Todos a Bordo', pb:'Prêmia Band'};
+const NOTA_PB = 'Lista só dos clientes de hoje (a compra por cliente dos itens da Prêmia Band ainda não vem para a carteira inteira).';
+let _rlCob = [];
+// itens de cobertura da Prêmia Band para o consultor da rota: [{fonte, chave}] (sem a planilha: nenhum)
+function itensPremiaRota(r){
+  if(typeof CAD_PLANILHA_CV==='undefined' || !CAD_PLANILHA_CV || !Array.isArray(CAD_PLANILHA_CV.itens)) return [];
+  const ix = ROTA_IDX[r] || [], e = (CAD_PLANILHA_CV.escoposRota || {})[r];
+  const seg = (e && e.segmento) || (typeof cadSegmento==='function' ? cadSegmento(ix[0], ix[1]) : null);
+  const todos = typeof CAD_PLANILHA!=='undefined' && CAD_PLANILHA && Array.isArray(CAD_PLANILHA.itens) ? CAD_PLANILHA.itens.filter(l => l.cargo==='TODOS') : [];
+  const out = [];
+  for(const l of [...CAD_PLANILHA_CV.itens.filter(l => l.cargo==='CONSULTOR'), ...todos]){
+    if(l.programa!=='PREMIA BAND' || l.tipo!=='COBERTURA' || (l.segmento!==seg && l.segmento!=='TODOS')) continue;
+    if(!out.some(x => x.fonte===l.fonte && x.chave===l.chave)) out.push({fonte:l.fonte, chave:l.chave});
+  }
+  return out;
+}
+function cobRota(r, ind){
+  const ros = CLIENT_ROSTER[r] || [], its = [];
+  const ordenaRl = l => l.sort((x, y) => diaIdxRl(x) - diaIdxRl(y) || x[1].localeCompare(y[1]));
+  const doPainel = (k, s) => {
+    const ja = its.find(x => x.fonte==='ind' && x.k===k);
+    if(ja){ if(!ja.selos.includes(s)) ja.selos.push(s); return; }
+    const b = ind[k];
+    if(!b || b.unavailable || (s==='tab' && !temItemInc(k, r))) return;
+    const cob = new Set((COBERTOS[r] || {})[k] || []);
+    const falta = ordenaRl(ros.filter(c => !(k==='KS TT' && !ehKstt(c)) && !(P.FONTES.venda && cob.has(c[0]))));
+    its.push({fonte:'ind', k, rot:rotuloInd(k), selos:[s], meta:b.meta, real:b.real, pct:b.meta > 0 ? b.pct : null, lista:falta,
+              on:new Set(onlineIds(r, k)), nota:''});
+  };
+  for(const k of P.COV_GRUPO.ICS_GC || []) doPainel(k, 'ics');
+  for(const k of P.COV_GRUPO.NOVOS_NEG || []) doPainel(k, 'nn');
+  if(incentivoAtivo()) for(const k of itensInc()) doPainel(k, 'tab');
+  const CI = P.CADERNO_ITENS, CC = P.CADERNO_CLIENTES;
+  for(const {fonte, chave} of itensPremiaRota(r)){
+    if(fonte==='ind'){ const ja = its.find(x => x.fonte==='ind' && x.k===chave);
+      if(ja){ if(!ja.selos.includes('pb')) ja.selos.push('pb'); } else doPainel(chave, 'pb'); continue; }
+    if(fonte!=='itc' || !CI || !Array.isArray(CI.IND_COB)) continue;
+    const i = CI.IND_COB.indexOf(chave), par = i < 0 ? null : (((CI.ROTAS || {})[r] || {}).c || [])[i];
+    if(!par) continue;                       // a rota não tem o item: fora (nunca "0")
+    const doDia = CC && CC.ROTAS ? CC.ROTAS[r] : null, bit = CC && Array.isArray(CC.IND_COB) ? CC.IND_COB.indexOf(chave) : -1;
+    let lista = null;
+    if(doDia && bit >= 0){
+      const comprou = bits => Math.floor((Number(bits) || 0) / Math.pow(2, bit)) % 2===1;
+      lista = ordenaRl(Object.keys(doDia).filter(pv => !comprou((doDia[pv] || [])[1])).map(pv => cliRl(r, Number(pv))).filter(Boolean));
+    }
+    its.push({fonte:'itc', k:chave, rot:ROT_PB[chave] || chave, selos:['pb'], meta:par[0], real:par[1],
+              pct:par[0] > 0 ? Math.round(par[1] / par[0] * 100) : null, lista, on:new Set(onlineIds(r, chave)),
+              nota:lista ? NOTA_PB : 'Sem lista hoje (a compra por cliente dos itens da Prêmia Band só vem para a agenda do dia).'});
+  }
+  return its;
+}
+function exrCobertura(r){
+  const its = _rlCob;
+  if(!its.some(x => x.k===RL.cob)) RL.cob = its.length ? its[0].k : '';
+  const x = its.find(y => y.k===RL.cob);
+  const chips = its.map(y => `<button type="button" class="rlCob${y.k===RL.cob ? ' on' : ''}" data-k="${esc(y.k)}" data-fonte="${y.fonte}"`+
+    ` data-n="${y.lista ? y.lista.length : ''}" data-meta="${y.meta}" data-real="${y.real}" aria-pressed="${y.k===RL.cob}">`+
+    `<span class="rlCobN">${esc(y.rot)} <b>${y.pct==null ? '—' : y.pct + '%'}</b> · ${y.lista ? fmt0(y.lista.length) : '—'}</span>`+
+    `<span class="rlSelos">${y.selos.map(s => `<span class="rlSelo ${s}">${SELO_COB[s]}</span>`).join('')}</span></button>`).join('');
+  let det = '';
+  if(x){
+    const faltam = Math.max(0, x.meta - x.real);
+    det = `<div class="rlCobDet" id="rlCobDet" data-k="${esc(x.k)}" data-n="${x.lista ? x.lista.length : ''}">`+
+      `<p class="rlRes">Meta <b>${fmt0(x.meta)}</b> · Real <b>${fmt0(x.real)}</b> · `+
+      (faltam > 0 ? `faltam <b class="no">${fmt0(faltam)}</b> para a meta` : `<b class="ok">${x.meta > 0 ? META_BATIDA : 'sem meta'}</b>`)+'</p>'+
+      (x.nota ? `<p class="rlNota">${esc(x.nota)}</p>` : '')+
+      (x.lista ? `<div class="rlLista">${x.lista.length ? x.lista.map(c => linhaCliRl(c,
+          `<span class="rlDiaC">${esc(DIAS[c[3]] || 'sem agenda')}</span>${x.on.has(c[0]) ? '<span class="rlEt ped">online</span>' : ''}`)).join('')
+        : '<div class="vazio">Todos os clientes já compraram este item.</div>'}</div>` : '')+'</div>';
+  }
+  return `<section class="bloco" aria-labelledby="exrTCob"><div class="bCab"><h3 id="exrTCob">Coberturas: Oportunidades</h3>`+
+    `<span class="s">Quem ainda não comprou cada item no mês: ICS GC, Novos Negócios, Todos a Bordo e Prêmia Band.</span></div>`+
+    `<div id="exrCob" class="rlCobs" role="group" aria-label="Item de cobertura">${chips || '<div class="exVazio">Nenhum item de cobertura nesta rota.</div>'}</div>`+
+    det + '</section>';
+}
+
+/* "Venda Zero": o resumo — reverter N (o gap do indicador VENDAZERO, o mesmo "reverter" do Painel de Ritmo, R-VZ-11), na
+   agenda de hoje (oportunidades do dia do card) e revertidos hoje (o do card) — e os equipamentos do VENDAZERO_CLIENTES
+   por dia de visita (chips, começa no dia de hoje; o cliente com mais de um dia aparece em cada um): nome, nº e tipo de
+   equipamento, meta do comodato, volume e a etiqueta "revertido". Sem medidor, sem percentual, sem tendência (R-VZ-01).
    Fora no fechamento do mês (indisponível, R-MES-08) e nas rotas Neutraliza (sem Venda Zero, como o card). */
 function exrVendaZero(rotas, r, ind){
   const b = ind.VENDAZERO;
   if(P.FECHAMENTO || !b || b.unavailable || rotas.every(ehNeutraliza)) return '';
-  const LIM = CONFIG.LIMITE_LISTA, gap = b.gap;
-  const eqs = (VENDAZERO_CLIENTES[r] || []).filter(e => !e.revertido).sort((x, y) => y.vdz - x.vdz);
-  const linhas = eqs.slice(0, LIM).map(e => `<div class="item"><div><div class="nm">${esc(e.nome)}</div>`+
-    `<div class="sb">${esc(e.tipo)} · rota ${esc(r)} · ${esc(e.dia || 'sem agenda')}</div></div>`+
-    `<div class="bd">${e.vdz} geladeira${e.vdz > 1 ? 's' : ''}</div></div>`).join('')
-    + (eqs.length > LIM ? `<div class="vazio">+ ${eqs.length - LIM} equipamentos</div>` : '');
-  return `<section class="bloco" aria-labelledby="exrTVz"><div class="bCab"><h3 id="exrTVz">Venda Zero da rota</h3>`+
+  const gap = b.gap, eqs = VENDAZERO_CLIENTES[r] || [], hj = diaHojeRl();
+  const noDiaVz = (e, d) => String(e.dia || '').split(' - ').map(s => s.trim()).includes(d);
+  const dias = DIAS_RL.filter(d => d!=='Sab' || hj==='Sab' || eqs.some(e => noDiaVz(e, 'Sab')));
+  const cnt = Object.fromEntries(dias.map(d => [d, eqs.filter(e => noDiaVz(e, d)).length]));
+  if(!dias.includes(RL.vz)) RL.vz = dias.includes(hj) ? hj : (dias.find(d => cnt[d]) || dias[0]);
+  const l = eqs.filter(e => noDiaVz(e, RL.vz)).sort((x, y) => String(x.nome).localeCompare(String(y.nome)));
+  const um = v => (Number(v) || 0).toLocaleString('pt-BR', {maximumFractionDigits:1});
+  const linhas = l.map(e => `<div class="item rlVzI${e.revertido ? ' rev' : ''}"><div><div class="nm">${esc(e.nome)}</div>`+
+    `<div class="sb">${e.vdz} ${e.vdz > 1 ? 'equipamentos' : 'equipamento'} · ${esc(e.tipo)} · meta ${um(e.metaComodato)} · volume ${um(e.volume)}</div></div>`+
+    `<div class="bd">${e.revertido ? '<span class="rlEt jaon">revertido</span>' : '<span class="rlEt sc">a reverter</span>'}</div></div>`).join('');
+  const chips = dias.map(d => `<button type="button" class="dchip rlVzD${d===RL.vz ? ' on' : ''}${d===hj ? ' hoje' : ''}" data-d="${d}"`+
+    ` data-n="${cnt[d]}" aria-pressed="${d===RL.vz}">${d} · ${cnt[d]}</button>`).join('');
+  return `<section class="bloco" aria-labelledby="exrTVz"><div class="bCab"><h3 id="exrTVz">Venda Zero</h3>`+
     `<span class="s">Geladeiras Total Ko em giro zero. O número é o mesmo “reverter” do Painel de Ritmo.</span></div>`+
-    `<div class="exrVz" id="exrVz" data-gap="${gap}"><span class="exrSeta ${gap > 0 ? 'no' : 'ok'}" aria-hidden="true">${gap > 0 ? '▼' : '▲'}</span>`+
+    `<div class="rlVzRes"><div class="exrVz" id="exrVz" data-gap="${gap}"><span class="exrSeta ${gap > 0 ? 'no' : 'ok'}" aria-hidden="true">${gap > 0 ? '▼' : '▲'}</span>`+
     `<b class="exrN" data-fit="" data-fit-min="16">${fmt0(gap)}</b><span class="exrRot">reverter</span></div>`+
-    `<div class="exrLista" id="exrVzLista" data-n="${eqs.length}">`+
-    (linhas || '<div class="vazio">Nenhum equipamento a reverter.</div>') + '</div></section>';
+    `<span class="rlVzK" id="rlVzAg" data-n="${b.oportunidadeHoje || 0}"><b>${fmt0(b.oportunidadeHoje || 0)}</b> na agenda de hoje</span>`+
+    `<span class="rlVzK" id="rlVzRev" data-n="${b.revertidoHoje || 0}"><b>${fmt0(b.revertidoHoje || 0)}</b> revertidos hoje</span></div>`+
+    `<div class="chips rlVzChips" id="exrVzB" role="group" aria-label="Dia de visita">${chips}</div>`+
+    `<div class="exrLista" id="exrVzLista" data-d="${RL.vz}" data-n="${l.length}">`+
+    (linhas || '<div class="vazio">Nenhum equipamento neste dia.</div>') + '</div></section>';
 }
 
-/* "Cobertura: quem falta": por item do ICS GC em que a ROTA tem meta (comMeta, o mesmo do medidor e dos cards), quantos
-   e quais clientes da base ainda não compraram o item. Base e cobertos são os conjuntos de sempre: CLIENT_ROSTER da rota
-   e COBERTOS[rota][item], com o mesmo filtro de listaCobertura (KS TT só nos 4 segmentos elegíveis; sem fonte de venda,
-   ninguém conta como coberto). O número de cada item É o tamanho da lista - nada é somado por fora. Item sem meta na
-   rota não entra (não vira "0"). Novos Negócios e Todos a Bordo ficam de fora desta etapa. */
-function exrCobertura(r, ind){
-  const itens = P.COV_GRUPO.ICS_GC.filter(k => comMeta(ind[k]));
-  const ros = CLIENT_ROSTER[r] || [];
-  const corpo = itens.map(k => {
-    const ja = new Set((COBERTOS[r] || {})[k] || []);
-    const falta = porNome(ros.filter(c => !(k==='KS TT' && !ehKstt(c)) && !(P.FONTES.venda && ja.has(c[0]))).map(c => [r, c]));
-    const on = onlineIds(r, k);
-    const lista = falta.length ? falta.map(([rr, c]) => itemHtml(rr, c, null, on.includes(c[0]))).join('')
-      : '<div class="vazio">Todos os clientes da base já compraram este item.</div>';
-    return `<details class="exrDet" data-k="${esc(k)}" data-falta="${falta.length}" data-base="${ros.length}">`+
-      `<summary class="exrSum"><span class="exrItem">${esc(rotuloInd(k))}</span>`+
-      `<span class="exrQt ${falta.length ? 'no' : 'ok'}">${fmt0(falta.length)}</span>`+
-      `<span class="exrRot">${falta.length===1 ? 'cliente falta' : 'clientes faltam'}</span></summary>`+
-      `<div class="exrLista">${lista}</div></details>`;
+/* Ficha do cliente da rota (tocar num cliente; a gaveta de sempre: de baixo para cima no celular, no meio no PC). Volume
+   do mês por categoria = Meta NEG e Real do VOLUME_CLIENTE (o bloco do cliente) e o online de hoje dele (volumeCliente);
+   coberturas = os MESMOS itens do bloco "Coberturas: Oportunidades" (✓ comprou no mês, "online" = pediu hoje, "falta";
+   KS TT só nos 4 segmentos; Prêmia Band pelos bits da CADERNO_CLIENTES, só para quem está na agenda de hoje); Desempenho
+   GDM quando houver (COMODATO_CLIENTE + o online, gdmCliente). */
+function abreFichaRota(r, pv){
+  const c = cliRl(r, pv);
+  if(!c) return;
+  const fech = !!P.FECHAMENTO, um = v => fmt0(v);
+  const vol = GROUPS.VOLUME.map((k, i) => {
+    const b = blocoNeg(r, pv, i), onl = fech ? null : volCliOnline(r, pv, k);
+    return `<tr data-k="${esc(k)}" data-meta="${b ? b[0] : ''}" data-real="${b ? b[1] : ''}" data-onl="${onl==null ? '' : onl}">`+
+      `<th scope="row">${esc(rotuloInd(k))}</th><td>${b && b[0] > 0 ? um(b[0]) : '—'}</td><td>${b ? um(b[1]) : '—'}</td>`+
+      `<td>${onl==null ? '—' : um(onl)}</td></tr>`;
   }).join('');
-  return `<section class="bloco" aria-labelledby="exrTCob"><div class="bCab"><h3 id="exrTCob">Cobertura: quem falta</h3>`+
-    `<span class="s">Clientes da base da rota que ainda não compraram cada item do ICS GC. Só os itens com meta na rota.</span></div>`+
-    `<div id="exrCob">${corpo || '<div class="exVazio">Nenhum item do ICS GC com meta nesta rota.</div>'}</div></section>`;
+  const CC = P.CADERNO_CLIENTES, doDia = CC && CC.ROTAS ? (CC.ROTAS[r] || {})[String(pv)] : null;
+  const cob = (_rlCob || []).map(x => {
+    let st, txt;
+    if(x.fonte==='itc'){
+      const bit = CC && Array.isArray(CC.IND_COB) ? CC.IND_COB.indexOf(x.k) : -1;
+      if(!doDia || bit < 0){ st = 'nd'; txt = 'sem dado hoje'; }
+      else if(Math.floor((Number(doDia[1]) || 0) / Math.pow(2, bit)) % 2===1){ st = 'ok'; txt = '✓ comprou'; }
+      else { st = 'no'; txt = 'falta'; }
+    } else if(x.k==='KS TT' && !ehKstt(c)){ st = 'nd'; txt = 'não elegível'; }
+    else if(!P.FONTES.venda){ st = 'nd'; txt = 'sem venda'; }
+    else if((((COBERTOS[r] || {})[x.k]) || []).includes(pv)){ st = 'ok'; txt = '✓ comprou'; }
+    else if(x.on.has(pv)){ st = 'on'; txt = 'online'; }
+    else { st = 'no'; txt = 'falta'; }
+    return `<li class="rlFc ${st}" data-k="${esc(x.k)}" data-st="${st}"><span>${esc(x.rot)}</span><b>${txt}</b></li>`;
+  }).join('');
+  const g = gdmCliente(r, pv);
+  const gdm = g ? `<h4 class="fxSec">Desempenho GDM</h4><p class="rlGdm ${corGdm(g)}" data-meta="${g.meta}" data-real="${g.real}">`+
+    `<b>${g.meta ? Math.round(g.real / g.meta * 100) : 0}%</b> · ${g.real.toLocaleString('pt-BR', {maximumFractionDigits:1})} de `+
+    `${g.meta.toLocaleString('pt-BR', {maximumFractionDigits:1})} · ${geladeiras(g.n)}</p>` : '';
+  abre(c[1], [`PV ${c[0]}`, segDe(c), `rota ${r}`, `visita ${DIAS[c[3]] || '—'}`].join(' · '),
+    `<div class="rlFicha" data-pv="${esc(pv)}"><h4 class="fxSec">Volume do mês</h4>`+
+    `<div class="rolaX"><table class="exrTab"><thead><tr><th scope="col">Categoria</th><th scope="col">Meta NEG</th>`+
+    `<th scope="col">Real</th><th scope="col">${fech ? 'Online' : 'Online hoje'}</th></tr></thead><tbody>${vol}</tbody></table></div>`+
+    `<h4 class="fxSec">Coberturas</h4><ul class="rlFcs">${cob || '<li class="rlFc nd">Nenhum item de cobertura nesta rota.</li>'}</ul>${gdm}</div>`);
 }
 
 /* Evolução contra o mês anterior (só Volume; decisões da Karen de 21/10/2026): barras pareadas, uma linha por categoria
@@ -1565,7 +1819,11 @@ function pintaEvolucao(us, tot, niv){
   $('exEvLeg').innerHTML = `<span><i class="lg evAtu"></i>${esc(atu)}</span><span><i class="lg evAnt"></i>${esc(comoAnt)}</span>`+
     `<span><i class="lg evCem"></i>100% da meta</span>`+
     `<span>Δ = ${esc(P.MES_LABEL)} − ${esc(M.MES_LABEL)}, em pontos percentuais (p.p.): <b class="pos">▲</b> subiu, <b class="neg">▼</b> caiu</span>`+
-    `<span>Clique ou toque numa categoria para abrir por ${esc(por)}</span>`;
+    `<span>Clique ou toque numa categoria para abrir por ${esc(por)}</span>`+
+    // tela da rota (08/12/2026): o desenho compacto e a linha do ano anterior (o gerador ainda não traz o mesmo mês do
+    // ano passado: nada é calculado para ele)
+    (escopoRota() ? '<span class="rlAno" id="rlAno">Ano anterior: em construção</span>' : '');
+  $('exEvo').classList.toggle('rlEvo', escopoRota());
 }
 // abre ou recolhe as unidades de uma categoria logo abaixo da linha (sem redesenhar o bloco: a caixa de comentário fica)
 function abreEvo(el){
@@ -1871,6 +2129,8 @@ function tileCobKa(k, membros){
    no filtro atual"). "Volume do mês" = um cartão por categoria com Meta NEG e Real, sem a barra de tendência (não existe o
    dado); sem Meta NEG = faixa cinza e "sem Meta NEG". "ICS GC" e "Novos Negócios" = os quadrinhos da busca das abas. */
 function abreFichaEx(it){
+  // tela da rota (08/12/2026): o cliente da própria rota abre a ficha da rota (volume com o online, coberturas, GDM)
+  if(it.tipo!=='ka' && escopoRota() && it.r===sel.rota) return abreFichaRota(it.r, it.c[0]);
   const ka = it.tipo==='ka', membros = ka ? it.membros : [[it.r, it.c[0]]];
   const nome = ka ? it.nome : it.c[1];
   const sub = ka ? `Key Account · ${qtd(membros.length, 'loja', 'lojas')} no filtro atual`
@@ -2777,15 +3037,16 @@ function validaAcesso(a){
 }
 
 // abre o painel no perfil e contexto do acesso (demais filtros e a cascata no padrão; no grupo, o Total), na aba inicial
-// do perfil: Executiva (Diretoria, Gerência e Supervisão) ou Volume (Rota, que não tem a Executiva)
+// do perfil: a Executiva em todos (no perfil Rota ela se chama "Rota"; até 08/12/2026 a Rota abria no Volume, R-UI-16)
 function aplicaAcesso(a){
   ACESSO = a;
   evoAberto.ks.clear();      // Evolução contra o mês anterior: cada entrada começa com as categorias recolhidas
   abrirPor = 'nivel';        // "Abrir por" da Executiva: cada entrada começa no nível do filtro
   escopoAcima = false;       // escopo da Executiva: cada entrada começa no do acesso
   limpaBuscaEx();
+  RL.rota = '';             // tela da rota: cada entrada começa com Clientes de hoje aberto e os dias/itens no padrão
   sel = a.perfil==='dir' ? {...sel, modo:'dir', dgc:'', sv:'', rota:''} : {...sel, modo:'gc', gc:a.gc, sv:a.sv, rota:a.rota};
-  marcaAba(a.perfil==='rota' ? 'VOLUME' : EXEC);
+  marcaAba(EXEC);           // todos os perfis abrem na Executiva; no perfil Rota, a aba "Rota" (tela da rota, 08/12/2026)
   fecha();
   $('entrada').hidden = true;
   document.body.classList.remove('na-entrada');

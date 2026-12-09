@@ -826,8 +826,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   (o valor de `temaEntrada()`) e o CSS esconde a do outro fundo: o sol/lua troca as imagens sem JavaScript novo (nunca
   trocar `src` nem usar `filter` nas logos). PNG em `frontend/assets/` (do pacote, mesmas dimensões: 560x251 e 140x263;
   coca em paleta de 256 cores, elmo sem perda). Aba inicial (Etapa 5): Executiva para Diretoria, Gerência e Supervisão;
-  Volume para a Rota (`aplicaAcesso` → `marcaAba`, a cada entrada e ao reabrir o acesso guardado; payload novo não
-  muda a aba; desde a PN-60 a Rota TEM a aba Executiva, mas continua abrindo no Volume). Testes: Parte Y.
+  desde 08/12/2026 também para a Rota (a aba "Rota"; até então o Volume, R-UI-16) (`aplicaAcesso` → `marcaAba(EXEC)`, a
+  cada entrada e ao reabrir o acesso guardado; payload novo não muda a aba). Testes: Parte Y e Parte AQ (a).
 - **Back Office (Frente 1, 12/11/2026; `frontend/js/backoffice.js`, global `BO`; README, "Back Office")**: perfil NOVO na
   entrada (5º botão), com senha e página próprias, no lugar do painel. **Nenhum número novo**: cada célula sai de
   `metricas(k, rotas)` + `realOnline` (as mesmas da cascata) e tem o MESMO texto da linha da cascata; não há conta de
@@ -1669,44 +1669,52 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `eebfd5d`, `REF_PRE_AG`; marca às 07:30/12:30/18:40 por `horaOnlineAY`; sem online `SEM_ONLINE_AY`) e o bloco "Agenda de
   hoje no desenho do Mapa com dado real" do `conferencia_real.test.js`. Os testes antigos que liam `#exAgenda .hRow`
   leem o `#exAgTab tbody tr` (mesmos `data-*`) e a caixa de comentário fica na barra (`.agTr`).
-  **Aba Executiva no escopo de uma rota (PN-60, 16/11/2026; README, "Aba Executiva"; só front)**: `temExecutiva()` = `true`
-  (não há mais nenhum caso em que a aba some; a linha do `render` que iria ao Volume fica como rede de segurança). A aba
-  INICIAL do perfil Rota continua o **Volume** (`aplicaAcesso`); o nome da aba passa a ter `CONFIG.ABA_EXEC_NOME.rota`
-  ("Rota"), usado com `ACESSO.perfil === 'rota'` ou, sem acesso (link do Resumo), com `sel.rota` preenchida. Quem decide a
-  tela é o ESCOPO, não o perfil: `escopoRota()` = `!acimaAtivo() && sel.modo!=='dir' && !!sel.rota`, exatamente o caso em
-  que `ctxInicial().nivel === 'cli'` (vale também pelo filtro da Diretoria, da Gerência e da Supervisão).
-  No escopo de rota, `pintaExecutiva` **esconde** (`hidden` na `.bloco` que embrulha cada um, via `blocoExec(id)`) os
-  blocos por unidade, que mostrariam a própria rota repetida — desde 07/12/2026 o do Mapa (`#exMapaTab`/`#exDivs`), o
-  `#exAg` e o `#exCob` (até então `#exDivs`, `#exSemc`, `#exAg`, `#exCob` e a `.dupla`); `pintaMapa`,
-  `pintaDesviosDim`, `agendaHtml` e `pintaCoberturasExec` só deixam de ser chamadas,
-  e o HTML delas é limpo para não ficar escondido e velho. No lugar entram quatro blocos NOVOS, montados em JavaScript numa
-  caixa `div.exr#exRota` inserida entre os medidores e a Evolução (`caixaRotaExec`) e **removida** fora do escopo de rota
-  (`tiraRotaExec`): por isso, em Diretoria, gerência, grupo e supervisão o `#exec` continua **byte a byte** o de antes —
-  essa é a invariante da etapa (Parte AQ (j), antes x depois contra `f1565fe`).
-  **Nenhum número novo**: tudo sai de `agrega()` (o mesmo dos cards), de `onlineVol` (a caixa Online do card) e do payload.
-  Os quatro: (1) **Clientes de hoje** (`exrClientesHoje`) = `listaClientes([rota])` (CLIENTES_HOJE, em nome) com a situação
-  pelo MESMO critério do `agendaDe`/`agendaHtml` — no `SEM_COMPRA_HOJE` da rota e no `QUALQUER` do online (`onlineIds`):
-  "comprou no mês" / "pediu online hoje" / "resta"; linhas por `itemHtml`, limite `CONFIG.LIMITE_LISTA` com o rodapé
-  "+ N clientes"; rota com `SEM_COMPRA_HOJE` null = lista sem situação. (2) **O que falta hoje** (`exrFaltaHoje`) = os 5
-  macros com `b.metaDia` (o mesmo número do quadro "Meta do dia"), `onlineVol` e a falta = meta do dia − online (piso 0),
-  tudo em `fmt0`; meta do dia <= 0 = "Meta batida!" (`metaBatida`, R-UI-11) e dia não útil = `rotuloSemMetaDia`.
-  (3) **Venda Zero da rota** (`exrVendaZero`) = o `gap` do indicador VENDAZERO (o "reverter N" do Painel de Ritmo; nunca
-  recontado do `VENDAZERO_CLIENTES`), com a seta do gap e **sem percentual, sem medidor e sem tendência** (R-VZ-01,
-  R-RIT-01), mais os equipamentos sem `revertido`; fora no fechamento (R-MES-08) e nas rotas Neutraliza (como o card).
-  (4) **Cobertura: quem falta** (`exrCobertura`) = um `<details>` por item do **ICS GC** com meta na rota (`comMeta`; item
-  sem meta não entra e não vira "0"), com o `CLIENT_ROSTER` da rota menos os `COBERTOS[rota][item]`, pelo mesmo filtro do
-  `listaCobertura` (KS TT só nos 4 segmentos); o número É o tamanho da lista. Novos Negócios e Todos a Bordo ficam de fora.
-  No fechamento do mês, (1), (2) e (3) nem são montados; (4) continua.
-  **"Abrir por"**: no escopo de rota o chip do nível sai (`pintaAbrir`) e o padrão `'nivel'` cai em **Clientes**
-  (`modoAbrir()`), então os chips são Canal · Clientes · Key Accounts e o medidor abre a gaveta por cliente; fora da rota
-  nada muda (`abrirPor = 'nivel'` em `aplicaAcesso` continua igual). **Os dois quadros**: no escopo de rota o Foco troca a
-  frase de unidades pela da rota (`fraseRota`: os números dos KPIs Sem compra e Visitas hoje, sem recontar) e a Meta do dia
-  perde a contagem de unidades (com meta do dia <= 0, "Meta batida!"); em qualquer outro escopo as duas frases ficam
-  idênticas às de hoje. `NIVEL_EXEC` ganhou a chave `cli` (`['cliente', 'clientes', 'A rota']`), para o fallback não dizer
-  mais "0 de 1 rota". CSS: só classes `.exr*` (a caixa redefine `--cinza`/`--cinza-escuro` para as listas `.item` fora da
-  gaveta, que é onde esses cinzas vivem). A **Evolução** fica como está (o detalhe dela segue o "Abrir por", então na rota
-  abre por cliente). O **escopo do nível acima** (`temEscopoAcima`) continua só em Gerência e Supervisão. Testes: Parte AQ
-  (variantes 'exrota' e 'exrotafech', `montaRotaExec`).
+  **Aba Executiva no escopo de uma rota (PN-60, 16/11/2026; tela "Rota" mais leve desde 08/12/2026, KO; README, "Aba
+  Executiva"; R-EXE-10, R-UI-16; só front)**: `temExecutiva()` = `true`. **O perfil Rota ENTRA nela** (`aplicaAcesso` →
+  `marcaAba(EXEC)` para todos os perfis; até 08/12 a Rota abria no Volume); nome `CONFIG.ABA_EXEC_NOME.rota` ("Rota") com
+  `ACESSO.perfil === 'rota'` ou, sem acesso, com `sel.rota`. Quem decide a tela é o ESCOPO: `escopoRota()` =
+  `!acimaAtivo() && sel.modo!=='dir' && !!sel.rota` (= `ctxInicial().nivel === 'cli'`; vale pelo filtro de qualquer perfil).
+  No escopo de rota `pintaExecutiva` esconde os blocos por unidade (`blocoExec`: Mapa `#exMapaTab`/`#exDivs`, `#exAg`,
+  `#exCob`, HTML limpo), os 4 KPIs (`.exKpis` hidden) e os dois quadros (`.exFocos` hidden; `#exFocoTxt`/`#exDiaTxt` vazios;
+  `.exFocos[hidden]{display:none!important}` porque o `.exFocos{display:grid}` venceria o hidden); `textoFoco`/`textoMetaDia`
+  não têm mais ramo de rota (`fraseRota` saiu). Os medidores vêm COMPACTOS: `pintaMedidores(rotas, ind, k, compacto)` com o
+  4º parâmetro só na rota (`#exGauges.rlGauges`): `.gCard.rlG` com os MESMOS `data-*` (+ `data-pct-tend`, `data-md`), % =
+  (Real + Online) ÷ Meta 1 casa com "real + online", `.rlGT ok|no` com a `.rlBola` ▲/▼ (pctTendencia >= 100; dia não útil
+  com online, a tendência com o online) e o % da tendência, rodapé `.gDia.rlGDia` "dia N · ±dif" (a conta e a cor do PR
+  #82; `META_BATIDA` com meta do dia <= 0; `rotuloSemMetaDia()`; "dia —"; "dia N · sem online"), card sem meta "sem meta";
+  sem `.gMR` nem `.gFalta`; fechamento sem seta nem rodapé. Fora da rota (`compacto` falsy) o HTML é o de sempre.
+  Duas caixas montadas em JavaScript e REMOVIDAS fora da rota (`tiraRotaExec`), então em Diretoria, gerência, grupo e
+  supervisão o `#exec` fica byte a byte o da main (Parte AQ (j) contra `f1565fe` e `f27ab58`): `#rlTopo.rlTopo` (1º filho
+  do `#exec`, `topoRotaExec`) = `#rlTit` "Rota r · primeiro nome", `.rlSub` "sv · GC.gc · MES_LABEL", `#rlLupa` (foco no
+  `#exQ`), `.rlDia` e `#rlRitmo[data-pace]` (DIA_HOJE ÷ TOTAL, title "Dia útil X de Y") + `#rlFaixa` (`#rlFVis[data-n]` =
+  VISITAS_DIA.geral, abre `abreBase`; `#rlFCat[data-x][data-n]` = `ritmoGrupo` VOLUME; `#rlFCob` = ICS + NN, ok com
+  x×2 >= n); e `div.exr#exRota` (`caixaRotaExec`, antes do bloco do `#exDivs`) com, nesta ordem: `exrClientesHoje`
+  (`h3#exrTHoje > button#rlHojeRec[aria-expanded]` recolhe o `#rlHojeCorpo`, aberto a cada chegada, `RL.hojeFechado` não é
+  guardado; `#exrHoje[data-n][data-resta]` com `.rlGr[data-g=sc|ped|jaon|ja][data-n]` (sem compra hoje sem pedido / pediu
+  online / comprou + online hoje / já comprou), `button.rlCli[data-rl-pv]` com `.rlNm`, `.rlId` "PV · segmento" e a
+  etiqueta `.rlEt`; o clique abre `abreFichaRota(r, pv)` = gaveta `.rlFicha` com o volume do `VOLUME_CLIENTE` + online do
+  cliente, as coberturas `li.rlFc[data-k][data-st=ok|on|no|nd]` (os itens do `cobRota`) e o GDM), `exrFaltaHoje`
+  (`table#exrFalta.rlFalta`, `tr[data-k][data-md][data-onl][data-falta][data-bat][data-int]`, calor `td.rlQ` com `--rl-i`,
+  selo `#rlFaltaSelo`; fora no fechamento), `exrSemCompraDia` (`#exrSc .rlBar[data-d][data-n][aria-pressed]`, `.hoje`;
+  `#rlScLista[data-d][data-n]`; dias do `CLIENT_ROSTER` dos PVs do `SEM_COMPRA_MES` pela regra `noDia`; Sab só com cliente ou
+  hoje sábado; sem `SEM_COMPRA_MES` o bloco some), `exrCobertura` (`cobRota(r, ind)`: ICS GC, NN e Todos a Bordo
+  (`temItemInc`) uma vez cada com os selos `SELO_COB`, mais a Prêmia Band de `itensPremiaRota(r)` = cargo CONSULTOR do
+  `CAD_PLANILHA_CV` + TODOS do `CAD_PLANILHA`, segmento `escoposRota[r].segmento` ou `cadSegmento(gc, sv)`; item `ind` =
+  `agrega` e lista = roster − cobertos (KS TT só nos 4 segmentos); item `itc` = `CADERNO_ITENS.ROTAS[r].c` e lista SÓ dos
+  clientes da `CADERNO_CLIENTES` com o bit 0, com `NOTA_PB`; sem a chave, "sem lista hoje" — nunca compra inventada;
+  `button.rlCob[data-k][data-fonte][data-n][data-meta][data-real][aria-pressed]`, `#rlCobDet`) e `exrVendaZero`
+  (`#exrVz[data-gap]`, `#rlVzAg` = OPORTUNIDADE_HOJE, `#rlVzRev` = REVERTIDO_HOJE, chips `.rlVzD[data-d][data-n]` por dia do
+  `VENDAZERO_CLIENTES` com os revertidos, `#exrVzLista`; fora no fechamento e nas Neutraliza). Estado `RL` {rota,
+  hojeFechado, dia, cob, vz} zerado ao trocar de rota e no `aplicaAcesso`; `trocaRl` redesenha só o bloco e devolve o
+  foco. A Evolução ganha `.rlEvo` e a linha `#rlAno` "Ano anterior: em construção" (nenhuma conta). Busca: na rota,
+  `abreFichaEx` de um cliente da rota abre a `abreFichaRota`. "Abrir por": sem o chip do nível, padrão Clientes. CSS: bloco
+  entre `/* ---------- Executiva no escopo de uma rota: a tela da rota` e `/* fim da tela da rota */`, só `.rl*`/`.exr*`.
+  Testes: Parte AQ do front.test.js (variantes 'exrota', 'exrotafech', `montaRotaExec`; 'sab'; 'cadvend'/'semcc' com a
+  planilha do vendedor de teste para a Prêmia) com a recontagem INDEPENDENTE de `frontend/tests/rota_invariantes.js`
+  (`esperado(P, ON, rota, {incentivo, cv, pl})`, `le(page)`, `compara`), larguras 360-1440 nos dois fundos e o "cabe em
+  390 x 700"; com dado real, o bloco "Tela da rota com dado real" do `conferencia_real.test.js` (uma rota de cada gerência
+  liberada + uma Neutraliza). Medido em 08/12/2026 18:46, rota 211: ritmo 27%, 50 visitas, 4/5, 7/14; grupos 11/14/18/7;
+  sem compra por dia Seg 12, Ter 25, Qua 22, Qui 18, Sex 17; Venda Zero por dia 9/19/11/11/12.
   Ajustes visuais (29/10/2026; Parte AE): `#exCob` zebrado (`tbody tr:nth-child(even)` = `--zebra` #f6f6f8, também o `th.un`
   sticky; `tr.tot` = `--zebra-tot` #e4e4e8 e negrito; hover #ececef / total #d9d9de; o painel não tem tema escuro: os dois
   fundos são só da entrada); medidor com `.gFalta` entre `.gPct` e `.gMR` ("faltam X para a meta", X = `fmt0(meta − base)`,
