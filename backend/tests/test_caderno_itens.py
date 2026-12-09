@@ -636,9 +636,11 @@ def _sem_itens(p: dict) -> dict:
 
     As duas chaves do caderno do vendedor (GERENTE_NOMES e CADERNO_CLIENTES, PN-78) também saem: as consultas
     dele levam os agrupadores dos itens, então o `falha_itens` do ComItens derruba as dele junto; o que este
-    teste prova é que nenhuma chave EXISTENTE muda.
+    teste prova é que nenhuma chave EXISTENTE muda. A COBERTOS_CADERNO (Etapa A da Prêmia Band) sai pelo mesmo
+    motivo: ela vem da mesma carga dos itens.
     """
-    fora = (M.CHAVE_CADERNO_ITENS, M.CHAVE_GERENTE_NOMES, M.CHAVE_CADERNO_CLIENTES)
+    fora = (M.CHAVE_CADERNO_ITENS, M.CHAVE_GERENTE_NOMES, M.CHAVE_CADERNO_CLIENTES,
+            M.CHAVE_COBERTOS_CADERNO)
     out = {k: v for k, v in p.items() if k not in fora}
     for nome in (M.CHAVE_PRE_VENDA, M.CHAVE_MES_ANT_CHEIO):
         d = out.get(nome)
@@ -656,8 +658,10 @@ class TestPayload(unittest.TestCase):
         cls.f, cls.p = _payload()
 
     def test_e_a_ultima_chave_e_opcional(self):
-        # depois dela só as duas do caderno do vendedor (GERENTE_NOMES e CADERNO_CLIENTES, PN-78), opcionais
-        sem_vendedor = [k for k in self.p if k not in (M.CHAVE_GERENTE_NOMES, M.CHAVE_CADERNO_CLIENTES)]
+        # depois dela só as duas do caderno do vendedor (GERENTE_NOMES e CADERNO_CLIENTES, PN-78) e a
+        # COBERTOS_CADERNO (Etapa A da Prêmia Band), opcionais
+        sem_vendedor = [k for k in self.p if k not in (M.CHAVE_GERENTE_NOMES, M.CHAVE_CADERNO_CLIENTES,
+                                                       M.CHAVE_COBERTOS_CADERNO)]
         self.assertEqual(sem_vendedor[-1], M.CHAVE_CADERNO_ITENS)
         self.assertEqual(sem_vendedor[-2], M.CHAVE_MES_ANT_CHEIO)
         self.assertNotIn(M.CHAVE_CADERNO_ITENS, CHAVES_PAYLOAD)

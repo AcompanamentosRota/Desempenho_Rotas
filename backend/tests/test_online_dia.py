@@ -82,8 +82,14 @@ def _dados(cal_linhas, hoje: str, ontem: str, antes: str):
 
 
 def _vendas(cons):
-    """As chamadas da consulta de vendas (as únicas com o online no $select)."""
-    return [c for c in cons.chamadas if c[0] == M.OBJ_META and CM.COB_ONLINE in c[1]]
+    """As chamadas da consulta de vendas do mês: cobertura do MÊS e do online no mesmo $select.
+
+    Desde 09/12/2026 a consulta do online dos itens da planilha (itens_online.py, chave `itensCaderno`)
+    também traz COB_ONLINE, mas sem a COB_MES: ela fica fora daqui (tests/test_itens_online.py confere os
+    filtros dela, que são os mesmos).
+    """
+    return [c for c in cons.chamadas
+            if c[0] == M.OBJ_META and CM.COB_ONLINE in c[1] and CM.COB_MES in c[1]]
 
 
 class TestFiltroOnlineDepois(unittest.TestCase):
@@ -201,9 +207,17 @@ class TestSoAConsultaDeVendas(unittest.TestCase):
         cls.f = fontes.carregar(cls.cons, datetime(2026, 12, 4, 10, 0, 0))
 
     def test_so_as_vendas_tem_o_termo(self):
+        """O termo do corte só aparece onde o online é lido: a consulta de vendas do mês e, desde 09/12/2026,
+        as duas do online dos itens da planilha (itens_online.py), que são o MESMO online com outra lista de
+        agrupadores. Nenhuma outra consulta ganha o termo."""
         com = [c for c in self.cons.chamadas if TERMO in (c[2] or "")]
         self.assertTrue(com)
-        self.assertEqual(com, _vendas(self.cons))
+        itens = [c for c in self.cons.chamadas
+                 if CM.COB_ONLINE in c[1] and CM.COB_MES not in c[1]]
+        self.assertEqual(len(itens), 2)                      # os itens com agrupador e o B2B
+        self.assertTrue(all(TERMO in (c[2] or "") for c in itens), itens)
+        # as dos itens rodam em thread daemon, então a ORDEM das chamadas varia: compara o conjunto
+        self.assertEqual(sorted(com), sorted(_vendas(self.cons) + itens))
 
     def test_data_nunca_no_groupby(self):
         """A única exceção é a busca do último dia com faturamento (caderno.DiaPreVenda, 07/12/2026): ali o

@@ -69,6 +69,10 @@ class ColMeta:
     FATURAMENTO = "FX_VL_FATURAMENTO_REALIZADO"   # faturamento realizado no mês (R$)
     META_B2B = "META_B2B"                         # meta de cobertura do B2B (nº de clientes), por ROTA
     META_B2B_FAT = "META_B2B_FAT"                 # meta de faturamento do B2B (R$), por ROTA
+    # faturamento dos pedidos de HOJE (R$): a medida 'WF Online' que espelha a FATURAMENTO, como a COB_ONLINE
+    # espelha a COB_MES e a VOL_ONLINE a VOL_MES. Conferida no $metadata em 09/12/2026 (Edm.Decimal). Sem ela, o
+    # faturamento online do B2B fica FORA da chave, com aviso -- nunca outra conta.
+    FATURAMENTO_ONLINE = "FX_VL_FATURAMENTO_WF_ONLINE"
 
 
 class ColBase:
@@ -417,6 +421,32 @@ CHAVE_CADERNO_ITENS = "CADERNO_ITENS"
 # limite de tempo das consultas dos itens (próprio, como o CADERNO_LIMITE_S): passou ou falhou, a chave fica fora e a
 # rodada segue, sem mexer em nenhuma chave existente
 CADERNO_ITENS_LIMITE_S = 90
+
+# ---------------------------------------------------------------------------------------------------------------
+# Online de hoje dos itens da planilha (chave `itensCaderno` do online.json; gerador/itens_online.py) e a compra
+# do mês por cliente dos itens de cobertura (chave COBERTOS_CADERNO do payload). Etapa A da aba Prêmia Band
+# (09/12/2026): os itens dela que NÃO são do painel só tinham Meta e Real por rota na CADERNO_ITENS, então a aba
+# saiu sem caixa Online, sem oportunidades do dia e sem lista de clientes ("em construção (depende do gerador)").
+#
+# Os itens da Prêmia Band fora do painel (o KS TT já tem tudo, porque é item do ICS GC):
+#     cobertura     SPRITE INDIVIDUAL, B2B (clientes)
+#     faturamento   B2B (R$)
+#     volume        POWERADE, SUCOS, ARTD KO, REFRI SS, REFRI SABORES ZERO
+# A chave traz TODOS os itens da CADERNO_ITENS, não só esses 8: é a MESMA consulta (a lista de agrupadores entra
+# num `or` do $filter), as MESMAS tabelas de índice (IND_VOL / IND_COB / IND_FAT, só crescem no fim) e a tela do
+# Caderno de Vendas já precisa do resto. Nenhuma lista nova escrita à mão.
+CHAVE_ITENS_ONLINE = "itensCaderno"
+# limite de tempo das consultas do online dos itens (próprio, como o CADERNO_ITENS_LIMITE_S, mas menor: são
+# consultas de UM dia e precisam caber também na rodada só-online, que roda a cada 10 min). Passou ou falhou: a
+# chave fica fora do online.json, com aviso, e NENHUMA chave existente muda.
+ITENS_ONLINE_LIMITE_S = 45
+# Itens de cobertura da CADERNO_ITENS cuja compra do MÊS por cliente vai no payload (COBERTOS_CADERNO), para a
+# lista "quem falta", as oportunidades do dia e a união Real ∪ online do "BATEU!" funcionarem como nas outras abas.
+# Pedido da Karen (09/12/2026): só as duas coberturas da Prêmia Band que não são do painel. Os outros itens
+# (FINI, ARTD 3 SKUS, SKYY) já vêm na mesma consulta do caderno_itens.py: acrescentar um é uma linha aqui, com o
+# peso de mais um conjunto de PVs por rota.
+ITENS_CADERNO_COBERTOS = [k for k in INDICADORES_CADERNO_ITENS_COB if k in ("SPRITE INDIVIDUAL", ITEM_CADERNO_B2B)]
+CHAVE_COBERTOS_CADERNO = "COBERTOS_CADERNO"
 
 # PRE_VENDA e MES_ANT_CHEIO: os itens com agrupador entram no FIM das duas tabelas de índice (o B2B não). As
 # POSIÇÕES ANTIGAS NÃO MUDAM. Os agrupadores das consultas de hoje (AGRUPADORES_CADERNO_VOL/COB) continuam os de

@@ -447,8 +447,13 @@ class TestPayloadFechamento(unittest.TestCase):
         busca = [c for c in hoje if caderno.eh_busca_do_dia(c[1])]
         self.assertEqual(len(busca), 1)
         hoje = [c for c in hoje if c not in busca]
+        # desde 09/12/2026 o online dos itens da planilha (itens_online.py) também consulta o mês de HOJE, no
+        # fechamento como fora dele: duas consultas (os itens com agrupador e o B2B), também só 'WF Online'
+        itens = [c for c in hoje if M.ColMeta.COB_ONLINE in c[1] and M.ColMeta.COB_MES not in c[1]]
+        self.assertEqual(len(itens), 2)
+        hoje = [c for c in hoje if c not in itens]
         self.assertEqual(len(hoje), 1)
-        self.assertIn("FONTE eq 'WF Online'", hoje[0][2])
+        self.assertTrue(all("FONTE eq 'WF Online'" in c[2] for c in hoje + itens))
         self.assertFalse([c for c in meta if CM.META_RECUPERAVEL in c[1]])
 
     def test_validacao(self):
