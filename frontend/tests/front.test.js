@@ -7762,8 +7762,12 @@ describe('Parte AA — rótulo "Novos Negócios" do volume, aba por perfil e not
             // desde o Mapa por unidade (07/12/2026) o nome da categoria em análise vem do medidor dela (e o cabeçalho do Mapa)
             const f = await page.evaluate(() => [document.getElementById('exFocoTxt').textContent, document.getElementById('exDiaTxt').textContent,
               document.querySelector('#exGauges .gCard.sel .gTit').textContent]);
-            assert.ok(f[0].startsWith(ROT.NOVOS) && f[2] === ROT.NOVOS, `${onde}: ${f}`);
-            if(dados === 'vol5') assert.ok(f[1].startsWith(ROT.NOVOS), `${onde}: ${f[1]}`);
+            // na Rota (tela da rota mais leve, 08/12/2026) os dois quadros saem: só o medidor diz o nome
+            if(c.perfil === 'rota') assert.deepEqual(f, ['', '', ROT.NOVOS], onde);
+            else {
+              assert.ok(f[0].startsWith(ROT.NOVOS) && f[2] === ROT.NOVOS, `${onde}: ${f}`);
+              if(dados === 'vol5') assert.ok(f[1].startsWith(ROT.NOVOS), `${onde}: ${f[1]}`);
+            }
             assert.deepEqual(await page.evaluate(ROT.RASTRO_PAGINA, ROT.SUB), [], `${onde} (categoria ${ROT.NOVOS})`);
           }
           if(aba === 'VOLUME'){
