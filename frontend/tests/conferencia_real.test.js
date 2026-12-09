@@ -4564,3 +4564,169 @@ describe('Prêmia Band e o selo BATEU! com dado real (KO, 09/12/2026)', {skip: p
     }
   });
 });
+
+/* =====================================================================
+   Caderno sem a coluna "R. M.A" com dado real (KO, 09/12/2026). A coluna do real do mês anterior inteiro (chave
+   MES_ANT_CHEIO, que continua no payload) saiu das folhas de GC e SV e do placar do caderno do vendedor; o rodapé
+   perdeu a definição dela e a da pré-venda passou a ser a do PR #78 ("último dia com faturamento antes de hoje").
+   Antes x depois contra a main de antes desta etapa (b5ada6c), servindo dela os três arquivos que a etapa toca
+   (caderno.js, caderno_vendedor.js e app.css), com o MESMO payload:
+   (a) nas 16 gerências, a folha da GC e cada supervisão com folha: as colunas = as de antes sem a R. M.A, os mesmos
+       cartões na mesma ordem e nas mesmas folhas, cabeçalho, situação, % e cada célula que continua = a da main;
+       o rodapé novo; a altura do cartão e o nº de linhas da grade iguais;
+   (b) três rotas do caderno do vendedor (uma MISTA, uma SEGMENTADA e uma com DEL VALLE FRUT no placar): as colunas
+       do placar sem a R. M.A, cada célula que continua = a da main, a carteira e o nº de folhas iguais;
+   (c) o nº de páginas dos PDFs (cadernoCompleto e o das rotas) da G2 e das 16 gerências, antes x depois.
+   Só códigos de gerência, supervisão e rota, contagens e totais no relatório.
+   ===================================================================== */
+describe('Caderno sem a coluna R. M.A com dado real (09/12/2026)', {skip: pular}, () => {
+  const P = JSON.parse(fs.readFileSync(PAYLOAD, 'utf-8'));
+  const GCS = (P.GC_ATIVAS || Object.keys(P.DATA)).filter(g => P.DATA[g]);
+  const PLCV = CV_INV.lePlanilhaCv(DIR_JS);
+  const REF_PRE_RMA = 'b5ada6c';
+  const daMain = arq => { try { return execSync(`git show ${REF_PRE_RMA}:frontend/${arq}`, {cwd: path.resolve(FRONT, '..'),
+    stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024}).toString(); } catch(e) { return null; } };
+  const ARQS = ['js/caderno.js', 'js/caderno_vendedor.js', 'css/app.css'];
+  const escolhe = async (page, campo, valor) => {
+    if(campo === 'cadGc' && await page.$('#bosGcMenu')) await page.selectOption('#bosGcMenu', 'gc:' + valor);
+    else await page.selectOption('#' + campo, valor);
+    await page.waitForFunction(([c, v]) => document.getElementById(c).value === v, [campo, valor]);
+  };
+  const vaiCaderno = async page => {
+    await page.click('#boAba-caderno');
+    await page.waitForFunction(() => !document.getElementById('cad').hidden &&
+      document.getElementById('cadFolhas').innerHTML !== '');
+  };
+  // tira a R. M.A de uma linha LIDA DA TELA da main: é sempre a 1ª célula (na linha "sem meta" também)
+  const semMa = cels => cels.slice(1);
+
+  test('(a)-(c) antes x depois: 16 gerências, cada supervisão com folha, 3 rotas do vendedor e o nº de páginas',
+    async t => {
+    const velhos = Object.fromEntries(ARQS.map(a => ['/' + a, daMain(a)]));
+    if(Object.values(velhos).some(v => !v)){ t.skip(`sem o commit ${REF_PRE_RMA}`); return; }
+    const troca = Object.fromEntries(Object.entries(velhos).map(([k, v]) => [k, () => v]));
+    const novo = await abre(1440), velho = await abre(1440, undefined, troca);
+    for(const {page} of [novo, velho]){ await entra(page, {perfil: 'bo', gc: GCS[0]}); await vaiCaderno(page); }
+    const tab = [];
+    let celulas = 0, escopos = 0, diferencas = 0, cartoes = 0;
+    const altCartao = new Set();
+    for(const gc of GCS){
+      const svs = CAD_INV.svsComFolha(P, gc);
+      let celGc = 0;
+      for(const e of [{nivel: 'gc'}, ...svs.map(sv => ({nivel: 'sv', sv}))]){
+        escopos++;
+        for(const {page} of [novo, velho]){
+          await escolhe(page, 'cadGc', gc);
+          await escolhe(page, 'cadNivel', e.nivel);
+          if(e.sv) await escolhe(page, 'cadSv', e.sv);
+        }
+        const q = `${gc}${e.sv ? '/' + e.sv : ''}`;
+        const [fa, fb] = [await velho.page.evaluate(CAD_INV.LE_CAD), await novo.page.evaluate(CAD_INV.LE_CAD)];
+        const [ga, gb] = [await velho.page.evaluate(CAD_INV.LE_GEO), await novo.page.evaluate(CAD_INV.LE_GEO)];
+        assert.equal(fb.length, fa.length, `${q}: o nº de folhas`);
+        fa.forEach((a, i) => {
+          const b = fb[i], qq = `${q}/${a.tipo} ${a.parte}`;
+          assert.deepEqual([b.tipo, b.parte, b.titulo, b.escopo, b.caixaTipo, b.pace, b.apoio, b.linhasGrade, b.pagina, b.notas],
+            [a.tipo, a.parte, a.titulo, a.escopo, a.caixaTipo, a.pace, a.apoio, a.linhasGrade, a.pagina, a.notas],
+            `${qq}: cabeçalho, grade, folio e notas`);
+          assert.ok(a.colunas.includes('R. M.A'), `${qq}: a main tinha a R. M.A`);
+          assert.deepEqual(b.colunas, a.colunas.filter(c => c !== 'R. M.A'), `${qq}: as colunas = as de antes sem a R. M.A`);
+          assert.deepEqual(b.colunas, CAD_INV.COLUNAS[b.tipo], `${qq}: as colunas`);
+          assert.ok(b.definicoes.startsWith(CAD_INV.DEFINICOES), `${qq}: o rodapé novo`);
+          assert.ok(!/M\.A/.test(b.definicoes), `${qq}: o rodapé ainda define a R. M.A`);
+          assert.deepEqual(b.cartoes.map(c => c.k), a.cartoes.map(c => c.k), `${qq}: os mesmos cartões, na ordem`);
+          a.cartoes.forEach((ca, z) => {
+            const cb = b.cartoes[z];
+            cartoes++;
+            assert.deepEqual([cb.rotulo, cb.selo, cb.tag, cb.situacao, cb.pct], [ca.rotulo, ca.selo, ca.tag, ca.situacao, ca.pct],
+              `${qq}/${ca.k}: título e situação`);
+            ca.linhas.forEach((la, w) => {
+              const lb = cb.linhas[w];
+              assert.deepEqual([lb.cod, lb.tot, lb.neutraliza, lb.semMeta, lb.semDado, lb.atras],
+                [la.cod, la.tot, la.neutraliza, la.semMeta, la.semDado, la.atras], `${qq}/${ca.k}/${la.cod}: a linha`);
+              const esp = semMa(la.cels);
+              if(JSON.stringify(lb.cels) !== JSON.stringify(esp)) diferencas++;
+              assert.deepEqual(lb.cels, esp, `${qq}/${ca.k}/${la.cod}: as células que continuam`);
+              celulas += esp.length; celGc += esp.length;
+            });
+          });
+          assert.deepEqual(gb[i].alturas, ga[i].alturas, `${qq}: a altura do cartão`);
+          assert.deepEqual(gb[i].cortes, [], `${qq}: texto cortado`);
+          for(const h of gb[i].alturas) altCartao.add(h);
+        });
+      }
+      const pags = async (page, g) => page.evaluate(g => ({
+        gcsv: cadernoCompleto(P, g).length,
+        rotas: typeof montaCadernoVendedor === 'function' && typeof cadCvEscopoPdf === 'function'
+          ? montaCadernoVendedor(P, {rotas: cadCvEscopoPdf(P, 'gc', g)}).folhas.length : null}), g);
+      const [pa, pb] = [await pags(velho.page, gc), await pags(novo.page, gc)];
+      assert.deepEqual(pb, pa, `${gc}: nº de páginas dos PDFs`);
+      tab.push({gc, svs: svs.length, celulas: celGc, gcsv: `${pa.gcsv} → ${pb.gcsv}`, rotas: `${pa.rotas} → ${pb.rotas}`});
+    }
+
+    // (b) três rotas do caderno do vendedor: uma MISTA, uma SEGMENTADA e uma com DEL VALLE FRUT no placar
+    const rotasCv = [];
+    for(const gc of GCS) for(const sv of CAD_INV.svsComFolha(P, gc))
+      for(const r of Object.keys(P.DATA[gc][sv]).sort(CAD_INV.ordemNatural))
+        if(((PLCV.escoposRota || {})[r] || {}).pagina === true && !CAD_INV.ehVirtual(P, r)) rotasCv.push({gc, sv, r});
+    const vistas = {}, linhasCv = [];
+    let celCv = 0;
+    for(const x of rotasCv){
+      if(vistas.MISTA && vistas.SEGMENTADA && vistas.DVF) break;
+      for(const {page} of [novo, velho]){
+        await escolhe(page, 'cadGc', x.gc);
+        await escolhe(page, 'cadNivel', 'cv');
+        await escolhe(page, 'cadSv', x.sv);
+        await escolhe(page, 'cadRota', x.r);
+        await page.waitForFunction(r => document.querySelector('#cadFolhas .cadCv') &&
+          [...document.querySelectorAll('#cadFolhas .cadCv')].every(f => f.dataset.rota === r), x.r);
+      }
+      const [va, vb] = [await velho.page.evaluate(CV_INV.LE_CV), await novo.page.evaluate(CV_INV.LE_CV)];
+      const seg = (vb[0] || {}).segmento || '';
+      const dvf = vb.some(f => f.placar.some(l => /DEL VALLE/.test(l.k)));
+      const papel = dvf && !vistas.DVF ? 'DVF' : (seg === 'MISTA' || seg === 'SEGMENTADA') && !vistas[seg] ? seg : null;
+      if(!papel) continue;
+      vistas[papel] = x.r;
+      const q = `${x.gc}/${x.sv}/${x.r}`;
+      assert.equal(vb.length, va.length, `${q}: o nº de folhas`);
+      let n = 0;
+      va.forEach((a, i) => {
+        const b = vb[i];
+        assert.deepEqual([b.verso, b.vazio, b.temPlacar, b.colunas, b.porColuna, b.folhaDe, b.segmento, b.visitas],
+          [a.verso, a.vazio, a.temPlacar, a.colunas, a.porColuna, a.folhaDe, a.segmento, a.visitas], `${q} folha ${i + 1}`);
+        assert.deepEqual(b.clientes, a.clientes, `${q} folha ${i + 1}: a carteira`);
+        for(const cab of b.placarCols) assert.ok(!cab.includes('R. M.A'), `${q}: o placar ainda tem a R. M.A`);
+        assert.deepEqual(b.placarCols, a.placarCols.map(c => c.filter(x => x !== 'R. M.A')), `${q}: as colunas do placar`);
+        if(b.definicoes != null) assert.equal(b.definicoes, CAD_INV.DEFINICOES, `${q}: o rodapé novo`);
+        assert.deepEqual(b.placar.map(l => [l.tipo, l.k, l.rotulo, l.seta]), a.placar.map(l => [l.tipo, l.k, l.rotulo, l.seta]),
+          `${q}: os itens do placar`);
+        a.placar.forEach((la, z) => {
+          const esp = semMa(la.cels);
+          if(JSON.stringify(b.placar[z].cels) !== JSON.stringify(esp)) diferencas++;
+          assert.deepEqual(b.placar[z].cels, esp, `${q}/${la.k}: as células do placar que continuam`);
+          n += esp.length;
+        });
+      });
+      assert.deepEqual(await novo.page.evaluate(CV_INV.GEO_CV), [], `${q}: geometria`);
+      celCv += n;
+      linhasCv.push({papel, rota: x.r, gc: x.gc, seg, folhas: vb.length, clientes: vb.reduce((s, f) => s + f.clientes.length, 0), celulas: n});
+    }
+    assert.ok(vistas.MISTA && vistas.SEGMENTADA && vistas.DVF, `rotas do vendedor achadas: ${JSON.stringify(vistas)}`);
+    assert.deepEqual([...novo.erros, ...velho.erros], []);
+    for(const {ctx} of [novo, velho]) await ctx.close();
+
+    assert.equal(diferencas, 0);
+    console.log(`# Caderno sem a R. M.A contra ${REF_PRE_RMA} (${P.MES_LABEL}, dia útil ${P.DIA_ONTEM}/${P.TOTAL_DIAS_UTEIS}): ` +
+      `${celulas} células de ${cartoes} cartões em ${escopos} escopos (16 GCs e cada SV com folha) + ${celCv} células do placar ` +
+      `do vendedor em ${linhasCv.length} rotas — ${diferencas} diferenças. Altura do cartão: ${[...altCartao].join(', ')} px.`);
+    console.log('# | Gerência | SVs com folha | células comparadas | páginas GC e SV (antes → depois) | páginas das rotas (antes → depois) |');
+    console.log('# |---|---|---|---|---|');
+    for(const l of tab) console.log(`# | ${[l.gc, l.svs, l.celulas, l.gcsv, l.rotas].join(' | ')} |`);
+    const soma = k => tab.reduce((s, l) => s + Number(l[k].split(' → ')[1]), 0);
+    const somaA = k => tab.reduce((s, l) => s + Number(l[k].split(' → ')[0]), 0);
+    console.log(`# | TOTAL | ${tab.reduce((s, l) => s + l.svs, 0)} | ${celulas} | ${somaA('gcsv')} → ${soma('gcsv')} | ${somaA('rotas')} → ${soma('rotas')} |`);
+    console.log('# | rota do vendedor | papel | gc | segmento | folhas | clientes | células do placar |');
+    console.log('# |---|---|---|---|---|---|---|');
+    for(const l of linhasCv) console.log(`# | ${[l.rota, l.papel, l.gc, l.seg, l.folhas, l.clientes, l.celulas].join(' | ')} |`);
+  });
+});

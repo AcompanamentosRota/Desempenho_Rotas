@@ -10,8 +10,9 @@
        onde houver resíduo, a nota está no rodapé da folha com o valor certo.
    (c) Dif e % recalculados dos valores CRUS batem com a tela, célula a célula (R-QLD-15). Conta também em quantas
        células a conta ERRADA (arredondar antes de subtrair/dividir) daria outro número.
-   (d) Pré-v. e R. M.A somados do payload pelo ÍNDICE DO NOME do indicador batem com a tela; rota com null não
-       entrou como 0 e linha toda null ficou "sem meta" (ou vazia, nas duas colunas).
+   (d) Pré-v. somada do payload pelo ÍNDICE DO NOME do indicador bate com a tela; rota com null não entrou como 0
+       e linha toda null ficou "sem meta" (ou vazia, na coluna). A coluna R. M.A (MES_ANT_CHEIO) saiu em
+       09/12/2026 (KO): nenhuma folha a tem, nem no cabeçalho nem nas células.
    (e) Ritmo recalculado dos valores crus bate com a coluna (nunca o % já arredondado). Conta também em quantas
        células a conta errada daria outro número.
    (f) Rótulos das unidades (R-BO-07): "SV.G2.1 · <primeiro nome>" na gerência, "<rota> · <primeiro nome>" na
@@ -197,7 +198,7 @@ function somaItem(P, cart, rotas){
 const somaCart = (P, nodo, cart, rotas) =>
   cart.fonte === 'ind' ? soma(P, nodo, cart.chave, rotas) : somaItem(P, cart, rotas);
 
-/* Pré-v. / R. M.A: índice pelo NOME do indicador na tabela de índice da própria chave. null na rota não soma;
+/* Pré-v.: índice pelo NOME do indicador na tabela de índice da própria chave. null na rota não soma;
    nenhuma rota com valor = null (célula vazia). */
 function somaChave(P, chave, campo, k, rotas){
   const C = P[chave];
@@ -222,6 +223,46 @@ const br = (n, c) => n.toLocaleString('pt-BR', {minimumFractionDigits: c, maximu
 const num = (n, c) => br(arred(n, c), c);
 const pctTxt = (cima, baixo, c) => !baixo ? '—' : num(cima / baixo * 100, c) + '%';
 
+/* As colunas do cartão, na ordem (a R. M.A saiu em 09/12/2026, KO; a Plan. Dia em 27/11/2026). */
+const COLUNAS = {vol: ['Unid.', 'Meta', 'Real', 'Dif', '%', 'Tend. %', 'Pré-v.', 'Meta dia'],
+                 cob: ['Unid.', 'Meta', 'Real', 'Dif', '%', 'Ritmo', 'Pré-v.', 'Meta dia']};
+/* O rodapé novo (09/12/2026): sem a definição da R. M.A e com a da pré-venda do PR #78 (R-BO-06, 07/12/2026). */
+const DEFINICOES = 'Dif = Real − Meta · % = Real ÷ Meta, sem o online (caderno matinal) · ' +
+  'Ritmo = % ÷ ritmo esperado · Pré-v. = último dia com faturamento antes de hoje. ' +
+  'Item em mais de um grupo aparece uma vez, com todos os selos.';
+
+/* Antes x depois contra uma main com a coluna R. M.A: tira dela, num resultado do montaCaderno ou do cadernoCompleto
+   de ANTES (já passado por JSON), a coluna 'ma' do `colunas` de cada folha e a célula correspondente de cada linha
+   (`cels`; na linha "sem meta" a R. M.A também era a 1ª célula). Nada mais é tocado: o que sobra tem de ser igual ao
+   de agora, byte a byte. Devolve o próprio objeto. */
+function tiraRma(x){
+  const anda = (o, im) => {
+    if(Array.isArray(o)){ o.forEach(y => anda(y, im)); return; }
+    if(!o || typeof o !== 'object') return;
+    let i = im;
+    if(Array.isArray(o.colunas)){
+      const j = o.colunas.findIndex(c => c && (c.chave === 'ma' || c === 'R. M.A'));
+      if(j >= 0){ o.colunas.splice(j, 1); i = j - 1; }
+    }
+    if(i != null && i >= 0 && Array.isArray(o.cels)) o.cels.splice(i, 1);
+    for(const k of Object.keys(o)) if(k !== 'cels') anda(o[k], i);
+  };
+  anda(x, null);
+  return x;
+}
+
+/* O mesmo para o HTML do #cadFolhas (antes x depois de TELA contra uma main com a R. M.A): tira a célula e o
+   cabeçalho de classe "ma" (cartão e placar do vendedor), a <col class="cadCvC-ma"> do placar, as <colgroup> do
+   cartão (as larguras em % se redistribuem de propósito quando uma coluna sai: a conta é a mesma, colunas(), e a
+   geometria tem os testes dela) e troca o rodapé antigo pelo novo. Aplicar NOS DOIS LADOS. */
+const DEF_ANTIGA = 'Ritmo = % ÷ ritmo esperado · R. M.A = real do mês anterior inteiro · Pré-v. = último dia útil fechado.';
+const DEF_NOVA = 'Ritmo = % ÷ ritmo esperado · Pré-v. = último dia com faturamento antes de hoje.';
+const semRmaHtml = h => String(h)
+  .replace(/<t([hd])( scope="col")? class="ma">[^<]*<\/t\1>/g, '')
+  .replace(/<col class="cadCvC-ma">/g, '')
+  .replace(/<table class="cadTab"><colgroup>.*?<\/colgroup>/g, '<table class="cadTab">')
+  .split(DEF_ANTIGA).join(DEF_NOVA);
+
 /* ---------- leitura da tela ----------
    Uma entrada por FOLHA A4 desenhada (o layout em cartões pode precisar de mais de uma folha por tipo). */
 const LE_CAD = () => [...document.querySelectorAll('#cadFolhas .cadFolha')].map(f => ({
@@ -236,6 +277,7 @@ const LE_CAD = () => [...document.querySelectorAll('#cadFolhas .cadFolha')].map(
   pagina: (f.querySelector('.cadPg') || {}).textContent || '',
   notas: [...f.querySelectorAll('.cadNota')].map(n => n.textContent),
   colunas: [...f.querySelectorAll('.cadCart:first-child thead th')].map(t => t.textContent),
+  definicoes: (f.querySelector('.cadDef') || {}).textContent || '',
   cartoes: [...f.querySelectorAll('.cadCart')].map(c => ({
     k: c.dataset.k,
     rotulo: c.querySelector('.cadNome').textContent,
@@ -378,11 +420,16 @@ async function confereCaderno(page, P, escopo, onde, dirJs){
     minhas.slice(0, -1).forEach((f, i) => assert.deepEqual(f.notas, [],
       `${onde}/${tipo}: a nota do resíduo só na última folha (folha ${i + 1})`));
     const notas = minhas[minhas.length - 1].notas;
+    // (d) as colunas da folha, na ordem: a R. M.A saiu em 09/12/2026 (KO)
+    for(const f of minhas){
+      assert.deepEqual(f.colunas, COLUNAS[tipo], `${onde}/${tipo}: as colunas (sem a R. M.A)`);
+      assert.ok(f.definicoes.startsWith(DEFINICOES), `${onde}/${tipo}: o rodapé das definições`);
+    }
     res.notas += notas.length;
 
     cartoes.forEach((c, i) => {
       const cart = ks[i], k = cart.chave;
-      // o faturamento (B2B em R$) sai na folha de Volume, inteiro, e nao esta na PRE_VENDA/MES_ANT_CHEIO
+      // o faturamento (B2B em R$) sai na folha de Volume, inteiro, e nao esta na PRE_VENDA
       const fat = cart.tipo === 'FATURAMENTO', ehVol = cart.tipo === 'VOLUME';
       const casas = ehVol ? 1 : 0, campo = fat ? null : (ehVol ? 'v' : 'c');
       const valor = n => fat ? 'R$ ' + br(arred(n, 0), 0) : num(n, casas);
@@ -395,34 +442,31 @@ async function confereCaderno(page, P, escopo, onde, dirJs){
 
       const confere = (l, rotas, quem) => {
         const s = somaCart(P, nodo, cart, rotas);
-        const ma = campo && somaChave(P, 'MES_ANT_CHEIO', campo, k, rotas);
         const pv = campo && somaChave(P, 'PRE_VENDA', campo, k, rotas);
         const c2 = l.cels;
-        // (d) Pré-v. e R. M.A: soma pelo índice do nome, mesmo na linha sem o indicador
+        // (d) Pré-v.: soma pelo índice do nome, mesmo na linha sem o indicador
         if(l.semMeta){
-          // sem o indicador: R. M.A | "sem meta" (cinco colunas) | Pré-v. | Dia vazia
+          // sem o indicador: "sem meta" (cinco colunas) | Pré-v. | Dia vazia
           assert.equal(s, null, `${onde}/${tipo}/${k}/${quem}: "sem meta"/"sem dado" só sem o dado`);
           // item da planilha sem nenhuma rota com valor = "sem dado" (nunca "sem meta", que é do painel)
           assert.equal(!!l.semDado, cart.fonte !== 'ind', `${onde}/${tipo}/${k}/${quem}: "sem dado" é dos itens`);
-          assert.equal(c2.length, 4, `${onde}/${tipo}/${k}/${quem}: 4 células na linha sem meta`);
-          assert.equal(c2[0].txt, ma == null ? '' : num(ma, casas), `${onde}/${tipo}/${k}/${quem}: R. M.A`);
-          assert.equal(c2[2].txt, pv == null ? '' : num(pv, casas), `${onde}/${tipo}/${k}/${quem}: Pré-v.`);
-          assert.equal(c2[3].txt, '', `${onde}/${tipo}/${k}/${quem}: Dia vazia`);
-          res.vazias++; res.celulas += 4;
+          assert.equal(c2.length, 3, `${onde}/${tipo}/${k}/${quem}: 3 células na linha sem meta`);
+          assert.equal(c2[1].txt, pv == null ? '' : num(pv, casas), `${onde}/${tipo}/${k}/${quem}: Pré-v.`);
+          assert.equal(c2[2].txt, '', `${onde}/${tipo}/${k}/${quem}: Dia vazia`);
+          res.vazias++; res.celulas += 3;
           return s;
         }
         assert.ok(s, `${onde}/${tipo}/${k}/${quem}: linha com números sem o indicador no payload`);
-        assert.equal(c2.length, 8, `${onde}/${tipo}/${k}/${quem}: 8 colunas de número`);
-        res.celulas += 8;
-        assert.equal(c2[0].txt, ma == null ? '' : num(ma, casas), `${onde}/${tipo}/${k}/${quem}: R. M.A`);
-        assert.equal(c2[6].txt, pv == null ? '' : num(pv, casas), `${onde}/${tipo}/${k}/${quem}: Pré-v.`);
-        assert.equal(c2[1].txt, valor(s.meta), `${onde}/${tipo}/${k}/${quem}: Meta`);
-        assert.equal(c2[2].txt, valor(s.real), `${onde}/${tipo}/${k}/${quem}: Real`);
+        assert.equal(c2.length, 7, `${onde}/${tipo}/${k}/${quem}: 7 colunas de número`);
+        res.celulas += 7;
+        assert.equal(c2[5].txt, pv == null ? '' : num(pv, casas), `${onde}/${tipo}/${k}/${quem}: Pré-v.`);
+        assert.equal(c2[0].txt, valor(s.meta), `${onde}/${tipo}/${k}/${quem}: Meta`);
+        assert.equal(c2[1].txt, valor(s.real), `${onde}/${tipo}/${k}/${quem}: Real`);
         // (c) Dif e %: dos valores CRUS, arredondados só no fim
         const dif = arred(s.real - s.meta, casas);
-        assert.equal(c2[3].txt, fat ? valor(dif) : br(dif, casas), `${onde}/${tipo}/${k}/${quem}: Dif`);
-        assert.equal(/\bneg\b/.test(c2[3].cls), dif < 0, `${onde}/${tipo}/${k}/${quem}: classe neg`);
-        assert.equal(c2[4].txt, pctTxt(s.real, s.meta, 1), `${onde}/${tipo}/${k}/${quem}: %`);
+        assert.equal(c2[2].txt, fat ? valor(dif) : br(dif, casas), `${onde}/${tipo}/${k}/${quem}: Dif`);
+        assert.equal(/\bneg\b/.test(c2[2].cls), dif < 0, `${onde}/${tipo}/${k}/${quem}: classe neg`);
+        assert.equal(c2[3].txt, pctTxt(s.real, s.meta, 1), `${onde}/${tipo}/${k}/${quem}: %`);
         // quantas células a conta ERRADA mudaria (prova de que a ordem do arredondamento importa)
         if(Math.abs(dif - (arred(s.real, casas) - arred(s.meta, casas))) > 1e-9) res.trapDif++;
         if(s.meta && pctTxt(s.real, s.meta, 1) !== pctTxt(arred(s.real, casas), arred(s.meta, casas), 1)) res.trapPct++;
@@ -434,17 +478,17 @@ async function confereCaderno(page, P, escopo, onde, dirJs){
         assert.equal(l.atras, atras === true, `${onde}/${tipo}/${k}/${quem}: % em fundo preto`);
         if(l.atras) res.atras++;
         if(ehVol){
-          assert.equal(c2[5].txt, P.FECHAMENTO || s.pctTend == null ? '—' : s.pctTend + '%',
+          assert.equal(c2[4].txt, P.FECHAMENTO || s.pctTend == null ? '—' : s.pctTend + '%',
             `${onde}/${tipo}/${k}/${quem}: Tend. %`);
         } else {
           // (e) Ritmo dos valores crus, nunca do % já arredondado
           const esperado = P.FECHAMENTO || ritmoCru == null ? '—' : num(ritmoCru, 0) + '%';
-          assert.equal(c2[5].txt, esperado, `${onde}/${tipo}/${k}/${quem}: Ritmo`);
+          assert.equal(c2[4].txt, esperado, `${onde}/${tipo}/${k}/${quem}: Ritmo`);
           if(s.meta && P.PACE_ONTEM_PCT && !P.FECHAMENTO &&
              esperado !== num(Math.round(s.real / s.meta * 100) / (P.PACE_ONTEM_PCT / 100), 0) + '%') res.trapRitmo++;
         }
         // o faturamento (B2B em R$) não tem meta do dia: a célula fica VAZIA, não '—'
-        assert.equal(c2[7].txt, fat ? '' : (s.mdia == null ? '—' : num(s.mdia, casas)),
+        assert.equal(c2[6].txt, fat ? '' : (s.mdia == null ? '—' : num(s.mdia, casas)),
           `${onde}/${tipo}/${k}/${quem}: Dia`);
         return {s, atras};
       };
@@ -500,7 +544,7 @@ async function confereCaderno(page, P, escopo, onde, dirJs){
   return res;
 }
 
-module.exports = {confereCaderno, confereComposicaoPdf, LE_CAD, LE_GEO, escopoDe, soma, somaChave, itensFolha,
+module.exports = {COLUNAS, DEFINICOES, tiraRma, semRmaHtml, confereCaderno, confereComposicaoPdf, LE_CAD, LE_GEO, escopoDe, soma, somaChave, itensFolha,
   lePlanilha, somaItem, somaCart, seloDe, segmentoDe, PROGRAMAS,
   indices, num, br, arred, pctTxt, ordemNatural, ehVirtual, primeiroNome, TAGS,
   svsComFolha, svsSoNeutraliza, soNeutraliza, soEventual};
