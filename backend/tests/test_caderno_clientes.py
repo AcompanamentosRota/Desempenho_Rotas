@@ -434,9 +434,11 @@ class TestPayload(unittest.TestCase):
         cls.f, cls.p = _payload()
 
     def test_sao_as_duas_ultimas_chaves_e_opcionais(self):
-        self.assertEqual(list(self.p)[-1], M.CHAVE_CADERNO_CLIENTES)
-        self.assertEqual(list(self.p)[-2], M.CHAVE_GERENTE_NOMES)
-        self.assertEqual(list(self.p)[-3], M.CHAVE_CADERNO_ITENS)
+        # depois delas só a COBERTOS_CADERNO (Etapa A da Prêmia Band, 09/12/2026), também opcional
+        sem_cob = [k for k in self.p if k != M.CHAVE_COBERTOS_CADERNO]
+        self.assertEqual(sem_cob[-1], M.CHAVE_CADERNO_CLIENTES)
+        self.assertEqual(sem_cob[-2], M.CHAVE_GERENTE_NOMES)
+        self.assertEqual(sem_cob[-3], M.CHAVE_CADERNO_ITENS)
         for k in (M.CHAVE_GERENTE_NOMES, M.CHAVE_CADERNO_CLIENTES):
             self.assertNotIn(k, CHAVES_PAYLOAD)
 

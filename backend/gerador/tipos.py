@@ -94,6 +94,10 @@ class Online:
     # rota -> pv -> volume de hoje nos agrupadores do Desempenho GDM (somado ao faturado no front)
     gdm_cliente: dict[str, dict[int, float]] = field(default_factory=dict)
     fechamento_mes: str | None = None
+    # online de hoje dos itens da planilha de segmentação (itens_online.Dados; None = sem a chave
+    # `itensCaderno` nesta rodada). Consultas próprias, limite próprio: falhou ou demorou, fica None e o
+    # online.json sai como sempre.
+    itens: object | None = None
 
 
 @dataclass

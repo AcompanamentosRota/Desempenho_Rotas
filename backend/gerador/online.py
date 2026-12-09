@@ -12,6 +12,9 @@ Formato lido pelo front (puxaOnline em frontend/js/app.js):
                    fora do fechamento do mês)
     gdmCliente: {rota: {pv: volume de hoje nos agrupadores do Desempenho GDM}}  (somado ao faturado GDM no front)
     fechamentoMes (opcional): "Setembro/26" durante o fechamento do mês (automático) ou pelo --fechamento
+    itensCaderno (opcional, a ÚLTIMA chave): o online de hoje dos itens da planilha de segmentação
+                (itens_online.py; volume por rota e por cliente, clientes da cobertura — com o B2B — e o
+                faturamento do B2B em R$). Esparsa como as de cima; nenhuma tela lê ainda.
 
 Janela de recarga do Datasphere: em dia útil, das 07:00 às 18:45, uma consulta pode voltar sem nenhuma venda
 online (19/10/2026: 0 às 09:28 e 199 rotas às 10:13). Se o online.json publicado é do mesmo dia e tem dados,
@@ -19,12 +22,15 @@ ele fica (manter_publicado) e o payload da rodada usa o online dele (do_publicad
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import replace
 from datetime import datetime, time
 
-from . import calendario
+from . import calendario, itens_online
 from . import mapeamento as M
 from .tipos import Online
+
+log = logging.getLogger(__name__)
 
 JANELA_RECARGA = (time(7, 0), time(18, 45))
 
@@ -71,6 +77,13 @@ def montar_online(o: Online) -> dict:
     }
     if o.fechamento_mes:
         saida["fechamentoMes"] = o.fechamento_mes
+    # online de hoje dos itens da planilha (opcional, no FIM): a chave fica fora sem a carga ou com valor
+    # inválido, e nada acima muda
+    itens, avisos = itens_online.chave(o.itens)
+    if itens is not None:
+        saida[M.CHAVE_ITENS_ONLINE] = itens
+    for a in avisos:
+        log.warning(a)
     return saida
 
 
@@ -104,4 +117,6 @@ def do_publicado(o: dict, atual: Online) -> Online:
     clientes = {r: {k: set(v) for k, v in listas.items() if k != "QUALQUER"} for r, listas in por_rota.items()}
     qualquer = {r: set(listas.get("QUALQUER", [])) for r, listas in por_rota.items()}
     volume = {r: dict(v) for r, v in o.get("volume", {}).items()}
+    # a chave `itensCaderno` não entra no payload (nenhum número dele vem dela): o `itens` da rodada atual
+    # segue como está, e na janela de recarga o online.json publicado inteiro é que fica (manter_publicado)
     return replace(atual, clientes=clientes, qualquer=qualquer, volume=volume)

@@ -364,6 +364,90 @@ def _caderno_itens(p: dict) -> tuple[list[str], list[str]]:
     return erros, avisos
 
 
+def _cobertos_caderno(p: dict) -> list[str]:
+    """Chave opcional COBERTOS_CADERNO (quem já comprou no mês nos itens de cobertura da Prêmia Band fora do
+    painel): só AVISOS.
+
+    A conferência forte é contra a própria CADERNO_ITENS: o nº de PVs da lista de uma rota x item TEM de ser o
+    Real daquele item naquela rota (as duas saem da MESMA consulta do caderno_itens.py, uma como conjunto e a
+    outra como contagem). Também avisa rota fora do payload.
+    """
+    d = p.get(M.CHAVE_COBERTOS_CADERNO)
+    if d is None:
+        return []
+    avisos = []
+    rotas = _rotas(p)
+    fora = sorted(set(d) - set(rotas))
+    if fora:
+        avisos.append(f"{M.CHAVE_COBERTOS_CADERNO}: {len(fora)} rota(s) fora do payload: {', '.join(fora[:20])}")
+    itens = p.get(M.CHAVE_CADERNO_ITENS) or {}
+    ind_cob = itens.get("IND_COB") or []
+    difs = []
+    for r, por_item in d.items():
+        vals = ((itens.get("ROTAS") or {}).get(r) or {}).get("c") or []
+        for k, pvs in por_item.items():
+            if k not in ind_cob:
+                continue
+            par = vals[ind_cob.index(k)] if len(vals) > ind_cob.index(k) else None
+            real = (par or [None, None])[1]
+            if real is not None and len(pvs) != real:
+                difs.append(f"{r}/{M.rotulo_item_caderno(k)} ({len(pvs)} x {real})")
+    if difs:
+        avisos.append(f"{M.CHAVE_COBERTOS_CADERNO}: nº de clientes da lista diferente do Real da "
+                      f"{M.CHAVE_CADERNO_ITENS} em {len(difs)} rota x item (lista x Real): "
+                      f"{', '.join(difs[:20])}")
+    return avisos
+
+
+def _itens_online(novo: dict) -> list[str]:
+    """Chave opcional `itensCaderno` do online.json (online de hoje dos itens da planilha): só AVISOS.
+
+    (1) o volume online do item não pode passar o do macro que o contém (R-VOL-01/02: o item é RECORTE do
+        macro), por rota x item e na BAND;
+    (2) cliente na cobertura online de um item sem aparecer no QUALQUER da rota (quem pediu online hoje) —
+        o QUALQUER só tem os 17 agrupadores do painel, então isto é aviso, nunca erro;
+    (3) valor não finito ou negativo (a chave já é montada sem eles; aqui é rede de segurança).
+    """
+    d = novo.get(M.CHAVE_ITENS_ONLINE)
+    if d is None:
+        return []
+    avisos = []
+    ind_vol = d.get("IND_VOL") or []
+    vol_itens, vol_macros = d.get("volume") or {}, novo.get("volume") or {}
+    acima, band_item, band_macro = [], {k: 0.0 for k in ind_vol}, {}
+    for r, ks in vol_itens.items():
+        for k, v in ks.items():
+            macro = M.MACRO_DO_ITEM_CADERNO.get(k)
+            if not macro:
+                continue
+            band_item[k] = band_item.get(k, 0.0) + (v or 0.0)
+            band_macro[macro] = band_macro.get(macro, 0.0) + ((vol_macros.get(r) or {}).get(macro) or 0.0)
+            if (v or 0.0) > ((vol_macros.get(r) or {}).get(macro) or 0.0) + TOL_CADERNO:
+                acima.append(f"{r}/{M.rotulo_item_caderno(k)}")
+    band = [f"BAND/{M.rotulo_item_caderno(k)}" for k in ind_vol
+            if M.MACRO_DO_ITEM_CADERNO.get(k)
+            and band_item.get(k, 0.0) > band_macro.get(M.MACRO_DO_ITEM_CADERNO[k], 0.0) + TOL_CADERNO]
+    if acima or band:
+        avisos.append(f"{M.CHAVE_ITENS_ONLINE}: volume online do item maior que o do macro que o contém em "
+                      f"{len(acima) + len(band)} caso(s): {', '.join((band + acima)[:20])}")
+    sem_cliente = []
+    for r, por_item in (d.get("clientes") or {}).items():
+        qualquer = set((novo.get("clientes") or {}).get(r, {}).get("QUALQUER") or [])
+        fora = {pv for pvs in por_item.values() for pv in pvs} - qualquer
+        if fora:
+            sem_cliente.append(f"{r} ({len(fora)})")
+    if sem_cliente:
+        avisos.append(f"{M.CHAVE_ITENS_ONLINE}: cobertura online com cliente fora do QUALQUER da rota em "
+                      f"{len(sem_cliente)} rota(s): {', '.join(sem_cliente[:20])}")
+    ruins = [f"{r}/{k}" for r, ks in vol_itens.items() for k, v in ks.items()
+             if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) or v < 0]
+    ruins += [f"{r}/R$" for r, v in (d.get("faturamento") or {}).items()
+              if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v)]
+    if ruins:
+        avisos.append(f"{M.CHAVE_ITENS_ONLINE} com valor inválido em: {', '.join(sorted(set(ruins))[:20])}")
+    return avisos
+
+
 def _caderno_clientes(p: dict) -> tuple[list[str], list[str]]:
     """Chave opcional CADERNO_CLIENTES (caderno do vendedor, por cliente da agenda): (erros, avisos).
 
@@ -536,6 +620,7 @@ def validar_payload(novo: dict, anterior: dict | None = None) -> tuple[list[str]
     e_cli, a_cli = _caderno_clientes(novo)
     erros += e_cli
     avisos += a_cli
+    avisos += _cobertos_caderno(novo)
     if sum(novo["VISITAS_DIA"]["geral"].values()) == 0:
         avisos.append("nenhuma visita agendada hoje (fim de semana/feriado ou VISITA_HOJE mudou?)")
 
@@ -578,6 +663,8 @@ def validar_online(novo: dict) -> tuple[list[str], list[str]]:
             erros.append(f"online.{k} ausente")
     if not erros and not novo["clientes"] and not novo["volume"]:
         avisos.append("nenhuma venda online hoje até agora")
+    if not erros:
+        avisos += _itens_online(novo)
     return erros, avisos
 
 

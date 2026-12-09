@@ -21,7 +21,8 @@ Chaves opcionais no fim (o front ignora as que não conhece): MES_ANTERIOR (mes_
 PRE_VENDA e MES_ANT_CHEIO (caderno.py, Caderno de Vendas), CADERNO_ITENS (caderno_itens.py, os itens da
 planilha de segmentação, que também acrescenta os itens no FIM das tabelas de índice das duas) e, por último,
 GERENTE_NOMES e CADERNO_CLIENTES (caderno_clientes.py, o caderno do vendedor: uma linha por cliente da agenda
-de hoje; a CADERNO_CLIENTES não existe no fechamento nem em dia não útil).
+de hoje; a CADERNO_CLIENTES não existe no fechamento nem em dia não útil) e, por último, COBERTOS_CADERNO
+(quem já comprou no mês nos itens de cobertura da Prêmia Band que não são do painel, Etapa A de 09/12/2026).
 """
 from __future__ import annotations
 
@@ -381,4 +382,12 @@ def montar_payload(f: Fontes) -> dict:
         if clientes is not None:
             payload[M.CHAVE_CADERNO_CLIENTES] = clientes
         f.avisos += avisos_cli
+    # compra do MÊS por cliente dos itens de cobertura da Prêmia Band que não são do painel (Etapa A,
+    # 09/12/2026): a ÚLTIMA chave, no molde do COBERTOS e sem nenhuma consulta nova — os PVs já vieram na
+    # carga dos itens (caderno_itens.consulta_cobertura e consulta_b2b). Ela entra mesmo que a CADERNO_ITENS
+    # tenha ficado fora por valor inválido: são dados independentes. Rota sem nenhum dos itens não aparece.
+    if f.caderno_itens is not None:
+        cob_cad = caderno_itens.cobertos_caderno(f.caderno_itens, rotas_ord, f.eventuais, filtra_cob)
+        if cob_cad:
+            payload[M.CHAVE_COBERTOS_CADERNO] = por_ordem(cob_cad)
     return payload

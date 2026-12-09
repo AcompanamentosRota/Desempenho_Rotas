@@ -5,6 +5,12 @@ caderno_itens.py — Os itens da planilha de segmentação: a chave opcional CAD
 NENHUMA TELA LÊ ESTA CHAVE nesta etapa: o front a ignora, como já ignora `negHoje`, a `PRE_VENDA` e a
 `MES_ANT_CHEIO`. Ela existe para a tela do Caderno ler num PR seguinte.
 
+Desde 09/12/2026 (Etapa A da aba Prêmia Band) este módulo monta também a chave **COBERTOS_CADERNO** do
+payload (`cobertos_caderno`): quem já comprou no MÊS, por cliente, nos itens de cobertura da Prêmia Band que
+não são do painel (`M.ITENS_CADERNO_COBERTOS`). **Nenhuma consulta nova**: os PVs já vinham da
+`consulta_cobertura` e da `consulta_b2b` daqui. O online de HOJE desses itens fica no `itens_online.py`
+(chave `itensCaderno` do online.json), porque ele precisa rodar também na rodada só-online.
+
 **Nenhuma chave existente muda.** É por isso que este módulo tem consultas PRÓPRIAS em vez de ampliar as
 listas de agrupadores das consultas de hoje:
 
@@ -582,6 +588,33 @@ def chave(d: Dados, cal: Calendario, rotas: list[str], eventuais: dict[str, str]
         return None, [aviso]
     return {"IND_VOL": list(VOL), "IND_COB": list(COB), "IND_FAT": list(FAT),
             "AGRUPADOR": dict(M.AGRUPADORES_CADERNO_ITENS), "ROTAS": por_rota}, []
+
+
+# ------------------------------------------------------------------ COBERTOS_CADERNO (compra do mês por cliente)
+def cobertos_caderno(d: Dados, rotas: list[str], eventuais: dict[str, str],
+                     filtra_cob: Callable[[str, dict, dict], dict]) -> dict:
+    """{rota: {item: [PVs]}} — quem já comprou o item no MÊS, no molde do COBERTOS do painel.
+
+    **Nenhuma consulta nova**: os PVs já vêm da `consulta_cobertura` e da `consulta_b2b` desta mesma carga
+    (é por cliente porque o Real é de clientes DISTINTOS). A chave é o que permite ao front montar a lista
+    "quem falta", as oportunidades do dia e a união Real ∪ online do "BATEU!" nos itens que não são do painel.
+
+    Só os itens de `M.ITENS_CADERNO_COBERTOS` (pedido da Karen, 09/12/2026: as duas coberturas da Prêmia Band
+    que não são do painel). Mesma regra da cobertura do mês: `FX_COBERTURA_REALIZADO` > 0, sem NF cancelada,
+    pela rota da VENDA, com as EV* na rota oculta da gerência comercial. Rota sem nenhum dos itens não aparece.
+    """
+    itens = [k for k in M.ITENS_CADERNO_COBERTOS if k != B2B or d.com_b2b]
+    out: dict[str, dict[str, list[int]]] = {}
+    for r in rotas:
+        gc_ev = eventuais.get(r)
+        cru = d.cob_ev.get(gc_ev, {}) if gc_ev else d.cob.get(r, {})
+        cob = filtra_cob(r, cru, d.segmentos)
+        if B2B in itens:
+            cob = {**cob, B2B: (d.b2b_cob_ev.get(gc_ev, set()) if gc_ev else d.b2b_cob.get(r, set()))}
+        por_item = {k: sorted(cob[k]) for k in itens if cob.get(k)}
+        if por_item:
+            out[r] = por_item
+    return out
 
 
 # ------------------------------------------------------------------ o fim da PRE_VENDA e da MES_ANT_CHEIO

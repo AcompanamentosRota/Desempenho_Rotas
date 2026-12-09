@@ -273,10 +273,13 @@ class TestFontes(unittest.TestCase):
         base = [c for c in self.cons.chamadas if c[0] == M.OBJ_BASE_CLIENTE][0][2]
         self.assertIn("FL_CORRENTE eq 'S'", base)
         self.assertIn("DS_GC_AGRUPADA_ATUAL eq 'Gc. It_Mo'", base)
-        # a consulta de vendas do mês (COB_ONLINE no $select); as do Caderno (PRE_VENDA/MES_ANT_CHEIO) também
-        # trazem COB_MES, mas sem o online: ficam fora daqui (tests/test_caderno.py confere os filtros delas)
-        vendas = [c for c in self.cons.chamadas if c[0] == M.OBJ_META and CM.COB_ONLINE in c[1]]
-        self.assertTrue(all(CM.COB_MES in c[1] for c in vendas))
+        # a consulta de vendas do mês (cobertura do MÊS e do online no mesmo $select); as do Caderno
+        # (PRE_VENDA/MES_ANT_CHEIO) trazem COB_MES sem o online e a do online dos itens da planilha
+        # (itens_online.py, 09/12/2026) traz COB_ONLINE sem a do mês: as duas ficam fora daqui
+        # (tests/test_caderno.py e tests/test_itens_online.py conferem os filtros delas)
+        vendas = [c for c in self.cons.chamadas
+                  if c[0] == M.OBJ_META and CM.COB_ONLINE in c[1] and CM.COB_MES in c[1]]
+        self.assertTrue(vendas)
         self.assertTrue(all("ANOMES_REF eq '202610'" in c[2] for c in vendas))
         self.assertTrue(any(f"{CM.GC} eq 'Gc. G1'" in c[2] for c in vendas))
         self.assertIn("DS_AGRUPADOR_Agrupador_Prod eq 'Cctm 2l Pet'", vendas[0][2])

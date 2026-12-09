@@ -812,6 +812,28 @@ def _avisa_sem_data_ontem(data_ontem: date | None) -> None:
                     "('Inc. e Exp.'), como antes; pedidos de dias anteriores ainda não faturados podem entrar.")
 
 
+def _juntar_itens_online(online: Online, carga) -> list[str]:
+    """Põe o online dos itens no `Online` da rodada (ou deixa None, com o aviso) e devolve os avisos."""
+    if carga is None:
+        return []
+    dados, avisos = carga.resultado()
+    online.itens = dados
+    for a in avisos:   # na rodada só-online os avisos do Fontes não passam pelo log do gerar.py
+        log.warning(a)
+    return list(avisos)
+
+
+def _itens_online_so_painel(online: Online, do_painel) -> None:
+    """Tira da chave `itensCaderno` as rotas que não são do painel, como o `so_painel` faz com o resto do
+    online (as rotas EV* nunca entram no online.json)."""
+    d = online.itens
+    if d is None:
+        return
+    for destino in (d.volume, d.clientes, d.faturamento):
+        for r in [r for r in destino if not do_painel(r)]:
+            del destino[r]
+
+
 def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online: bool = False,
              fechamento: str | None = None) -> Fontes:
     """`fechamento` (manual) só sobrepõe o rótulo da tag do online; o período é detectado sozinho."""
@@ -824,13 +846,22 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
         # local (o mesmo calendário que esta rodada devolve)
         cal_local = calmod.calcular_local(hoje)
         _avisa_sem_data_ontem(cal_local.data_ontem)
+        # online de hoje dos itens da planilha (chave `itensCaderno`): também aqui, que é a rodada que
+        # atualiza o online.json a cada 10 min. Thread daemon, limite próprio; falhou ou demorou = a chave
+        # fica fora e o arquivo sai como sempre.
+        from . import itens_online
+        carga_io = itens_online.iniciar(cons, anomes_hoje, cal_local.data_ontem, list(M.GC_ORIGEM), rota)
         segmento = carregar_vendas(cons, anomes_hoje, list(M.GC_ORIGEM), rota, online,
                                    data_ontem=cal_local.data_ontem)[-1]
+        avisos_io = _juntar_itens_online(online, carga_io)
         for d in (online.clientes, online.qualquer, online.volume, online.volume_cliente, online.gdm_cliente):
             for r in [r for r in d if not M.rota_do_painel(r)]:
                 del d[r]
+        _itens_online_so_painel(online, M.rota_do_painel)
+        tempos_io = {"itens_online_s": round(carga_io.segundos, 1)}
         return Fontes(cal=cal_local, clientes=[], cobertos={}, compraram={}, metas={},
-                      volume={}, volume_cliente={}, online=online, segmento_venda=segmento)
+                      volume={}, volume_cliente={}, online=online, segmento_venda=segmento,
+                      avisos=avisos_io, tempos=tempos_io)
 
     cal, linhas_cal = carregar_calendario(cons, hoje)
     clientes, gcs = carregar_clientes(cons, rota)
@@ -857,6 +888,11 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
     # roda (sem meta do dia não há CADERNO_CLIENTES); falhou ou demorou = a chave fica fora e NENHUMA outra muda
     from . import caderno_clientes
     carga_cli = caderno_clientes.iniciar(cons, cal, gcs, rota)
+    # online de hoje dos itens da planilha (chave `itensCaderno` do online.json): consultas próprias, limite
+    # próprio (M.ITENS_ONLINE_LIMITE_S). O ANOMES é sempre o de HOJE, como a consulta extra do online no
+    # fechamento, e o corte de data é o mesmo do painel (cal.data_ontem, abaixo).
+    from . import itens_online
+    carga_io = itens_online.iniciar(cons, anomes_hoje, cal.data_ontem, gcs, rota)
     if cal.fechamento:
         online.fechamento_mes = fechamento or cal.mes_label
         log.warning("Fechamento do mês: Venda Zero indisponível (o giro do comodato já é do mês novo).")
@@ -983,6 +1019,10 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
     if carga_cli:
         tempos["caderno_clientes_s"] = round(carga_cli.segundos, 1)
         tempos["caderno_clientes_espera_s"] = round(time.monotonic() - espera, 1)
+    avisos_io = _juntar_itens_online(online, carga_io)
+    if carga_io:
+        tempos["itens_online_s"] = round(carga_io.segundos, 1)
+        tempos["itens_online_espera_s"] = round(time.monotonic() - espera, 1)
     if neg_hoje_s is not None:
         tempos["neg_hoje_s"] = round(neg_hoje_s, 1)
     if com_neg_hoje and neg_hoje is None:
@@ -990,6 +1030,9 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
     if carga_ant:
         log.info("Mês anterior (%s): consultas em %.1f s; espera depois das do mês %.1f s.",
                  M.CHAVE_MES_ANTERIOR, tempos["mes_anterior_s"], tempos["mes_anterior_espera_s"])
+    if carga_io:
+        log.info("Online dos itens (%s): consultas em %.1f s; espera depois das do mês %.1f s.",
+                 M.CHAVE_ITENS_ONLINE, tempos["itens_online_s"], tempos["itens_online_espera_s"])
     if fonte_neg == ROTA_CLIENTE:
         avisos.append(f"META_NEG por {CM.META_ROTA} indisponível: Neg Restante escalonado pela curva da rota do cliente")
     elif casos[modelo.CURVA] and not cal.fechamento:
@@ -1012,7 +1055,7 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
                               f"'{M.AGRUPADORES_VOLUME_EXTRA[k]}' zeradas ou ausentes): o card não aparece")
     if aviso_ant:
         avisos.append(aviso_ant)
-    avisos += avisos_cad + avisos_itens + avisos_cli
+    avisos += avisos_cad + avisos_itens + avisos_cli + avisos_io
     if carga_itens:
         log.info("Itens da planilha (%s): consultas em %.1f s.", M.CHAVE_CADERNO_ITENS,
                  tempos["caderno_itens_s"])
@@ -1038,6 +1081,9 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
     online.volume = so_painel(online.volume)
     online.volume_cliente = so_painel(online.volume_cliente)
     online.gdm_cliente = so_painel(online.gdm_cliente)
+    # a chave `itensCaderno` segue a mesma regra do online de hoje: só rotas do painel, sem as ocultas das
+    # EV* (R-EV-05; a cobertura e o Real do mês delas continuam onde sempre estiveram)
+    _itens_online_so_painel(online, lambda r: r in rotas_painel)
     return Fontes(cal=cal, clientes=clientes,
                   cobertos={r: dict(v) for r, v in cobertos.items() if r in rotas_painel or r in eventuais},
                   compraram=so_painel(compraram), metas=so_painel(dict(metas)), volume=dict(volume),
