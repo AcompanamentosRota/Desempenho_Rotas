@@ -2688,7 +2688,7 @@ describe('Caderno de Vendas com dado real (Frente 2)', {skip: pular}, () => {
       composicao.push(comp);
       r.paginas.forEach((pg, i) => {
         const onde = `${gc} página ${i + 1}/${r.n} (${pg.chave})`;
-        assert.ok(pg.cab && pg.th === 9, `${onde}: cabeçalho da folha e as 9 colunas`);
+        assert.ok(pg.cab && pg.th === 8, `${onde}: cabeçalho da folha e as 8 colunas (a R. M.A saiu em 09/12/2026)`);
         assert.equal(pg.logos, 2, `${onde}: as duas logos`);
         assert.equal(pg.folio, `Folha ${i + 1} de ${r.n}`, `${onde}: Folha X de Y`);
         assert.equal(pg.alta, pg.alt, `${onde}: a altura desenhada é a do modelo`);
@@ -2919,7 +2919,8 @@ describe('Caderno de Vendas com dado real (Frente 2)', {skip: pular}, () => {
           const fa = a2.filter(x => x.tipo === tipo), fb = b2.filter(x => x.tipo === tipo);
           assert.ok(fa.length && fb.length, `${q}/${tipo}: a folha existe nos dois lados`);
           // a ÚNICA diferença das colunas: o rótulo da coluna da meta do dia
-          assert.deepEqual(fb[0].colunas, fa[0].colunas.map(c => c === 'Dia' ? 'Meta dia' : c), `${q}: as colunas`);
+          // e, desde 09/12/2026, a R. M.A, que saiu
+          assert.deepEqual(fb[0].colunas, fa[0].colunas.filter(c => c !== 'R. M.A').map(c => c === 'Dia' ? 'Meta dia' : c), `${q}: as colunas`);
           const ind = cs => cs.filter(c => !ITENS_PL.has(c.k) || PAINEL_PL.has(c.k));
           const mapa = cs => Object.fromEntries(cs.map(c => [c.k, c]));
           const antes = mapa(fa.flatMap(x => x.cartoes)), depois = mapa(ind(fb.flatMap(x => x.cartoes)));
@@ -2936,9 +2937,10 @@ describe('Caderno de Vendas com dado real (Frente 2)', {skip: pular}, () => {
               const lb = cb.linhas[z];
               assert.deepEqual([lb.tot, lb.neutraliza, lb.semMeta, lb.atras],
                 [la.tot, la.neutraliza, la.semMeta, la.atras], `${q}/${tipo}/${k}/${la.cod}: a linha`);
-              assert.deepEqual(lb.cels.map(x => x.txt), la.cels.map(x => x.txt),
+              // a 1ª célula da main era a R. M.A, que saiu em 09/12/2026
+              assert.deepEqual(lb.cels.map(x => x.txt), la.cels.slice(1).map(x => x.txt),
                 `${q}/${tipo}/${k}/${la.cod}: as células`);
-              celulas += la.cels.length;
+              celulas += la.cels.length - 1;
             });
             // a nota do resíduo daquele cartão continua, com o mesmo texto
             const notasB = fb.flatMap(x => x.notas);
@@ -2950,7 +2952,8 @@ describe('Caderno de Vendas com dado real (Frente 2)', {skip: pular}, () => {
         /* o rodapé repete as MESMAS definições em cada folha, e o nº de folhas mudou (a Cobertura da mista tem
            17 cartões = 2 folhas): a comparação é do CONJUNTO de definições, não da lista posicional */
         const [da, db] = [await leDef(velho.page), await leDef(novo.page)];
-        assert.deepEqual(db, da.map(t => t.replace('Dia = meta do dia · ', '')), `${onde}: as definições do rodapé`);
+        assert.deepEqual(db, da.map(t => CAD_INV.semRmaHtml(t.replace('Dia = meta do dia · ', ''))),
+          `${onde}: as definições do rodapé (e, desde 09/12/2026, sem a R. M.A e com a Pré-v. do PR #78)`);
         for(const t of db) assert.ok(!/Dia = meta do dia/.test(t), `${onde}: o rodapé ainda define a Dia`);
       }
       // a linha "Neutraliza · <rotas>" continua a última de cada cartão da folha da gerência
@@ -3215,13 +3218,16 @@ describe('Caderno do vendedor com dado real (PN-78)', {skip: pular}, () => {
       }
       const [dep, ant] = fotos;
       assert.deepEqual(Object.keys(dep.html), Object.keys(ant.html));
-      for(const k of Object.keys(ant.html)) assert.equal(dep.html[k], ant.html[k], `${nome}: folha de ${k} igual`);
+      // a R. M.A saiu em 09/12/2026: as folhas dos dois lados passam por CAD_INV.semRmaHtml
+      for(const k of Object.keys(ant.html)) assert.equal(CAD_INV.semRmaHtml(dep.html[k]), CAD_INV.semRmaHtml(ant.html[k]),
+        `${nome}: folha de ${k} igual`);
       assert.deepEqual(Object.keys(dep.rotas), Object.keys(ant.rotas), `${nome}: as mesmas rotas`);
       for(const r of Object.keys(ant.rotas)){
         const a = ant.rotas[r], d = dep.rotas[r];
         // por dentro: a sequência de PVs e os números de cada cliente (VENDER, POSITIVAR, positivado / total, B2B)
         assert.deepEqual(d.clientes, a.clientes, `${nome}/${r}: clientes e números iguais`);
-        assert.deepEqual(d.placar, a.placar, `${nome}/${r}: o placar da frente = o de hoje`);
+        // a 1ª célula de cada linha do placar de antes era a R. M.A, que saiu em 09/12/2026
+        assert.deepEqual(d.placar, a.placar.map(l => ({...l, cels: l.cels.slice(1)})), `${nome}/${r}: o placar da frente = o de hoje`);
         tabela.push([nome, a.gc, r, a.clientes.length, a.folhas, d.folhas, d.frente.join('+') + (d.verso.length ? ' | ' + d.verso.join('+') : '')]);
       }
     }
@@ -3306,7 +3312,9 @@ describe('Caderno do vendedor com dado real (PN-78)', {skip: pular}, () => {
     }
     const ks = Object.keys(fotos[1]);
     assert.deepEqual(Object.keys(fotos[0]), ks);
-    for(const k of ks) assert.equal(fotos[0][k], fotos[1][k], k);
+    // a R. M.A saiu em 09/12/2026: as folhas do Caderno dos dois lados passam por CAD_INV.semRmaHtml
+    const semRma = k => k !== 'exec' && k !== 'lista' && k !== 'tabela' && !k.endsWith(':esc') ? CAD_INV.semRmaHtml : (x => x);
+    for(const k of ks) assert.equal(semRma(k)(fotos[0][k]), semRma(k)(fotos[1][k]), k);
     console.log(`# Caderno do vendedor: antes x depois contra ${REF} (dado real): ${ks.length} telas idênticas — ` +
       `${GCS.length} folhas de GC, ${ks.filter(k => /^SV\./.test(k)).length} de SV, aba Tabela, Executiva e cards da G2`);
   });
@@ -4402,7 +4410,7 @@ describe('Prêmia Band e o selo BATEU! com dado real (KO, 09/12/2026)', {skip: p
     const cart = t => its.filter(it => t(it.tipo)).map(it => ({fonte: it.fonte, chave: it.chave, tipo: it.tipo, progs: []}));
     const m = montaCaderno(P, {...esc, cartoes: {segmento: 'MISTA', vol: cart(t => t !== 'COBERTURA'), cob: cart(t => t === 'COBERTURA')}});
     const out = {};
-    for(const f of m.folhas) for(const c of f.cartoes){ const t = c.linhas[0]; out[`${c.fonte}|${c.k}`] = [t.cels[1].txt, t.cels[2].txt]; }
+    for(const f of m.folhas) for(const c of f.cartoes){ const t = c.linhas[0]; out[`${c.fonte}|${c.k}`] = [t.cels[0].txt, t.cels[1].txt]; }
     return out;
   }, [esc, ITENS]);
   const confereCaderno = (cad, e, onde) => {
