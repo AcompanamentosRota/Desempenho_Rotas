@@ -571,8 +571,11 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `gdmCliente`. **Nenhuma tela lê ainda** — a tela é a Etapa B; é ela que vai dar caixa Online, oportunidades do dia e
   lista de clientes aos 8 itens da Prêmia que NÃO são do painel (cobertura SPRITE INDIVIDUAL e B2B; faturamento B2B;
   volume POWERADE, SUCOS, ARTD KO, REFRI SS, REFRI SABORES ZERO — o KS TT já tem tudo, é item do ICS GC). Forma
-  ESPARSA, como o `volume`/`clientes` de hoje: `{IND_VOL, IND_COB, IND_FAT, volume: {rota: {item: cx}}, volumeCliente:
-  {rota: {pv: {item: cx}}}, clientes: {rota: {item: [PVs]}}, faturamento: {rota: R$}}`. As três `IND_*` são as MESMAS
+  ESPARSA, como o `volume`/`clientes` de hoje: `{IND_VOL, IND_COB, IND_FAT, volume: {rota: {item: cx}},
+  clientes: {rota: {item: [PVs]}}, faturamento: {rota: R$}}`. **O volume vai só por ROTA** (decisão da Karen,
+  09/12/2026): a consulta tem `CD_CLIENTE` no groupby porque a cobertura precisa de clientes DISTINTOS, mas o volume
+  por cliente NÃO entra na chave (pesava 189,2 KB de 258,6 KB; se a Etapa B precisar dele, é uma linha no
+  `itens_online.agregar`, sem consulta nova). As três `IND_*` são as MESMAS
   tabelas de índice da `CADERNO_ITENS` (`M.INDICADORES_CADERNO_ITENS_VOL/COB/FAT`; só acrescentar no fim) e a chave
   traz TODOS os itens dela, não só os 8 (mesma consulta, e a tela do Caderno precisa do resto). Quem diz se a rota
   TEM o item é a `CADERNO_ITENS` do payload (`null`), então rota sem pedido hoje simplesmente não aparece: gravar 0 ou
@@ -580,7 +583,7 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   **A regra do online é a de hoje, sem nada novo** (R-VOL-16/17, R-COB-03): `FONTE eq 'WF Online' and
   SITUACAO_Pedido eq 'Inc. e Exp.'` + o MESMO `fontes.filtro_online_depois` do painel (com `FONTE eq 'WF Online'` ao
   lado ele se reduz a `DATA_MOVIMENTO gt <DATA_ONTEM>`; data só no `$filter`, nunca no groupby; `DATA_ONTEM` nulo =
-  sem corte). Volume = Σ `FX_VOL_PADRAO_WF_ONLINE` por rota e por cliente, **sem exigir `Cob Online`** (R-VOL-06),
+  sem corte). Volume = Σ `FX_VOL_PADRAO_WF_ONLINE` por ROTA, **sem exigir `Cob Online`** (R-VOL-06),
   com o agrupador EXATO do item; cobertura = clientes distintos com `FX_COBERTURA_WF_ONLINE` > 0 pela rota da venda
   (KS TT não é item desta chave, nada a filtrar); B2B = a mesma cobertura por `ORIGEM_Pedido eq 'B2B'` e **sem
   agrupador no groupby**; faturamento = Σ **`FX_VL_FATURAMENTO_WF_ONLINE`** (`M.ColMeta.FATURAMENTO_ONLINE`, a medida
@@ -604,8 +607,9 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `validacao._itens_online` (no `validar_online`) e `_cobertos_caderno` (no `validar_payload`) **só AVISAM** (volume
   online do item maior que o do macro por rota x item e na BAND, cliente da cobertura online fora do `QUALQUER`, rota
   fora do payload, `len(PVs)` diferente do Real); erro só valor não finito. Medido no payload/online real de
-  09/12/2026 (247 rotas): `itensCaderno` **+259,1 KB** no online.json (0,31 -> 0,57 MB; dos quais 188,9 KB são o
-  `volumeCliente`, 1.760 clientes, 47,0 KB o volume por rota, 20,3 KB a cobertura e 2,5 KB o faturamento) e
+  09/12/2026 (247 rotas): `itensCaderno` **+69,4 KB** no online.json (0,30 -> 0,37 MB; 46,5 KB o volume por rota,
+  20,2 KB a cobertura e 2,4 KB o faturamento; o volume por cliente, que ficou fora, pesava 189,2 KB em 1.760
+  clientes) e
   `COBERTOS_CADERNO` **+109,4 KB** no payload (7,35 -> 7,46 MB; 221 rotas, 12.646 PVs). As consultas levaram 27 s em
   paralelo com as do mês (espera 0,0 s) e a rodada só-online não mudou de tempo (44 s nos dois lados).
   Achado da E19 de 09/12/2026 (dado real, dia útil 7 de 22, corte 08/12): **item <= macro em todos os 16 itens**

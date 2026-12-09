@@ -27,8 +27,12 @@ O corte de data vem do MESMO `fontes.filtro_online_depois` do painel (com `FONTE
 termo `(FONTE ne 'WF Online' or DATA gt X)` se reduz a `DATA gt X`): a regra mora num lugar só. `DATA_ONTEM`
 nulo = sem corte, como no painel. A data só no $filter, NUNCA no groupby.
 
-    volume        Σ `FX_VOL_PADRAO_WF_ONLINE` por rota e por cliente, como o `volume` e o `volumeCliente` de
-                  hoje — sem exigir `Cob Online` (R-VOL-06).
+    volume        Σ `FX_VOL_PADRAO_WF_ONLINE` POR ROTA, como o `volume` de hoje — sem exigir `Cob Online`
+                  (R-VOL-06). **Sem o volume por cliente** (decisão da Karen, 09/12/2026): ele pesava 189,2 KB
+                  dos 258,6 KB da chave no dado real (1.760 clientes), e num arquivo recarregado a cada 10 min
+                  isso não se paga — a caixa Online do card usa o volume por ROTA e a lista de clientes da
+                  aba sai da cobertura (`clientes`). A consulta continua por cliente porque a cobertura precisa
+                  de clientes DISTINTOS; o que não entra é a sub-chave.
     cobertura     clientes DISTINTOS com `FX_COBERTURA_WF_ONLINE` > 0 na rota da venda (R-COB-03).
     B2B           a mesma cobertura, mas por `ORIGEM_Pedido` eq 'B2B' e SEM agrupador no groupby (com
                   agrupador a mesma venda se repete nos ~750 agrupadores sobrepostos e o faturamento sairia
@@ -45,7 +49,6 @@ Forma (esparsa, como as chaves de hoje: só o que tem pedido):
 
     "itensCaderno": {"IND_VOL": [...], "IND_COB": [...], "IND_FAT": ["B2B"],
                      "volume":        {rota: {item: volume}},
-                     "volumeCliente": {rota: {pv: {item: volume}}},
                      "clientes":      {rota: {item: [PVs]}},      # cobertura, com o B2B entre eles
                      "faturamento":   {rota: R$}}                 # B2B; pode ser negativo (devolução)
 
@@ -128,7 +131,6 @@ def _linhas(cons: Consulta, sel: list[str], filtro: str | None, gcs: list[str],
 class Dados:
     """O que as consultas do online dos itens trouxeram (fontes.carregar -> online.montar_online)."""
     volume: dict = field(default_factory=dict)          # rota -> item -> volume online de hoje
-    volume_cliente: dict = field(default_factory=dict)  # rota -> pv -> item -> volume online de hoje
     clientes: dict = field(default_factory=dict)        # rota -> item de cobertura (com o B2B) -> PVs
     faturamento: dict = field(default_factory=dict)     # rota -> faturamento online do B2B (R$)
     com_faturamento: bool = True    # False = FX_VL_FATURAMENTO_WF_ONLINE fora do $metadata: a sub-chave sai
@@ -136,13 +138,16 @@ class Dados:
 
     @property
     def rotas(self) -> set[str]:
-        return set(self.volume) | set(self.volume_cliente) | set(self.clientes) | set(self.faturamento)
+        return set(self.volume) | set(self.clientes) | set(self.faturamento)
 
 
-def agregar(linhas: list[dict]) -> tuple[dict, dict, dict]:
-    """({rota: {item: volume}}, {rota: {pv: {item: volume}}}, {rota: {item: PVs}}) dos itens com agrupador."""
+def agregar(linhas: list[dict]) -> tuple[dict, dict]:
+    """({rota: {item: volume}}, {rota: {item: PVs}}) dos itens com agrupador.
+
+    O volume sai POR ROTA: a consulta tem CD_CLIENTE no groupby porque a cobertura precisa de clientes
+    DISTINTOS, mas o volume por cliente não entra na chave (decisão da Karen, 09/12/2026).
+    """
     vol: dict = defaultdict(dict)
-    vol_cli: dict = defaultdict(dict)
     cob: dict = defaultdict(lambda: defaultdict(set))
     for l in linhas:
         r, pv = fontes._rota(l.get(CM.ROTA)), inteiro(l.get(CM.CLIENTE))
@@ -153,12 +158,10 @@ def agregar(linhas: list[dict]) -> tuple[dict, dict, dict]:
         k_vol = M.item_caderno_volume(ag)
         if k_vol and v:
             vol[r][k_vol] = vol[r].get(k_vol, 0.0) + v
-            por_cli = vol_cli[r].setdefault(pv, {})
-            por_cli[k_vol] = por_cli.get(k_vol, 0.0) + v
         k_cob = M.item_caderno_cobertura(ag)
         if k_cob and numero(l.get(CM.COB_ONLINE)) > 0:
             cob[r][k_cob].add(pv)
-    return dict(vol), {r: dict(v) for r, v in vol_cli.items()}, {r: dict(v) for r, v in cob.items()}
+    return dict(vol), {r: dict(v) for r, v in cob.items()}
 
 
 def agregar_b2b(linhas: list[dict], com_fat: bool) -> tuple[dict, dict]:
@@ -225,7 +228,7 @@ class Carga:
         r = _paralelo(tarefas)
 
         d = Dados(com_faturamento=com_fat, com_b2b=com_b2b)
-        d.volume, d.volume_cliente, d.clientes = agregar(r["itens"])
+        d.volume, d.clientes = agregar(r["itens"])
         if com_b2b:
             cob_b2b, d.faturamento = agregar_b2b(r["b2b"], com_fat)
             for rota_b2b, pvs in cob_b2b.items():
@@ -280,19 +283,10 @@ def chave(d: Dados | None) -> tuple[dict | None, list[str]]:
                       f"({', '.join(sorted(set(ruins))[:20])})"]
     volume = {r: v for r, v in ((r, {k: round(ks[k], 4) for k in VOL if round(ks.get(k, 0.0), 4)})
                                 for r, ks in sorted(d.volume.items())) if v}
-    por_cliente = {}
-    for r, por_pv in sorted(d.volume_cliente.items()):
-        cli = {}
-        for pv, ks in sorted(por_pv.items()):
-            v = {k: round(ks[k], 4) for k in VOL if round(ks.get(k, 0.0), 4)}
-            if v:
-                cli[str(pv)] = v
-        if cli:
-            por_cliente[r] = cli
     clientes = {r: v for r, v in ((r, {k: sorted(ks[k]) for k in COB if ks.get(k)})
                                   for r, ks in sorted(d.clientes.items())) if v}
     out = {"IND_VOL": list(VOL), "IND_COB": list(COB), "IND_FAT": list(FAT),
-           "volume": volume, "volumeCliente": por_cliente, "clientes": clientes}
+           "volume": volume, "clientes": clientes}
     if d.com_faturamento:
         out["faturamento"] = {r: round(v, 2) for r, v in sorted(d.faturamento.items()) if round(v, 2)}
     return out, []

@@ -4688,7 +4688,7 @@ def itens_online_conferencia(rel: Relatorio, cons: Consulta, estado: dict, anome
     t_macros = time.monotonic() - t0
 
     d = IO.Dados(com_faturamento=com_fat, com_b2b=com_b2b)
-    d.volume, d.volume_cliente, d.clientes = IO.agregar(linhas_itens)
+    d.volume, d.clientes = IO.agregar(linhas_itens)
     if com_b2b:
         cob_b2b, d.faturamento = IO.agregar_b2b(linhas_b2b, com_fat)
         for r, pvs in cob_b2b.items():
@@ -4770,8 +4770,8 @@ def itens_online_conferencia(rel: Relatorio, cons: Consulta, estado: dict, anome
     if chave is None:            # valor não finito: o gerador deixaria a chave FORA do online.json
         rel.p("\n**A chave ficaria FORA do online.json; nenhuma outra chave mudaria.**")
     else:
-        rel.p(f"\nO que a chave vai trazer: {len(chave['volume'])} rotas com volume, "
-              f"{len(chave['volumeCliente'])} com volume por cliente, {len(chave['clientes'])} com cobertura e "
+        rel.p(f"\nO que a chave vai trazer: {len(chave['volume'])} rotas com volume (por ROTA: o "
+              f"volume por cliente NÃO entra na chave), {len(chave['clientes'])} com cobertura e "
               f"{len(chave.get('faturamento') or {})} com faturamento · "
               f"{len(saida.serializar(chave)) / 1000:.1f} KB.")
     rel.anexos[ARQ_E19] = {

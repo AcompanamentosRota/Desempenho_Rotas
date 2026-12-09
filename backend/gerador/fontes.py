@@ -829,7 +829,7 @@ def _itens_online_so_painel(online: Online, do_painel) -> None:
     d = online.itens
     if d is None:
         return
-    for destino in (d.volume, d.volume_cliente, d.clientes, d.faturamento):
+    for destino in (d.volume, d.clientes, d.faturamento):
         for r in [r for r in destino if not do_painel(r)]:
             del destino[r]
 

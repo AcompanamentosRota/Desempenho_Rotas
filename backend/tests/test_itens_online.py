@@ -197,12 +197,10 @@ class TestFormaDaChave(unittest.TestCase):
 
     def test_esparsa_e_arredondada(self):
         d, avisos = IO.chave(IO.Dados(volume={NORMAL: {PWD: 1.23456, SUC: 0.0}},
-                                      volume_cliente={NORMAL: {7: {PWD: 1.23456}, 8: {PWD: 0.0}}},
                                       clientes={NORMAL: {SPI: {9, 2}}, OUTRA: {}},
                                       faturamento={NORMAL: 10.005, OUTRA: 0.0}))
         self.assertEqual(avisos, [])
         self.assertEqual(d["volume"], {NORMAL: {PWD: 1.2346}})       # 0,0 não entra
-        self.assertEqual(d["volumeCliente"], {NORMAL: {"7": {PWD: 1.2346}}})
         self.assertEqual(d["clientes"], {NORMAL: {SPI: [2, 9]}})     # PVs em ordem; rota vazia fora
         self.assertEqual(d["faturamento"], {NORMAL: 10.01})      # R$ com 2 casas
 
@@ -244,11 +242,13 @@ class TestRodadaCompleta(unittest.TestCase):
         self.assertIn(f"{CM.ORIGEM_PEDIDO} eq '{M.VALOR_ORIGEM_B2B}'", b2b[2])
         self.assertNotIn(CM.AGRUPADOR, b2b[1])              # o B2B nunca leva agrupador no groupby
 
-    def test_volume_por_rota_e_por_cliente(self):
+    def test_volume_so_por_rota(self):
+        """O volume é a soma da rota (os 12,5 + 7,5 cx de dois clientes viram 20,0): a chave NÃO traz volume
+        por cliente (decisão da Karen, 09/12/2026) e a consulta continua por cliente só pela cobertura."""
         self.assertEqual(self.d["volume"], {NORMAL: {SAB: 1.0, SUC: 3.0, PWD: 20.0}, OUTRA: {PWD: 4.0}})
-        self.assertEqual(self.d["volumeCliente"][NORMAL],
-                         {"1": {SUC: 3.0, PWD: 12.5}, "2": {PWD: 7.5}, "11": {SAB: 1.0}})
-        self.assertEqual(self.d["volumeCliente"][OUTRA], {"3": {PWD: 4.0}})
+        self.assertNotIn("volumeCliente", self.d)
+        self.assertEqual(list(self.d), ["IND_VOL", "IND_COB", "IND_FAT", "volume", "clientes", "faturamento"])
+        self.assertIn(CM.CLIENTE, [c for c in self.cons.on.chamadas if CM.AGRUPADOR in c[1]][0][1])
 
     def test_cobertura_e_b2b(self):
         self.assertEqual(self.d["clientes"][NORMAL], {SPI: [4], B2B: [1, 2]})
@@ -257,14 +257,11 @@ class TestRodadaCompleta(unittest.TestCase):
 
     def test_o_dia_fechado_a_fonte_e_a_situacao_ficam_fora(self):
         """O pedido de ONTEM (50 cx), o Basis (60) e o cancelado (70) não entram em nenhum número."""
-        self.assertEqual(self.d["volume"][NORMAL][PWD], 20.0)
-        self.assertNotIn("8", self.d["volumeCliente"][NORMAL])
-        self.assertNotIn("9", self.d["volumeCliente"][NORMAL])
-        self.assertNotIn("10", self.d["volumeCliente"][NORMAL])
+        self.assertEqual(self.d["volume"][NORMAL][PWD], 20.0)   # sem os 50 + 60 + 70 cx
         self.assertNotIn(8, self.d["clientes"][NORMAL][B2B])
 
     def test_rota_ev_nunca_entra_no_online(self):
-        for campo in ("volume", "volumeCliente", "clientes", "faturamento"):
+        for campo in ("volume", "clientes", "faturamento"):
             self.assertNotIn(EV, self.d[campo])
             self.assertFalse([r for r in self.d[campo] if r.endswith("-EV")])
 

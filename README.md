@@ -3178,10 +3178,15 @@ A **última** chave do `online.json`, opcional, depois do `gdmCliente`. Forma **
 pedido hoje), como o `volume` e o `clientes` de hoje:
 
     {"IND_VOL": [...], "IND_COB": [...], "IND_FAT": ["B2B"],
-     "volume":        {rota: {item: cx}},
-     "volumeCliente": {rota: {pv: {item: cx}}},
-     "clientes":      {rota: {item: [PVs]}},
-     "faturamento":   {rota: R$}}
+     "volume":      {rota: {item: cx}},
+     "clientes":    {rota: {item: [PVs]}},
+     "faturamento": {rota: R$}}
+
+**O volume vai só por rota** (decisão da Karen, 09/12/2026). A consulta tem `CD_CLIENTE` no groupby porque a
+cobertura precisa de clientes **distintos**, mas o volume por cliente **não entra na chave**: pesava 189,2 KB dos
+258,6 KB da chave (1.760 clientes de um dia), e o front soma o online por cliente só na barra da aba Volume, pelos
+macros do `volumeCliente` de hoje. Se a Etapa B precisar dele, é uma linha no `itens_online.agregar` — a consulta
+já traz o dado, nenhuma consulta nova.
 
 As três `IND_*` são as **mesmas tabelas de índice** da `CADERNO_ITENS` (`M.INDICADORES_CADERNO_ITENS_VOL/COB/FAT`:
 só crescem no fim), e a chave traz **todos** os itens da `CADERNO_ITENS`, não só os oito: é a mesma consulta (a
@@ -3195,8 +3200,8 @@ O corte de data sai do **mesmo** `fontes.filtro_online_depois` do painel (com `F
 termo `(FONTE ne 'WF Online' or DATA gt X)` se reduz a `DATA gt X`): a regra mora num lugar só. `DATA_ONTEM` nulo
 = sem corte, como no painel; a data **só no `$filter`, nunca no groupby**.
 
-- **volume**: Σ `FX_VOL_PADRAO_WF_ONLINE` por rota e por cliente, como o `volume` e o `volumeCliente` de hoje —
-  **sem exigir `Cob Online`** (R-VOL-06), com o agrupador **exato** de cada item (o `AGRUPADOR` da `CADERNO_ITENS`).
+- **volume**: Σ `FX_VOL_PADRAO_WF_ONLINE` por **rota**, como o `volume` de hoje — **sem exigir `Cob Online`**
+  (R-VOL-06), com o agrupador **exato** de cada item (o `AGRUPADOR` da `CADERNO_ITENS`).
 - **cobertura**: clientes **distintos** com `FX_COBERTURA_WF_ONLINE` > 0 na rota da venda (R-COB-03). O **KS TT
   não é filtrado aqui** (não é item desta chave; quem filtra os 4 segmentos é o painel).
 - **B2B**: a mesma cobertura, mas por `ORIGEM_Pedido eq 'B2B'` e **sem agrupador no groupby** (com agrupador a
@@ -3232,7 +3237,8 @@ na rota oculta `{GC}-EV`), então `len(PVs)` **é** o Real daquele item na `CADE
 
 **Os volumes por cliente dos itens não existem no payload**: o `VOLUME_CLIENTE` só tem os 6 macros (5 + Del Valle
 Frut). Trazer o Real do mês por cliente dos cinco itens de volume seria uma consulta a mais (rota × cliente ×
-agrupador no mês) e, pelo que o `volumeCliente` dos itens pesou no online (189 KB para 1.760 clientes de um dia),
+agrupador no mês) e, pelo que o volume por cliente dos itens pesou no online quando foi medido (189 KB para os
+1.760 clientes de um dia),
 a carteira inteira ficaria na casa de **1,5 a 2,5 MB** no payload — num arquivo que hoje tem 7,46 MB, com limite
 de atenção em 8 MB. **Não entra nesta etapa**: se a Etapa B precisar do Real por cliente desses itens, é decisão
 e PR próprios.
@@ -3270,6 +3276,9 @@ O tempo das consultas entra no log e no `GITHUB_OUTPUT` do `gerar.py` (`itens_on
   6.455; 221 rotas, 6 ocultas das EV\*) — `len(PVs)` é o Real da `CADERNO_ITENS` rota por rota.
 - As três consultas da E19: 3,5 s (9.960 linhas), 2,4 s (774) e 2,4 s (1.080). No `gerar.py`, 27 s em paralelo com
   as do mês, espera 0,0 s.
+- **Peso das chaves novas**: `itensCaderno` **+69,4 KB** no `online.json` (0,30 → 0,37 MB; 46,5 KB o volume por
+  rota, 20,2 KB a cobertura e 2,4 KB o faturamento) e `COBERTOS_CADERNO` **+109,4 KB** no `payload.json`
+  (7,35 → 7,46 MB; 221 rotas, 12.646 PVs). Limite de atenção: 8 MB.
 - **O resíduo da E19c só é 0 com o `online.json` e a E19b da MESMA rodada**: o online de hoje muda a cada minuto
   (pedido novo entra, pedido faturado sai da linha 'WF Online' e vai para o Real), então a seção imprime os dois
   horários; de 12:01 para 12:44 o resíduo foi de −0,3% a −5% por item, com sinal nos dois sentidos.
