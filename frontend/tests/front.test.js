@@ -187,6 +187,18 @@ before(async () => {
     fs.copyFileSync(path.join(DADOS.pb, 'online.json'), path.join(dir, 'online.json'));
     DADOS.seg = dir;
   }
+  // gavetas dos itens de volume por cliente (Parte VCI): o 'seg' com a VOLUME_CLIENTE_ITENS nas rotas segmentadas e o
+  // itensCaderno.volumeCliente do online (montaVolumeClienteItens)
+  {
+    const dir = path.join(tmp, 'vci');
+    fs.mkdirSync(dir);
+    const pp = JSON.parse(fs.readFileSync(path.join(DADOS.seg, 'payload.json'), 'utf-8'));
+    const oo = JSON.parse(fs.readFileSync(path.join(DADOS.seg, 'online.json'), 'utf-8'));
+    montaVolumeClienteItens(pp, oo);
+    fs.writeFileSync(path.join(dir, 'payload.json'), JSON.stringify(pp));
+    fs.writeFileSync(path.join(dir, 'online.json'), JSON.stringify(oo));
+    DADOS.vci = dir;
+  }
   // cobertura dos clientes de rotas eventuais (EV*): o 'inc' com a SL-EV coberta em CCTM 2L Pet (ICS GC), Campari (Novos
   // Negócios) e Heineken (Todos a Bordo; a SL é Full) e uma AP-EV só com Heineken (a AP não tem meta do item), como o
   // gerador monta (meta 0, só o Real)
@@ -18045,6 +18057,215 @@ describe('Parte CV — incentivos: marca C / V nos cards e o cliente numa linha 
       });
       assert.deepEqual(g, {corta: true, idInteiro: true, bdInteiro: true, umaLinha: true, rolaGaveta: 0, rola: 0}, `${largura} px`);
       await page.keyboard.press('Escape');
+      assert.deepEqual(erros, [], `${largura} px`);
+      await ctx.close();
+    }
+  });
+});
+
+
+/* ---------- Parte VCI — gavetas dos itens de VOLUME dos incentivos abrindo nos clientes (Etapa B, KO, 10/12/2026) ----------
+   Variante 'vci' = o 'seg' com a VOLUME_CLIENTE_ITENS (Etapa A) nas rotas SEGMENTADAS do sintético (a AT inteira, a SV.AN.1
+   sem a AN12, que é MISTA na planilha do vendedor servida, e a AN22) e o itensCaderno.volumeCliente do online: o Real dos
+   clientes soma exatamente o Real do item na CADERNO_ITENS; a Meta NEG soma a meta da rota menos 1,5 cx nos itens de índice
+   par (a "meta não distribuída"); um cliente fora do roster com venda e meta 0; o online por cliente soma o volume da rota.
+   (1) Novos Negócios, Todos a Bordo e Prêmia Band, AN em Segmentada: cada card de volume da chave, cascata até a SV.AN.1 —
+   as rotas segmentadas abrem os clientes, a AN12 (mista) não, com a nota; cada lista recontada direto dos JSONs (linhas,
+   nome · PV · segmento sem a rota, ordem pela Dif, Σ Real = linha da rota, Σ online = online da rota, rodapé, nota de meta
+   não distribuída). (2) Rota mista sozinha (perfil Rota AN12): a nota no lugar da lista; payload sem a chave ('seg'): nenhuma
+   linha de rota abre e nenhuma nota. (3) Antes x depois contra a main REF_PRE_VCI com o mesmo payload: #lista byte a byte e,
+   na cascata, só o clique das rotas segmentadas e a nota mudam. (4) 360/390/1000/1440 px sem rolagem lateral nem erro. */
+const REF_PRE_VCI = 'cf9c334';      // a main com a Etapa A (PR #97) e o #98, de onde a branch saiu
+const FRONT_PRE_VCI = (() => { try {
+  const g = a => execSync(`git show ${REF_PRE_VCI}:frontend/${a}`, {cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore']}).toString();
+  const js = g('js/app.js'), css = g('css/app.css'), html = g('index.html');
+  return {'/index.html': () => html, '/js/app.js': () => js, '/css/app.css': () => css};
+} catch(e) { return null; } })();
+function VCI_SEG(p){ return [...Object.keys(p.DATA.AT).flatMap(s => Object.keys(p.DATA.AT[s])),
+  ...Object.keys(p.DATA.AN['SV.AN.1']).filter(r => r !== 'AN12'), 'AN22']; }
+function montaVolumeClienteItens(p, o){
+  const C = p.CADERNO_ITENS, V = {IND_VOL: C.IND_VOL.slice(), ROTAS: {}};
+  const I = o.itensCaderno; I.volumeCliente = {};
+  // a AN12 (MISTA) com os itens de volume na CADERNO_ITENS e sem a lista por cliente (as mistas do dado real são assim)
+  const x12 = C.ROTAS.AN12;
+  C.IND_VOL.forEach((k, i) => { const m = 30 + 5 * i; x12.v[i] = [m, Math.round(m * 0.4), m / 2, 2, m * 0.9]; });
+  const r2 = x => Math.round(x * 100) / 100;
+  VCI_SEG(p).forEach((r, j) => {
+    const cs = (p.CLIENT_ROSTER[r] || []).slice(0, 6), pvs = cs.map(c => c[0]).concat([`X${j}9`]), rot = V.ROTAS[r] = {};
+    pvs.forEach(pv => { rot[pv] = C.IND_VOL.map(() => null); });
+    C.IND_VOL.forEach((k, i) => {
+      const par = ((C.ROTAS[r] || {}).v || [])[i];
+      if(!par) return;
+      const metaCli = i % 2 ? par[0] : par[0] - 1.5, n = cs.length;
+      let rm = 0, rr = 0;
+      cs.forEach((c, q) => {
+        const m = q < n - 1 ? r2(metaCli * (q + 1) / (n * (n + 1) / 2)) : r2(metaCli - rm);
+        const re = q < n - 1 ? r2(par[1] * 0.8 * (q + 1) / (n * (n + 1) / 2)) : r2(par[1] * 0.8 - rr);
+        rm = r2(rm + m); rr = r2(rr + re);
+        rot[c[0]][i] = [m, re];
+      });
+      rot[`X${j}9`][i] = [0, r2(par[1] - rr)];      // fora do roster: venda sem meta
+      if(i % 3 === 0){                                // online de hoje de dois clientes do item
+        const a = cs[0][0], b = cs[1][0], va = 1.25 + i, vb = 0.5;
+        ((I.volumeCliente[r] = I.volumeCliente[r] || {})[a] = I.volumeCliente[r][a] || {})[k] = va;
+        (I.volumeCliente[r][b] = I.volumeCliente[r][b] || {})[k] = vb;
+        (I.volume[r] = I.volume[r] || {})[k] = va + vb;
+      }
+    });
+  });
+  p.VOLUME_CLIENTE_ITENS = V;
+}
+describe('Parte VCI — gavetas dos itens de volume dos incentivos abrindo nos clientes (Etapa B, KO, 10/12/2026)', {skip: pular}, () => {
+  comTrocaPadrao({'/js/caderno_planilha_cv.js': cvSeg});
+  const P_ = nome => JSON.parse(fs.readFileSync(path.join(DADOS[nome], 'payload.json'), 'utf-8'));
+  const O_ = nome => JSON.parse(fs.readFileSync(path.join(DADOS[nome], 'online.json'), 'utf-8'));
+  const INC = ['NOVOS_NEG', 'INCENTIVO', 'PREMIA'];
+  const escolheSeg = async (page, sg) => { const b = await page.$(`#abFil .sgB[data-seg="${sg}"]`); if(!b) return;
+    await b.click();
+    await page.waitForFunction(v => document.querySelector(`#abFil .sgB[data-seg="${v}"]`).getAttribute('aria-pressed') === 'true', sg); };
+  const itvs = page => page.$$eval('#lista .ind[data-pb="itv"]', l => l.map(c => c.dataset.k));
+  const linhas = page => page.$$eval('#dCorpo .cLin', l => l.map(e => ({nome: e.querySelector('.cNome b').textContent, abre: e.hasAttribute('data-i'),
+    real: +e.dataset.real, onl: e.dataset.onl === '' ? null : +e.dataset.onl})));
+  const clicaLinha = (page, nome) => page.evaluate(n => [...document.querySelectorAll('#dCorpo .cLin[data-i]')]
+    .find(e => e.querySelector('.cNome b').textContent === n).click(), nome);
+  const LE = () => ({rows: [...document.querySelectorAll('#dLista .cCli.vci')].map(e => ({r: e.dataset.r, meta: +e.dataset.meta,
+      real: +e.dataset.real, onl: e.dataset.onl === '' ? null : +e.dataset.onl, dif: +e.dataset.dif,
+      nm: e.querySelector('.vciN .nm').textContent, id: e.querySelector('.vciId').textContent, txt: e.textContent,
+      cels: [...e.children].slice(1).map(c => c.textContent)})),
+    rod: (d => d ? {...d.dataset, txt: d.textContent} : null)(document.querySelector('#dLista .vciRod')),
+    nota: [...document.querySelectorAll('#dLista .vciNota')].map(e => e.textContent)});
+  const f1 = n => n.toLocaleString('pt-BR', {minimumFractionDigits: 1, maximumFractionDigits: 1});
+  // o esperado da rota r no item, direto dos JSONs (sem o front)
+  const esperado = (P, O, r, chave) => {
+    const V = P.VOLUME_CLIENTE_ITENS, i = V.IND_VOL.indexOf(chave), ros = new Map((P.CLIENT_ROSTER[r] || []).map(c => [c[0], c]));
+    const vc = (O.itensCaderno.volumeCliente || {})[r] || {};
+    const rows = Object.entries(V.ROTAS[r] || {}).filter(([, a]) => a[i]).map(([pv, a]) => {
+      const onl = (vc[pv] || {})[chave] || 0;
+      return {pv, c: ros.get(pv), meta: a[i][0], real: a[i][1], onl, dif: a[i][1] + onl - a[i][0]};
+    }).sort((a, b) => a.dif - b.dif || a.pv.localeCompare(b.pv));
+    const C = P.CADERNO_ITENS, par = C.ROTAS[r].v[C.IND_VOL.indexOf(chave)];
+    return {rows, metaRota: par[0], realRota: par[1], onlRota: ((O.itensCaderno.volume || {})[r] || {})[chave] || 0};
+  };
+
+  test('(1) as rotas segmentadas abrem os clientes do item de volume (recontados dos JSONs); a mista fica com a nota', async () => {
+    const P = P_('vci'), O = O_('vci'), seg = new Set(VCI_SEG(P));
+    const {page, ctx, erros} = await abre('vci', {entrar: {perfil: 'gc', gc: 'AN'}});
+    const tab = [];
+    for(const a of INC){
+      await filtra(page, {aba: a}); await escolheSeg(page, 'SEGMENTADA');
+      const ks = await itvs(page);
+      assert.ok(ks.length, `${a}: algum card de volume da chave`);
+      for(const k of ks){
+        const chave = k.replace(/^PB itv /, '');
+        await page.click(`#lista .ind[data-k="${k}"]`);
+        await page.waitForSelector('#drw.on');
+        await clicaLinha(page, (await linhas(page)).find(l => l.nome.startsWith('SV.AN.1')).nome);
+        const ls = await linhas(page);
+        for(const l of ls) assert.equal(l.abre, seg.has(l.nome.replace(/^Rota /, '')), `${a} ${k} ${l.nome}: abre só a segmentada`);
+        assert.ok(ls.some(l => !l.abre), `${a} ${k}: a AN12 (mista) está na supervisão`);
+        assert.deepEqual(await page.$$eval('#dCorpo .vciNota', n => n.map(e => e.textContent)), ['Lista por cliente só nas rotas segmentadas.']);
+        for(const l of ls.filter(x => x.abre)){
+          const r = l.nome.replace(/^Rota /, '');
+          await clicaLinha(page, l.nome);
+          const t = await page.evaluate(LE), e = esperado(P, O, r, chave);
+          assert.equal(t.rows.length, e.rows.length, `${a} ${k} ${r}: clientes`);
+          t.rows.forEach((x, q) => { const y = e.rows[q];
+            assert.deepEqual([x.r, x.meta, x.real, x.onl], [r, y.meta, y.real, y.onl], `${a} ${k} ${r}: linha ${q}`);
+            assert.ok(Math.abs(x.dif - y.dif) < 1e-9);
+            assert.equal(x.nm, y.c ? y.c[1] : `PV ${y.pv}`);
+            assert.equal(x.id, y.c ? ` · PV ${y.pv} · ${P.SEGS[y.c[2]] || '—'}` : ' · fora da base da rota');
+            assert.ok(!/\brota [A-Z0-9]/.test(x.txt.replace(' · fora da base da rota', '')), 'sem a rota no texto');
+            assert.equal(x.cels[0], f1(y.meta)); assert.equal(x.cels[1], f1(y.real)); assert.equal(x.cels[2], f1(y.onl));
+            assert.equal(x.cels[4], y.meta > 0 ? Math.round((y.real + y.onl) / y.meta * 100) + '%' : '—'); });
+          const sr = e.rows.reduce((s, x) => s + x.real, 0), so = e.rows.reduce((s, x) => s + x.onl, 0), sm = e.rows.reduce((s, x) => s + x.meta, 0);
+          assert.ok(Math.abs(+t.rod.real - sr) < 1e-9 && Math.abs(+t.rod.real - l.real) <= 0.5, `${a} ${k} ${r}: Σ Real = linha da rota`);
+          assert.ok(Math.abs(+t.rod.onl - so) < 1e-9 && Math.abs(+t.rod.onl - (l.onl || 0)) < 1e-9, `${a} ${k} ${r}: Σ online = online da rota`);
+          const nd = e.metaRota - sm;
+          assert.equal(+t.rod.nd > 0, nd >= 0.1 - 1e-9, `${a} ${k} ${r}: meta não distribuída`);
+          if(nd >= 0.1 - 1e-9) assert.ok(t.rod.txt.includes(`Meta não distribuída por cliente: ${f1(nd)} (meta da rota ${f1(e.metaRota)})`));
+          assert.deepEqual(t.nota, []);
+          tab.push(`${a} ${chave} ${r}: ${t.rows.length} clientes · Σ Real ${f1(sr)} = rota ${f1(l.real)} · Σ online ${f1(so)} · não distr. ${f1(Math.max(nd, 0))}`);
+          await page.click('#cVolta');
+        }
+        await page.keyboard.press('Escape'); await page.waitForSelector('#drw.on', {state: 'detached'}).catch(() => {});
+        await page.waitForFunction(() => !document.querySelector('#drw.on'));
+      }
+    }
+    console.log('# clientes dos itens de volume (sintético):\n# ' + tab.slice(0, 12).join('\n# ') + `\n# ... ${tab.length} listas`);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(2) rota mista sozinha: a nota no lugar da lista; payload sem a chave: nenhuma rota abre e nenhuma nota', async () => {
+    const {page, ctx, erros} = await abre('vci', {entrar: {perfil: 'rota', gc: 'AN', rota: 'AN12'}});
+    let n = 0;
+    // a lista da AN12 (mista) não tem card de volume da chave: a gaveta do item é aberta direto (abrePremia, como faria o
+    // card de um escopo segmentado em que a rota estivesse sozinha)
+    const ks = await page.evaluate(() => itensChaveTodos().filter(x => x.fonte === 'itv').map(x => x.key));
+    for(const a of INC){
+      await filtra(page, {aba: a});
+      for(const k of ks){
+        await page.evaluate(k => abrePremia(k), k); await page.waitForSelector('#drw.on');
+        assert.deepEqual(await page.evaluate(LE), {rows: [], rod: null, nota: ['Lista por cliente só nas rotas segmentadas.']}, `${a} ${k}`);
+        n++;
+        await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('#drw.on'));
+      }
+    }
+    assert.equal(n, ks.length * INC.length, 'AN12 com os itens de volume da chave');
+    const sem = await abre('seg', {entrar: {perfil: 'sv', gc: 'AN', sv: 'SV.AN.1'}});
+    for(const a of INC){
+      await filtra(sem.page, {aba: a});
+      for(const k of await itvs(sem.page)){
+        await sem.page.click(`#lista .ind[data-k="${k}"]`); await sem.page.waitForSelector('#drw.on');
+        assert.ok((await linhas(sem.page)).every(l => !l.abre), `seg ${a} ${k}: sem a chave, nenhuma rota abre`);
+        assert.equal(await sem.page.$('#dCorpo .vciNota'), null);
+        await sem.page.keyboard.press('Escape'); await sem.page.waitForFunction(() => !document.querySelector('#drw.on'));
+      }
+    }
+    assert.deepEqual([...erros, ...sem.erros], []);
+    await ctx.close(); await sem.ctx.close();
+  });
+
+  test('(3) antes x depois contra a main: #lista byte a byte; na cascata só o clique das segmentadas e a nota', {skip: !FRONT_PRE_VCI && `sem o commit ${REF_PRE_VCI}`}, async () => {
+    for(const nome of ['vci', 'seg']){
+      const novo = await abre(nome, {entrar: {perfil: 'gc', gc: 'AN'}}), velho = await abre(nome, {entrar: {perfil: 'gc', gc: 'AN'}, troca: FRONT_PRE_VCI});
+      // as linhas de rota que passaram a abrir: role/tabindex/data-i -> data-j (a de antes); a nota sai
+      const casc = page => page.evaluate(() => { const d = document.getElementById('dCorpo').cloneNode(true);
+        d.querySelectorAll('.vciNota').forEach(e => e.remove());
+        d.querySelectorAll('.cLin[data-i]').forEach(e => { if(!/^Rota /.test(e.querySelector('.cNome b').textContent)) return;
+          e.removeAttribute('role'); e.removeAttribute('tabindex'); e.setAttribute('data-j', e.dataset.i); e.removeAttribute('data-i'); });
+        return d.innerHTML.replace(/ data-j="(\d+)"/g, '');
+      });
+      let n = 0;
+      for(const sg of ['MISTA', 'SEGMENTADA']) for(const a of [...INC, 'VOLUME', 'ICS_GC']){
+        for(const x of [novo, velho]){ await filtra(x.page, {aba: a}); await escolheSeg(x.page, sg); }
+        assert.equal(await novo.page.$eval('#lista', e => e.innerHTML), await velho.page.$eval('#lista', e => e.innerHTML), `${nome} ${sg} ${a}: #lista`);
+        for(const k of await itvs(novo.page)){
+          for(const x of [novo, velho]){ await x.page.click(`#lista .ind[data-k="${k}"]`); await x.page.waitForSelector('#drw.on'); }
+          assert.equal(await casc(novo.page), await casc(velho.page), `${nome} ${sg} ${a} ${k}: 1º nível`);
+          for(const x of [novo, velho]) await clicaLinha(x.page, (await linhas(x.page)).find(l => l.nome.startsWith('SV.AN.')).nome);
+          assert.equal(await casc(novo.page), await casc(velho.page), `${nome} ${sg} ${a} ${k}: rotas`);
+          for(const x of [novo, velho]){ await x.page.keyboard.press('Escape'); await x.page.waitForFunction(() => !document.querySelector('#drw.on')); }
+          n++;
+        }
+      }
+      assert.ok(n, `${nome}: cascatas comparadas`);
+      assert.deepEqual([...novo.erros, ...velho.erros], []);
+      await novo.ctx.close(); await velho.ctx.close();
+    }
+  });
+
+  test('(4) 360/390/1000/1440 px: a lista sem rolagem lateral, cliente numa linha só, sem erro', async () => {
+    for(const largura of [360, 390, 1000, 1440]){
+      const {page, ctx, erros} = await abre('vci', {entrar: {perfil: 'sv', gc: 'AN', sv: 'SV.AN.1'}, largura, altura: 800});
+      await filtra(page, {aba: 'PREMIA'});
+      const k = (await itvs(page))[0];
+      await page.click(`#lista .ind[data-k="${k}"]`); await page.waitForSelector('#drw.on');
+      await clicaLinha(page, (await linhas(page)).find(l => l.abre).nome);
+      const m = await page.evaluate(() => ({doc: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        drw: (d => d.scrollWidth - d.clientWidth)(document.getElementById('dCorpo')), n: document.querySelectorAll('#dLista .cCli.vci').length,
+        uma: [...document.querySelectorAll('#dLista .cCli.vci .vciN')].every(e => e.getBoundingClientRect().height < 24)}));
+      assert.ok(m.n > 0 && m.doc <= 0 && m.drw <= 0 && m.uma, `${largura} px: ${JSON.stringify(m)}`);
       assert.deepEqual(erros, [], `${largura} px`);
       await ctx.close();
     }

@@ -642,9 +642,9 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   Etapa A de 10/12/2026; `gerador/volume_cliente_itens.py`, README "Volume por cliente dos itens nas rotas
   segmentadas"): a `VOLUME_CLIENTE_ITENS` é a **ÚLTIMA** chave do `payload.json`, opcional, depois da
   `COBERTOS_CADERNO` e fora de `CHAVES_PAYLOAD`; o `volumeCliente` é a **última** sub-chave do `itensCaderno` do
-  `online.json`. **Nenhuma tela lê ainda** — o front as ignora, como já ignorou a `CADERNO_ITENS` até a tela dela; a
-  gaveta por cliente dos itens de volume (Powerade, Sucos, Artd Ko, Refri SS, Refri Sabores Zero, Sol, Eisenbahn...)
-  é a Etapa B. Forma, no molde do `VOLUME_CLIENTE`: `{IND_VOL, ROTAS: {rota: {pv: [[metaNeg, real] | null]}}}` e
+  `online.json`. **Quem lê, desde a Etapa B (10/12/2026): a lista de clientes das gavetas dos itens de volume** nas
+  abas Novos Negócios, Todos a Bordo e Prêmia Band (`listaVolumePb`; bloco "Gavetas dos itens de volume abrindo nos
+  clientes" abaixo). Forma, no molde do `VOLUME_CLIENTE`: `{IND_VOL, ROTAS: {rota: {pv: [[metaNeg, real] | null]}}}` e
   `volumeCliente: {rota: {pv: {item: cx}}}`; `IND_VOL` = a MESMA tabela de índice da `CADERNO_ITENS`
   (`M.INDICADORES_CADERNO_ITENS_VOL`, **só acrescentar no fim**). O par é CRU (`[Meta NEG, Vol Real]`, 1 casa),
   sem o `pct`/`status` do `VOLUME_CLIENTE`: quem recalcula com o online é o front, como já faz na barra do Volume.
@@ -1578,6 +1578,31 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   novo ignora `.item.l1` e o antigo os `.item` (a mesma lista); o teste exige que isso só aconteça em NOVOS_NEG/INCENTIVO.
   Testes: Parte CV do front.test.js (variante 'seg'; marca pelo tipo da planilha, listas recontadas do roster, antes x
   depois contra `60b2966`, `REF_PRE_MARCA`, e 360/390/1000/1440 px).
+- **Gavetas dos itens de VOLUME dos incentivos abrindo nos clientes (Etapa B, KO, 10/12/2026; README, "Gavetas dos itens
+  de VOLUME abrindo nos clientes"; só front, `app.js` seção "clientes dos itens de VOLUME nas rotas segmentadas" + bloco do
+  `app.css` entre `/* Clientes dos itens de volume nas rotas segmentadas` e `/* fim dos clientes dos itens de volume */`,
+  só `.vci*`)**: na `pintaCascataPb` (cards `PB itv ...` de Novos Negócios, Todos a Bordo e Prêmia Band) a linha da rota
+  abre os clientes com `temVciPb(it, rotas)` (o item pelo NOME em `VOLUME_CLIENTE_ITENS.IND_VOL` e a rota na chave = é
+  segmentada; a regra de abrir é `abreCli`: cobertura com `temCliPb`, volume com `temVciPb`). `listaVolumePb(it, rotas)`
+  = o molde da `listaVolume` (`.cCab.v3.vci` / `.cCli.v3.vci`, Cliente | Meta | Real | Online | Dif. Abs | %, ordem pela
+  Dif, barra de dias `noDia`, `LIMITE_LISTA`) com o cliente numa linha só (`.vciN` > `.nm` + `.vciId` " · PV x ·
+  Segmento"; fora do roster: "PV x" + " · fora da base da rota", só no "Todos"); `data-r/meta/real/onl/dif` exatos.
+  Meta e Real = o par CRU da chave (2 casas; mostrados com 1 casa, Dif com os crus, R-QLD-15); % = (Real + online) ÷ Meta
+  inteiro, "—" com meta 0; Online = `vciOnl` (`itensCaderno.volumeCliente`; null = "—" no fechamento, com `ONLINE` nulo
+  — online de outro dia — e sem a sub-chave/IND_VOL). Rodapé `.vciRod[data-meta][data-real][data-onl][data-nd]` = Σ de
+  TODOS os clientes (sem o filtro do dia) e `.vciNd` "Meta não distribuída por cliente: X (meta da rota M)" com
+  `bPb(it, rotas).meta − ΣMeta NEG >= VCI_ND_MIN` (0,1 cx: a meta da rota tem 1 casa e a dos clientes 2; com 0,05 o R11
+  Del Valle Frut real dava uma nota de arredondamento) — PREMISSA: a `listaVolume` dos macros NÃO tem rodapé nem essa
+  nota (o pedido citava "a nota que a lista dos macros já usa"); ela foi criada só aqui. Rota mista/EV*: `.vciNota`
+  `VCI_NOTA` ("Lista por cliente só nas rotas segmentadas.") no fim da `.cLista` do nível das rotas quando alguma linha
+  de rota não abre, e no lugar da lista quando a gaveta já abre no nível do cliente (perfil Rota); **só com a chave no
+  payload** (sem ela, byte a byte a main). Card, linha da rota, `metricasPb`, `resumoPb` e o botão Clientes NÃO mudam;
+  os macros (VOL CERVEJAS no TaB) seguem pela `listaVolume`/`VOLUME_CLIENTE`. Testes: Parte VCI do front.test.js
+  (variante 'vci' = o 'seg' + `montaVolumeClienteItens`: segmentadas = AT, SV.AN.1 sem a AN12 e a AN22; AN12 mista com
+  os itens na `CADERNO_ITENS`; recontagem direto dos JSONs; antes x depois contra `cf9c334`, `REF_PRE_VCI`, com 'vci' e
+  'seg'; 360/390/1000/1440 px). Com dado real (10/12/2026 14:39): 19 rotas, 266 pares rota x item das abas, Σ Real dos
+  clientes = linha da rota (resíduo máx. 0,11 cx), Σ online = online da rota (15 rotas com online por cliente), 54 pares
+  com meta não distribuída >= 0,1 cx (dos 266).
 - **Front**: Diretoria: filtro "Todas as gerências" ou uma delas (`sel.dgc`, separado do `sel.gc` da Gerência; volta
   para "Todas" ao reabrir a Diretoria). Cards abrem a cascata única (`abreIndicador` → `pintaCascata`): gerências →
   supervisões → rotas → clientes; com uma gerência no filtro da Diretoria, começa nas supervisões dela

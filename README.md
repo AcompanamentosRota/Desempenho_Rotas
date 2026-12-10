@@ -1221,6 +1221,23 @@ Karen: **online cujo dia de trabalho não é o de hoje é tratado como "sem onli
   visita na coluna da direita, onde ficava o PV (premissa). Nome longo corta com reticências; PV e segmento ficam inteiros.
   Riscado + "Venda Online" como antes. As gavetas Base e Sem compra e as listas do ICS GC, do Volume e da Venda Zero não
   mudam. Nenhum número muda.
+- **Gavetas dos itens de VOLUME abrindo nos clientes, nas rotas segmentadas (Etapa B, KO, 10/12/2026; só front)**: nas
+  abas **Novos Negócios, Todos a Bordo e Prêmia Band**, a gaveta de um card de volume de item da planilha (Powerade, Sucos,
+  Artd Ko, Refri SS, Refri Sabores Zero, Sol, Eisenbahn, Eisenbahn Estilos...) desce até a rota como antes e, numa rota
+  **segmentada**, a linha da rota abre a lista de **clientes** no mesmo molde da lista de volume dos macros: **Cliente |
+  Meta | Real | Online | Dif. Abs | %**, do mais negativo para o mais positivo, com a barra de dias. O cliente fica numa
+  linha só (`Nome · PV 12345 · Boteco`, sem a rota); cliente transferido ou desativado com venda no mês aparece como
+  `PV 12345 · fora da base da rota` (só no "Todos"). Meta e Real vêm da `VOLUME_CLIENTE_ITENS` (Etapa A), o Online do
+  `itensCaderno.volumeCliente`; no fechamento e sem o online de hoje do item, a coluna Online fica em "—". No rodapé, a
+  **soma de todos os clientes** (Meta, Real, Online) e, se a Meta NEG somada ficar pelo menos 0,1 cx abaixo da meta da
+  rota, a **meta não distribuída por cliente** (premissa: a lista dos macros não tinha esse rodapé; ele existe só aqui).
+  **Rota mista** (e as EV*): a linha da rota segue sem abrir, e a lista ganha a nota "Lista por cliente só nas rotas
+  segmentadas." (no fim da lista das rotas e, se a gaveta já abrir no nível da rota, no lugar da lista). Payload sem a
+  chave: nada muda (nenhuma rota abre e não há nota). O card e a linha da rota **não mudam de número** (continuam pela
+  `CADERNO_ITENS`): conferido com dado real de 10/12/2026, nas 19 rotas segmentadas x os itens de volume que as abas
+  mostram (266 pares), Σ Real dos clientes = Real da linha da rota (resíduo máximo 0,11 cx) e Σ online dos clientes =
+  online da rota. Os macros de volume (VOL CERVEJAS no Todos a Bordo segmentado) seguem com a lista de sempre
+  (`VOLUME_CLIENTE`). O botão "Clientes" do cabeçalho da aba não muda (continua só com as coberturas).
 - **"Puxa a média" só com cobertura que valha para a unidade (KO, 09/12/2026; regra geral)**: unidade **sem nenhum item
   de cobertura com meta** no escopo fica **fora do ranking** — no painel (`piorSv`, por aba: os itens de cobertura do
   painel que a aba mostra PARA a unidade, pela regra acima) e no **"Puxando a média" do Painel de Ritmo** (coluna sem
@@ -3397,7 +3414,8 @@ O tempo das consultas entra no log e no `GITHUB_OUTPUT` do `gerar.py` (`itens_on
 planilha (Powerade, Sucos, Artd Ko, Refri SS, Refri Sabores Zero, Sol, Eisenbahn, Eisenbahn Estilos...) só tinham
 número **por rota**, na chave `CADERNO_ITENS`: não havia por onde abrir "quem comprou, quanto e quanto falta".
 Esta etapa traz o **dado por cliente** — Meta, Real e o online de hoje —, no mesmo molde do `VOLUME_CLIENTE` dos
-macros. **Nenhuma tela lê ainda** (a gaveta é a Etapa B) e **nenhuma chave existente muda de forma ou de valor**
+macros. **Quem lê, desde a Etapa B (10/12/2026): a lista de clientes das gavetas dos itens de volume nas abas de
+incentivo** (ver "Gavetas dos itens de VOLUME abrindo nos clientes") e **nenhuma chave existente muda de forma ou de valor**
 (provado byte a byte com o mesmo cache nos dois lados).
 
 #### As duas chaves novas
