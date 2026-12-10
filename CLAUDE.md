@@ -1603,6 +1603,17 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   'seg'; 360/390/1000/1440 px). Com dado real (10/12/2026 14:39): 19 rotas, 266 pares rota x item das abas, Σ Real dos
   clientes = linha da rota (resíduo máx. 0,11 cx), Σ online = online da rota (15 rotas com online por cliente), 54 pares
   com meta não distribuída >= 0,1 cx (dos 266).
+  **Correção do nome do cliente (KO, 10/12/2026; só a `listaVolumePb`)**: o PV do `CLIENT_ROSTER` é NÚMERO e a chave da
+  `VOLUME_CLIENTE_ITENS.ROTAS[r]` é TEXTO (chave de objeto JSON); o `Map` da base era montado com `c[0]` e consultado
+  com o texto, então NINGUÉM era achado e todo cliente saía "PV x · fora da base da rota" — e os chips de dia ficavam
+  vazios (só o "Todos" tinha gente). Agora o `Map` usa `String(c[0])`. Era o único ponto: `vciOnl` lê o
+  `volumeCliente` (chave texto) com o PV texto, a ordem desempata por `pv.localeCompare` (texto x texto) e a barra de
+  dias usa o próprio `c` do roster. O teste não pegava porque o `esperado` da Parte VCI repetia o mesmo `Map` (o
+  sintético já tem os tipos do real: roster número, chave texto depois do JSON). Parte VCI: (1) confere os tipos e que
+  todo cliente no roster (recontado por `String(c[0])`) mostra nome e segmento, (5) chips = recontagem pelo
+  `CLIENT_ROSTER`/`DIAS`, (6) antes x depois contra `db27c40` (`REF_PRE_NOME`): sem a coluna do nome, a lista é igual.
+  Dado real de 10/12/2026: 589 clientes com nome x 3 fora da base (todos na A11), 303 pares rota x item com a lista
+  (sem o nome) idêntica à main.
 - **Front**: Diretoria: filtro "Todas as gerências" ou uma delas (`sel.dgc`, separado do `sel.gc` da Gerência; volta
   para "Todas" ao reabrir a Diretoria). Cards abrem a cascata única (`abreIndicador` → `pintaCascata`): gerências →
   supervisões → rotas → clientes; com uma gerência no filtro da Diretoria, começa nas supervisões dela

@@ -18081,6 +18081,12 @@ const FRONT_PRE_VCI = (() => { try {
   const js = g('js/app.js'), css = g('css/app.css'), html = g('index.html');
   return {'/index.html': () => html, '/js/app.js': () => js, '/css/app.css': () => css};
 } catch(e) { return null; } })();
+const REF_PRE_NOME = 'db27c40';     // a main com o #99 (a lista com todo cliente "fora da base da rota")
+const FRONT_PRE_NOME = (() => { try {
+  const g = a => execSync(`git show ${REF_PRE_NOME}:frontend/${a}`, {cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore']}).toString();
+  const js = g('js/app.js'), css = g('css/app.css'), html = g('index.html');
+  return {'/index.html': () => html, '/js/app.js': () => js, '/css/app.css': () => css};
+} catch(e) { return null; } })();
 function VCI_SEG(p){ return [...Object.keys(p.DATA.AT).flatMap(s => Object.keys(p.DATA.AT[s])),
   ...Object.keys(p.DATA.AN['SV.AN.1']).filter(r => r !== 'AN12'), 'AN22']; }
 function montaVolumeClienteItens(p, o){
@@ -18137,7 +18143,7 @@ describe('Parte VCI — gavetas dos itens de volume dos incentivos abrindo nos c
   const f1 = n => n.toLocaleString('pt-BR', {minimumFractionDigits: 1, maximumFractionDigits: 1});
   // o esperado da rota r no item, direto dos JSONs (sem o front)
   const esperado = (P, O, r, chave) => {
-    const V = P.VOLUME_CLIENTE_ITENS, i = V.IND_VOL.indexOf(chave), ros = new Map((P.CLIENT_ROSTER[r] || []).map(c => [c[0], c]));
+    const V = P.VOLUME_CLIENTE_ITENS, i = V.IND_VOL.indexOf(chave), ros = new Map((P.CLIENT_ROSTER[r] || []).map(c => [String(c[0]), c]));
     const vc = (O.itensCaderno.volumeCliente || {})[r] || {};
     const rows = Object.entries(V.ROTAS[r] || {}).filter(([, a]) => a[i]).map(([pv, a]) => {
       const onl = (vc[pv] || {})[chave] || 0;
@@ -18149,6 +18155,11 @@ describe('Parte VCI — gavetas dos itens de volume dos incentivos abrindo nos c
 
   test('(1) as rotas segmentadas abrem os clientes do item de volume (recontados dos JSONs); a mista fica com a nota', async () => {
     const P = P_('vci'), O = O_('vci'), seg = new Set(VCI_SEG(P));
+    // os tipos do payload real: PV NÚMERO no CLIENT_ROSTER e chave TEXTO na VOLUME_CLIENTE_ITENS (achado de 10/12/2026: o
+    // Map da base com o número nunca achava a chave em texto e todo cliente saía "fora da base da rota")
+    VCI_SEG(P).forEach(r => assert.ok((P.CLIENT_ROSTER[r] || []).every(c => typeof c[0] === 'number'), `${r}: PV número no roster`));
+    assert.ok(VCI_SEG(P).some(r => Object.keys(P.VOLUME_CLIENTE_ITENS.ROTAS[r]).some(pv => (P.CLIENT_ROSTER[r] || []).some(c => String(c[0]) === pv))),
+      'a chave da VOLUME_CLIENTE_ITENS (texto) casa com o PV do roster (número) pelo texto');
     const {page, ctx, erros} = await abre('vci', {entrar: {perfil: 'gc', gc: 'AN'}});
     const tab = [];
     for(const a of INC){
@@ -18177,6 +18188,13 @@ describe('Parte VCI — gavetas dos itens de volume dos incentivos abrindo nos c
             assert.ok(!/\brota [A-Z0-9]/.test(x.txt.replace(' · fora da base da rota', '')), 'sem a rota no texto');
             assert.equal(x.cels[0], f1(y.meta)); assert.equal(x.cels[1], f1(y.real)); assert.equal(x.cels[2], f1(y.onl));
             assert.equal(x.cels[4], y.meta > 0 ? Math.round((y.real + y.onl) / y.meta * 100) + '%' : '—'); });
+          // o cliente que está no roster da rota (casado pelo TEXTO do PV, recontado sem o esperado) mostra o nome e o
+          // segmento do roster; "fora da base" só para quem não está nele (o X<j>9 do sintético)
+          const noRoster = new Set((P.CLIENT_ROSTER[r] || []).map(c => String(c[0])));
+          const naBase = e.rows.filter(y => noRoster.has(y.pv)).length;
+          assert.ok(naBase > 0, `${a} ${k} ${r}: algum cliente da lista no roster`);
+          assert.equal(t.rows.filter(x => !x.id.includes('fora da base')).length, naBase, `${a} ${k} ${r}: clientes com nome`);
+          assert.equal(t.rows.filter(x => x.id.includes('fora da base')).length, e.rows.length - naBase, `${a} ${k} ${r}: fora da base`);
           const sr = e.rows.reduce((s, x) => s + x.real, 0), so = e.rows.reduce((s, x) => s + x.onl, 0), sm = e.rows.reduce((s, x) => s + x.meta, 0);
           assert.ok(Math.abs(+t.rod.real - sr) < 1e-9 && Math.abs(+t.rod.real - l.real) <= 0.5, `${a} ${k} ${r}: Σ Real = linha da rota`);
           assert.ok(Math.abs(+t.rod.onl - so) < 1e-9 && Math.abs(+t.rod.onl - (l.onl || 0)) < 1e-9, `${a} ${k} ${r}: Σ online = online da rota`);
@@ -18226,6 +18244,38 @@ describe('Parte VCI — gavetas dos itens de volume dos incentivos abrindo nos c
     await ctx.close(); await sem.ctx.close();
   });
 
+  test('(5) barra de dias: cada chip conta os clientes da base pelo dia de visita (noDia); fora da base só no "Todos"', async () => {
+    const P = P_('vci'), O = O_('vci'), seg = new Set(VCI_SEG(P));
+    const {page, ctx, erros} = await abre('vci', {entrar: {perfil: 'gc', gc: 'AN'}});
+    await filtra(page, {aba: 'PREMIA'}); await escolheSeg(page, 'SEGMENTADA');
+    const k = (await itvs(page))[0], chave = k.replace(/^PB itv /, '');
+    await page.click(`#lista .ind[data-k="${k}"]`); await page.waitForSelector('#drw.on');
+    await clicaLinha(page, (await linhas(page)).find(l => l.nome.startsWith('SV.AN.1')).nome);
+    const tab = [];
+    let filtrou = 0;
+    for(const l of (await linhas(page)).filter(x => x.abre && seg.has(x.nome.replace(/^Rota /, '')))){
+      const r = l.nome.replace(/^Rota /, '');
+      await clicaLinha(page, l.nome);
+      const e = esperado(P, O, r, chave), cont = [];
+      for(const d of await page.$$eval('#dLista .dchip', n => n.map(x => x.dataset.d))){
+        await page.click(`#dLista .dchip[data-d="${d}"]`);
+        await page.waitForFunction(v => document.querySelector(`#dLista .dchip[data-d="${v}"]`).classList.contains('on'), d);
+        const t = await page.evaluate(LE);
+        const esp = e.rows.filter(y => d === 'Todos' || (y.c && (d === 'Hoje' ? y.c[4] === 1 : (P.DIAS[y.c[3]] || '').includes(d))));
+        assert.equal(t.rows.length, esp.length, `${r} ${d}: clientes no chip`);
+        if(d !== 'Todos'){ assert.ok(t.rows.every(x => !x.id.includes('fora da base')), `${r} ${d}: fora da base só no Todos`);
+          if(esp.length && esp.length < e.rows.length) filtrou++; }
+        cont.push(`${d} ${t.rows.length}`);
+      }
+      tab.push(`${r}: ${cont.join(' · ')}`);
+      await page.click('#cVolta');
+    }
+    console.log('# barra de dias (sintético, ' + chave + '):\n# ' + tab.join('\n# '));
+    assert.ok(tab.length && filtrou > 0, 'algum chip de dia filtra uma parte dos clientes');
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
   test('(3) antes x depois contra a main: #lista byte a byte; na cascata só o clique das segmentadas e a nota', {skip: !FRONT_PRE_VCI && `sem o commit ${REF_PRE_VCI}`}, async () => {
     for(const nome of ['vci', 'seg']){
       const novo = await abre(nome, {entrar: {perfil: 'gc', gc: 'AN'}}), velho = await abre(nome, {entrar: {perfil: 'gc', gc: 'AN'}, troca: FRONT_PRE_VCI});
@@ -18253,6 +18303,32 @@ describe('Parte VCI — gavetas dos itens de volume dos incentivos abrindo nos c
       assert.deepEqual([...novo.erros, ...velho.erros], []);
       await novo.ctx.close(); await velho.ctx.close();
     }
+  });
+
+  test('(6) antes x depois contra a main do #99: na lista só o nome e o PV · segmento mudam; números, ordem e rodapé iguais', {skip: !FRONT_PRE_NOME && `sem o commit ${REF_PRE_NOME}`}, async () => {
+    const novo = await abre('vci', {entrar: {perfil: 'sv', gc: 'AN', sv: 'SV.AN.1'}}), velho = await abre('vci', {entrar: {perfil: 'sv', gc: 'AN', sv: 'SV.AN.1'}, troca: FRONT_PRE_NOME});
+    const semNome = page => page.evaluate(() => { const d = document.getElementById('dLista').cloneNode(true);
+      d.querySelectorAll('.vciN').forEach(e => e.remove()); return d.innerHTML; });
+    let n = 0, mudou = 0;
+    for(const a of INC){
+      for(const x of [novo, velho]){ await filtra(x.page, {aba: a}); await escolheSeg(x.page, 'SEGMENTADA'); }
+      for(const k of await itvs(novo.page)){
+        for(const x of [novo, velho]){ await x.page.click(`#lista .ind[data-k="${k}"]`); await x.page.waitForSelector('#drw.on'); }
+        for(const l of (await linhas(novo.page)).filter(x => x.abre)){
+          for(const x of [novo, velho]) await clicaLinha(x.page, l.nome);
+          assert.equal(await semNome(novo.page), await semNome(velho.page), `${a} ${k} ${l.nome}: lista sem a coluna do nome`);
+          const [tn, tv] = [await novo.page.evaluate(LE), await velho.page.evaluate(LE)];
+          assert.ok(tv.rows.every(x => x.id === ' · fora da base da rota'), 'na main todo cliente saía fora da base');
+          mudou += tn.rows.filter(x => x.id !== ' · fora da base da rota').length;
+          for(const x of [novo, velho]) await x.page.click('#cVolta');
+          n++;
+        }
+        for(const x of [novo, velho]){ await x.page.keyboard.press('Escape'); await x.page.waitForFunction(() => !document.querySelector('#drw.on')); }
+      }
+    }
+    assert.ok(n && mudou, `${n} listas comparadas, ${mudou} clientes passaram a ter nome`);
+    assert.deepEqual([...novo.erros, ...velho.erros], []);
+    await novo.ctx.close(); await velho.ctx.close();
   });
 
   test('(4) 360/390/1000/1440 px: a lista sem rolagem lateral, cliente numa linha só, sem erro', async () => {

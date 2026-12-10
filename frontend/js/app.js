@@ -3393,7 +3393,8 @@ function listaVolumePb(it, rotas){
   if(!seg.length){ $('dLista').innerHTML = `<div class="vciNota">${VCI_NOTA}</div>`; return; }
   const LIM = CONFIG.LIMITE_LISTA, lin = [];
   seg.forEach(r => {
-    const ros = new Map((CLIENT_ROSTER[r] || []).map(c => [c[0], c]));
+    // o PV do roster vem NÚMERO e a chave da VOLUME_CLIENTE_ITENS vem TEXTO (chave de objeto JSON): casar pelo texto
+    const ros = new Map((CLIENT_ROSTER[r] || []).map(c => [String(c[0]), c]));
     Object.entries(V.ROTAS[r]).forEach(([pv, arr]) => {
       const par = (arr || [])[i];
       if(!par) return;

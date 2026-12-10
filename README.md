@@ -1238,6 +1238,11 @@ Karen: **online cujo dia de trabalho não é o de hoje é tratado como "sem onli
   mostram (266 pares), Σ Real dos clientes = Real da linha da rota (resíduo máximo 0,11 cx) e Σ online dos clientes =
   online da rota. Os macros de volume (VOL CERVEJAS no Todos a Bordo segmentado) seguem com a lista de sempre
   (`VOLUME_CLIENTE`). O botão "Clientes" do cabeçalho da aba não muda (continua só com as coberturas).
+  **Correção de 10/12/2026**: na primeira versão, TODO cliente aparecia como "PV x · fora da base da rota" (sem nome nem
+  segmento) e os chips de dia ficavam vazios: o código procurava o cliente na base com o PV como número e a lista o trazia
+  como texto. Agora cada cliente da base mostra o nome e o segmento, e "Hoje"/os dias filtram pelo dia de visita dele;
+  "fora da base da rota" ficou só para quem não está na base (no dado real de 10/12/2026, 3 clientes da A11 de 592).
+  Nenhum número da lista mudou.
 - **"Puxa a média" só com cobertura que valha para a unidade (KO, 09/12/2026; regra geral)**: unidade **sem nenhum item
   de cobertura com meta** no escopo fica **fora do ranking** — no painel (`piorSv`, por aba: os itens de cobertura do
   painel que a aba mostra PARA a unidade, pela regra acima) e no **"Puxando a média" do Painel de Ritmo** (coluna sem
