@@ -1160,24 +1160,33 @@ Karen: **online cujo dia de trabalho não é o de hoje é tratado como "sem onli
     os itens da mista), e cada item soma **todas** as rotas do escopo (R-COB-10). **O ICS GC da MISTA é a lista de hoje**
     (`GROUPS.ICS_GC`, byte a byte a main; ajuste de 09/12/2026: o "Sucos" de volume que a planilha dá ao ICS GC da mista
     não entra); só a segmentada (AT) troca a lista pelos itens dela.
-  - **Incentivos (Novos Negócios, Todos a Bordo, Prêmia Band) = o segmento da PRÓPRIA unidade**: rota = `escoposRota`
-    (sem ele, o da supervisão; sem ele, o da gerência); supervisão = o dela (sem ele, o da gerência); gerência, grupo e
-    Diretoria = os das supervisões (sem nenhum, o da gerência). Cada item soma **só as rotas das unidades do segmento
-    dele** (`rotasSegItem`; PREMISSA: a supervisão da rota decide, sem segmento a gerência; item dos dois segmentos soma
-    todas; no escopo de uma rota, ela mesma). Rota sem segmento (Neutraliza, virtuais, Cokenet, EV*) entra nos totais
-    pelo segmento da supervisão/gerência e não decide itens.
+  - **Incentivos (Novos Negócios, Todos a Bordo, Prêmia Band): CADA ROTA CONTA NO SEGMENTO DELA** (ajuste 2 do PR #93,
+    decisão da Karen de 09/12/2026). Segmento da rota (`segDaRota`) = `escoposRota[r].segmento` da planilha do
+    vendedor; sem ele (Cokenet, Neutraliza, virtuais, EV*), o da supervisão (`escopos`); sem este, o da gerência. Os
+    segmentos de uma supervisão, gerência, grupo ou da Diretoria são os das ROTAS dela. Em qualquer escopo, cada item
+    soma **só as rotas cujo segmento tem o item** (`rotasSegItem`; item dos dois segmentos soma todas — e, com o
+    seletor, só as do segmento escolhido); no escopo de uma rota, ela mesma. Assim nenhuma rota some de um total:
+    **Σ rotas = supervisão = gerência = Diretoria, em cada segmento**. Antes do ajuste 2 a rota contava pelo segmento
+    da supervisão, e as 7 rotas com segmento diferente do dela (A13, A14, A15, A16 = MISTA na SV.AN.1 segmentada; P11
+    na SV.PA.1, R11 na SV.RV.1 e G11 na SV.GU.1 = SEGMENTADA em supervisões mistas) mostravam na tela delas números
+    que não entravam em total nenhum acima.
   - **Seletor Mista | Segmentada (ajuste do PR #93, decisão da Karen de 09/12/2026)**: no escopo com os DOIS segmentos
-    (Diretoria "Todas" e as gerências/grupos com supervisões dos dois — hoje AN, AP, G1 e G2), cada uma das quatro abas
-    em que o escopo tem os dois segmentos ganha dois botões colados, **"Mista"** e **"Segmentada"** (padrão Mista), no
+    (Diretoria "Todas" e as gerências, grupos e supervisões com rotas dos dois), cada uma das quatro abas
+    em que o escopo tem os dois segmentos ganha dois botões colados, **"Mista"** e **"Segmentada"**, no
     começo da faixa do filtro rápido (`#abFil`, `span.sgBox[role=group]` > `button.sgB[data-seg][aria-pressed]`; clique,
     Enter/Espaço e as setas; o foco fica no escolhido; a faixa rola dentro dela no celular, sem quebrar o cabeçalho).
-    Hoje: Diretoria nas quatro abas (o ICS GC por causa da AT); AN, AP, G1 e G2 em Novos Negócios, Todos a Bordo e
-    Prêmia Band (o ICS GC delas segue a gerência, mista: sem botão). "Mista" = só os itens da mista; "Segmentada" = só
+    Hoje (dado real de 09/12/2026): Diretoria nas quatro abas (o ICS GC por causa da AT); AN, AP, G1, G2, PA, RV e GU e
+    os grupos PA+DI e GU+PO, e as supervisões SV.AN.1, SV.PA.1, SV.RV.1 e SV.GU.1, em Novos Negócios, Todos a Bordo e
+    Prêmia Band (o ICS GC delas segue a gerência, mista: sem botão). **Padrão = o segmento da PRÓPRIA unidade**
+    (`segProprio`: a SV.AN.1, segmentada, abre em "Segmentada"; supervisão/gerência mista, grupo e Diretoria em "Mista";
+    o ICS GC sempre em "Mista"). "Mista" = só os itens da mista; "Segmentada" = só
     os da segmentada. No ICS GC, "Mista" = os cards de hoje (todas as rotas, a main) e "Segmentada" = os itens da
     segmentada somando só as rotas das gerências segmentadas (`rotasSegItem` com `d.esc`). A escolha vale **por aba**
-    enquanto o escopo (perfil + filtro) não muda (`SEGB`, `chaveSegB`); outro escopo, ou outra entrada, volta para
-    Mista. O "x / n itens na meta", o selo BATEU!, a cascata, o botão Clientes e o "puxa a média" (só as unidades do
-    segmento escolhido) seguem. Supervisões, rotas e gerências de um segmento só: sem botão.
+    enquanto o escopo (perfil + filtro) não muda (`SEGB`, `chaveSegB`); outro escopo, ou outra entrada, volta ao
+    padrão. O "x / n itens na meta", o selo BATEU!, a cascata (cada linha soma só as rotas do segmento escolhido; linha
+    sem nenhuma rota dele não aparece; linhas + notas = card), o botão Clientes e o "puxa a média" (só as unidades com
+    rotas do segmento escolhido, medidas só nos itens e nas rotas dele) seguem. Rota sozinha e escopos de um segmento
+    só: sem botão.
   - Item fora do segmento **não aparece**, e **item da planilha que o escopo não tem** (nenhuma rota com ele disponível)
     também não; os itens que já eram da aba (`GROUPS`) ficam como na main ("Exclusivo portfólio Full" do Todos a Bordo
     nas BARRACUDA, por exemplo). **Eisenbahn**: a linha `EISENBAHN` do bloco Todos a Bordo da planilha é o Eisenbahn

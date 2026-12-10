@@ -28,11 +28,12 @@ const TIPOS = ['COBERTURA', 'VOLUME', 'FATURAMENTO'];
 const EQUIV = {'TODOS A BORDO': {'EISENBAHN': 'INC EISENBAHN 600ML'}};
 
 // as duas planilhas, lidas dos arquivos (o mesmo texto que o navegador recebe)
-function lePlanilhas(dirJs){
+// trocaCv (opcional): a mesma troca de texto que o teste aplica ao caderno_planilha_cv.js servido
+function lePlanilhas(dirJs, trocaCv = t => t){
   const c = {};
   vm.createContext(c);
   vm.runInContext(fs.readFileSync(path.join(dirJs, 'caderno_planilha.js'), 'utf-8') + ';this.PL = CAD_PLANILHA;', c);
-  vm.runInContext(fs.readFileSync(path.join(dirJs, 'caderno_planilha_cv.js'), 'utf-8') + ';this.CV = CAD_PLANILHA_CV;', c);
+  vm.runInContext(trocaCv(fs.readFileSync(path.join(dirJs, 'caderno_planilha_cv.js'), 'utf-8')) + ';this.CV = CAD_PLANILHA_CV;', c);
   return {PL: c.PL, CV: c.CV};
 }
 
@@ -65,13 +66,19 @@ function regras(P, {PL, CV}){
     const gcs = gcsDe(esc), deGc = unicos(gcs.map(g => E[g]));
     if(aba === 'ICS_GC') return deGc;
     if(esc.nivel === 'rota') return [segRota(esc.rota)];
-    if(esc.nivel === 'sv') return [segSv(esc.gc, esc.sv)];
-    return unicos(gcs.flatMap(g => Object.keys(P.DATA[g] || {}).map(s => E[s]))) || deGc;
+    // ajuste 2 do #93: os segmentos da unidade são os das ROTAS dela (todas, Neutraliza e virtuais inclusive)
+    if(!Object.keys(E).length) return deGc;
+    if(esc.nivel === 'sv') return unicos(Object.keys((P.DATA[esc.gc] || {})[esc.sv] || {}).map(segRota)) || [segSv(esc.gc, esc.sv)];
+    return unicos(gcs.flatMap(g => Object.keys(P.DATA[g] || {}).flatMap(s => Object.keys(P.DATA[g][s]))).map(segRota)) || deGc;
   }
+  // o padrão do seletor: o segmento da PRÓPRIA unidade (ICS GC e Diretoria: Mista)
+  const padrao = (aba, esc) => aba === 'ICS_GC' || esc.nivel === 'dir' ? 'MISTA'
+    : (esc.nivel === 'sv' ? segSv(esc.gc, esc.sv) : E[membros(esc.gc)[0]]) === 'SEGMENTADA' ? 'SEGMENTADA' : 'MISTA';
+  const escolhido = (aba, esc) => esc.seg || padrao(aba, esc);
   // o escopo tem o seletor: os dois segmentos decidem os itens da aba
   const temSeletor = (aba, esc) => { const s = segmentosBrutos(aba, esc) || []; return s.includes('MISTA') && s.includes('SEGMENTADA'); };
-  // esc.seg = o botão escolhido (padrão MISTA)
-  const segmentos = (aba, esc) => temSeletor(aba, esc) ? [esc.seg || 'MISTA'] : segmentosBrutos(aba, esc);
+  // esc.seg = o botão escolhido (sem ele, o padrão)
+  const segmentos = (aba, esc) => temSeletor(aba, esc) ? [escolhido(aba, esc)] : segmentosBrutos(aba, esc);
   // os itens do programa: um por par fonte+chave, com os segmentos; a ordem é a das linhas (consultor e depois GC/SV)
   function itensDoPrograma(prog){
     const m = new Map();
@@ -109,15 +116,22 @@ function regras(P, {PL, CV}){
   }
   // rotas que somam no item: as do escopo com o item e, nos incentivos (fora do escopo de uma rota), só as do segmento
   // ICS GC "Segmentada" no seletor: só as rotas das gerências segmentadas
-  const icsSeg = (aba, esc) => aba === 'ICS_GC' && temSeletor(aba, esc) && (esc.seg || 'MISTA') === 'SEGMENTADA';
-  const noSeg = (aba, esc, it, r) => icsSeg(aba, esc) ? E[(ix[r] || {}).gc] === 'SEGMENTADA'
-    : (aba === 'ICS_GC' || esc.nivel === 'rota' || !it.segs || !segSoma(r) || it.segs.has(segSoma(r)));
+  // nos incentivos, cada rota pelo segmento DELA (segRota); com o seletor, só as do segmento escolhido
+  const icsSeg = (aba, esc) => aba === 'ICS_GC' && temSeletor(aba, esc) && escolhido(aba, esc) === 'SEGMENTADA';
+  const noSeg = (aba, esc, it, r) => {
+    if(icsSeg(aba, esc)) return E[(ix[r] || {}).gc] === 'SEGMENTADA';
+    if(aba === 'ICS_GC' || esc.nivel === 'rota' || !it.segs || !Object.keys(E).length) return true;
+    const s = segRota(r);
+    if(!s) return true;
+    if(!it.segs.has(s) && !it.segs.has('TODOS')) return false;
+    return !temSeletor(aba, esc) || s === escolhido(aba, esc);
+  };
   function rotasItem(aba, esc, it, rotas){
     return rotas.filter(r => par(it, r) && noSeg(aba, esc, it, r));
   }
   // só o filtro do segmento (sem exigir o item na rota): o op.rotasItem do premia_invariantes.esperado
   const soSegmento = (aba, esc) => (it, rotas) => rotas.filter(r => noSeg(aba, esc, it, r));
-  return {segmentos, segmentosBrutos, temSeletor, itens, rotasItem, par, segSoma, segRota, soSegmento};
+  return {segmentos, segmentosBrutos, temSeletor, padrao, escolhido, itens, rotasItem, par, segSoma, segRota, soSegmento};
 }
 
 // o esperado de uma aba num escopo: itens na ordem e, de cada um, Meta e Real somados rota a rota (null = card "off")
@@ -187,10 +201,11 @@ function puxaEsperado(P, pls, aba, esc){
         return {rot: s, nome, esc: {nivel: 'sv', gc: g, sv: s}}; });
   if(unidades.length < 2) return '';
   // com o seletor no escopo: só as unidades do segmento escolhido (esc.seg, padrão MISTA)
-  const sel = R.temSeletor(aba, esc) ? (esc.seg || 'MISTA') : null;
+  const sel = R.temSeletor(aba, esc) ? R.escolhido(aba, esc) : null;
   let pior = null;
   for(const u of unidades){
     if(sel && !(R.segmentosBrutos(aba, u.esc) || []).includes(sel)) continue;
+    if(sel) u.esc = {...u.esc, seg: sel};
     const rotas = rotasEscopo(P, u.esc);
     const disp = R.itens(aba, u.esc).filter(it => !it.fora && it.fonte === 'ind' && P.COV_GRUPO[aba].includes(it.key)).map(it => {
       const rs = R.rotasItem(aba, u.esc, it, rotas);

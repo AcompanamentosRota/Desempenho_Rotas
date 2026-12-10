@@ -540,6 +540,7 @@ function piorSv(){
   // a unidade no ranking: {rotulo, ok, tot, razao} ou null (sem indicador; nas coberturas, sem item com meta)
   const avalia = (rotas, u, rotulo) => {
     if(!doSeg(u)) return null;
+    if(esc) u = {...u, esc};
     const disp = blocos(rotas, u);
     if(!disp.length || (cob && !disp.some(b=>b.meta > 0))) return null;
     const ok = disp.filter(b=>b.onPace).length;
@@ -2944,12 +2945,12 @@ let _pbP = null, _pbNos = null;
    (PROG_ABA) e o segmento do escopo:
    - ICS GC: vale o segmento da GERÊNCIA, em todos os níveis abaixo dela (a supervisão segmentada de uma gerência mista
      mostra os itens da mista). O total soma TODAS as rotas do escopo (R-COB-10): só a lista de itens muda;
-   - incentivos (Novos Negócios, Todos a Bordo, Prêmia Band): vale o segmento da PRÓPRIA unidade. Supervisão = o dela
-     (sem ele, o da gerência); rota = o dela (escoposRota; sem ele, o da supervisão; sem ele, o da gerência: a premissa
-     do Caderno do vendedor); gerência, grupo e Diretoria = os segmentos das supervisões (as sem segmento — Neutraliza,
-     SV.G3.3, as das rotas EV* — não decidem; sem nenhuma, o da gerência). Num escopo com os dois segmentos, cada item
-     soma SÓ as rotas das unidades do segmento dele (PREMISSA declarada: a rota soma pelo segmento da SUPERVISÃO dela,
-     segSomaRota, que é o que cada supervisão vê); item dos dois segmentos soma todas. No escopo de uma rota, ela mesma.
+   - incentivos (Novos Negócios, Todos a Bordo, Prêmia Band): vale o segmento das ROTAS da unidade (ajuste 2 do #93,
+     decisão da Karen de 09/12/2026). Segmento da rota = segDaRota (escoposRota; sem ele, o da supervisão; sem ele, o da
+     gerência: a premissa do Caderno do vendedor); supervisão, gerência, grupo e Diretoria = os segmentos das rotas dela.
+     Em qualquer escopo cada item soma SÓ as rotas cujo segmento tem o item (item dos dois segmentos soma todas; com o
+     seletor, só as do segmento escolhido): nenhuma rota some de um total, Σ rotas = supervisão = gerência = Diretoria
+     em cada segmento. No escopo de uma rota, ela mesma.
    - item que não é do segmento do escopo não aparece; Venda Zero e Imperdoáveis (fora da planilha) ficam como hoje.
    Ordem: os itens que já estavam na aba (GROUPS) na posição de sempre e, depois, os outros na ordem da planilha. Item de
    volume com o mesmo nome de outro card da lista ganha " · volume" (ex.: Eisenbahn · volume).
@@ -2963,6 +2964,8 @@ const plSeg = () => typeof CAD_PLANILHA!=='undefined' && CAD_PLANILHA && CAD_PLA
   ? CAD_PLANILHA : null;
 const plSegCv = () => typeof CAD_PLANILHA_CV!=='undefined' && CAD_PLANILHA_CV && Array.isArray(CAD_PLANILHA_CV.itens) ? CAD_PLANILHA_CV : null;
 const segEsc = u => ((plSeg() || {}).escopos || {})[u] || null;
+// a planilha tem segmentos de gerência/supervisão (escopos vazio = sem segmento: as abas de antes)
+const temEscopos = () => !!plSeg() && Object.keys(plSeg().escopos).length > 0;
 // segmento da supervisão (sem ele, o da gerência: a regra do cadSegmento do Caderno)
 const segSvPl = (g, s) => segEsc(s) || segEsc(g);
 // segmento com que a rota SOMA nos totais dos incentivos: o da supervisão dela (sem ele, o da gerência)
@@ -3003,21 +3006,34 @@ function segsUnidBruto(a, u){
   const deGc = lista(u.gcs.map(segEsc));
   if(a==='ICS_GC') return deGc;
   if(u.rota) return lista([segDaRota(u.rota)]);
-  if(u.sv && u.sv!==SV_NEUTRA) return lista([segSvPl(gcDoSv(u.sv), u.sv)]);
-  if(u.sv===SV_NEUTRA) return deGc;
-  return lista(u.gcs.flatMap(g => svsDe(g).map(segEsc))) || deGc;
+  // planilha sem segmentos de gerência/supervisão (escopos vazio): sem segmento, como antes
+  if(u.sv===SV_NEUTRA || !temEscopos()) return deGc;
+  // ajuste 2 do #93 (KO, 09/12/2026): os segmentos da unidade são os das ROTAS dela (segDaRota)
+  const rs = u.sv ? rotasDe(gcDoSv(u.sv), u.sv) : u.gcs.flatMap(g => rotasDe(g, ''));
+  return lista(rs.map(segDaRota)) || deGc;
+}
+// segmento da PRÓPRIA unidade (padrão do seletor): supervisão = o dela (sem ele, o da gerência); gerência = o dela;
+// grupo = o da 1ª gerência; Diretoria "Todas" = Mista
+function segProprio(u){
+  if(u.sv && u.sv!==SV_NEUTRA) return segSvPl(gcDoSv(u.sv), u.sv);
+  if(sel.modo==='dir' && !sel.dgc) return 'MISTA';
+  return segEsc(u.gcs[0]);
 }
 /* Seletor Mista | Segmentada (ajuste do PR #93, KO 09/12/2026): no escopo ATUAL com os dois segmentos (Diretoria "Todas",
-   as gerências/grupos com supervisões dos dois), as quatro abas mostram os itens de UM segmento por vez, o escolhido no
-   seletor (padrão Mista). A escolha vale por aba enquanto o escopo (perfil + filtro) não muda; outro escopo ou outra
-   entrada voltam para Mista. As unidades de baixo (o "puxa a média") nunca usam o seletor: cada uma tem o seu segmento. */
+   as gerências, grupos e supervisões com rotas dos dois), as quatro abas mostram os itens de UM segmento por vez, o escolhido no
+   seletor. Padrão = o segmento da PRÓPRIA unidade (ajuste 2: a SV.AN.1, segmentada, abre em Segmentada; gerência mista,
+   grupo e Diretoria em Mista; o ICS GC sempre em Mista). A escolha vale por aba enquanto o escopo (perfil + filtro) não
+   muda; outro escopo ou outra entrada voltam ao padrão. No "puxa a média" entram só as unidades com rotas do segmento
+   escolhido, medidas só nos itens e nas rotas dele. */
 const SEGB_OPC = [['MISTA', 'Mista'], ['SEGMENTADA', 'Segmentada']];
 let SEGB = {chave:null, esc:{}};
 const chaveSegB = () => [ACESSO ? ACESSO.perfil : '', sel.modo, sel.dgc || '', sel.gc || '', sel.sv || '', sel.rota || ''].join('|');
 function escSegB(a){
   const c = chaveSegB();
   if(SEGB.chave!==c) SEGB = {chave:c, esc:{}};
-  return SEGB.esc[a] || 'MISTA';
+  if(SEGB.esc[a]) return SEGB.esc[a];
+  const p = a==='ICS_GC' ? null : segProprio(unidAtual());
+  return p==='SEGMENTADA' ? 'SEGMENTADA' : 'MISTA';
 }
 // a aba tem o seletor no escopo atual: os dois segmentos decidem os itens dela
 function temSegB(a = aba){
@@ -3030,6 +3046,8 @@ const segEscolhido = (a = aba) => temSegB(a) ? escSegB(a) : null;
 function segsUnid(a, u){
   const s = segsUnidBruto(a, u);
   if(u && u.atual && s && s.includes('MISTA') && s.includes('SEGMENTADA')) return [escSegB(a)];
+  // unidade de baixo no "puxa a média" com o seletor ligado no escopo: só o segmento escolhido
+  if(u && u.esc && s && s.includes(u.esc)) return [u.esc];
   return s;
 }
 // os itens da aba na unidade (padrão: a aba e o escopo atuais), na ordem dos cards; null = a lista de antes
@@ -3054,7 +3072,7 @@ function itensAbaCalc(a, u){
   const fora = G.filter(k=>!doProg.has(k)).map(k=>({key:k, fonte:'ind', chave:k, tipo:'COBERTURA', segs:null, fora:true}));
   const pos = d => { const i = G.indexOf(d.key); return i < 0 ? G.length : i; };
   // esc = o segmento do seletor (no escopo atual com os dois segmentos); nas unidades de baixo, null
-  const esc = u.atual && temSegB(a) ? segs[0] : null;
+  const esc = u.atual && temSegB(a) ? segs[0] : u.esc && segs.length===1 && segs[0]===u.esc ? u.esc : null;
   let lista = [...todos.filter(d=>segs.some(s=>temSegItem(d, s))), ...fora].map((d, i)=>({d, i}))
     .sort((x, y)=>pos(x.d) - pos(y.d) || x.i - y.i).map(x=>({...x.d, u, esc}));
   // item que o escopo não tem (nenhuma rota com ele disponível) não aparece; os da aba de antes (GROUPS) ficam como
@@ -3074,12 +3092,13 @@ function temRotaItem(d, R, a){
 // o item da aba atual pela chave do card (null fora das quatro abas ou sem a planilha)
 const itemAbaDe = k => (itensAba() || []).find(d=>d.key===k) || null;
 /* rotas do escopo que somam no item, pelo segmento: ICS GC = todas (R-COB-10); incentivos = só as das unidades do
-   segmento do item (segSomaRota); escopo de uma rota = ela mesma; rota sem segmento na planilha soma sempre */
+   segmento do item (segDaRota, o da própria rota); escopo de uma rota = ela mesma; rota sem segmento na planilha soma sempre */
 function rotasSegItem(d, rotas, a = aba){
   // ICS GC com "Segmentada" no seletor: as rotas das gerências segmentadas (com "Mista", a lista de antes: todas)
   if(d && d.esc && a==='ICS_GC') return rotas.filter(r=>segEsc((ROTA_IDX[r] || [])[0])===d.esc);
-  if(!d || !d.segs || a==='ICS_GC' || !PROG_ABA[a] || (d.u && d.u.rota) || !plSeg()) return rotas;
-  return rotas.filter(r=>{ const s = segSomaRota(r); return !s || temSegItem(d, s); });
+  if(!d || !d.segs || a==='ICS_GC' || !PROG_ABA[a] || (d.u && d.u.rota) || !temEscopos()) return rotas;
+  // ajuste 2 (KO, 09/12/2026): cada rota soma pelo segmento DELA (segDaRota); com o seletor, só as do escolhido
+  return rotas.filter(r=>{ const s = segDaRota(r); return !s || (temSegItem(d, s) && (!d.esc || s===d.esc)); });
 }
 // filtro da cascata e do botão Clientes: null quando o item soma todas as rotas do escopo (a cascata fica como antes)
 function segfDe(d){

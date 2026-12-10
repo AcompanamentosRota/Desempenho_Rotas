@@ -17410,22 +17410,29 @@ function montaSegmento(p){
   const C = p.CADERNO_ITENS, R = C.ROTAS;
   const poe = r => (R[r] = R[r] || {v: C.IND_VOL.map(() => null), c: C.IND_COB.map(() => null), f: C.IND_FAT.map(() => null)});
   const rotasSv = (g, s) => Object.keys((p.DATA[g] || {})[s] || {});
-  const seg = [...Object.keys(p.DATA.AT).flatMap(s => rotasSv('AT', s)), ...rotasSv('AN', 'SV.AN.1')];
+  // AN22 (da SV.AN.2, mista) é SEGMENTADA na planilha do vendedor servida na Parte SG (cvSeg): entra com os dados da segmentada
+  const seg = [...Object.keys(p.DATA.AT).flatMap(s => rotasSv('AT', s)), ...rotasSv('AN', 'SV.AN.1'), 'AN22'];
   seg.forEach((r, j) => {
     const x = poe(r);
     C.IND_VOL.forEach((k, i) => { const m = 40 + 7 * i + j; x.v[i] = [m, Math.round(m * (0.2 + 0.05 * ((i + j) % 9))), m / 2, 2, m * 0.9]; });
     const a3 = C.IND_COB.indexOf('ARTD 3 SKUS');
     if(a3 >= 0) x.c[a3] = [6 + j % 3, 1 + j % 4];
   });
-  rotasSv('AN', 'SV.AN.2').forEach((r, j) => {
+  ['AN21', 'AN12'].forEach((r, j) => {
     const x = poe(r);
     for(const k of ['SPRITE INDIVIDUAL', 'B2B']) x.c[C.IND_COB.indexOf(k)] = [9 + j, 3 + j];
     x.f[C.IND_FAT.indexOf('B2B')] = [4000 + 100 * j, 1500];
   });
 }
 
+/* ajuste 2 do #93: rotas com o segmento diferente do da supervisão, como as 7 do dado real (A13-A16, P11, R11, G11) — a
+   AN12 é MISTA na SV.AN.1 (segmentada) e a AN22 é SEGMENTADA na SV.AN.2 (mista), no escoposRota da planilha do vendedor */
+const cvSeg = texto => { assert.ok(texto.includes('"escoposRota": {'));
+  return texto.replace('"escoposRota": {', '"escoposRota": {\n"AN12": {"segmento": "MISTA", "pagina": true},\n' +
+    '"AN22": {"segmento": "SEGMENTADA", "pagina": true},'); };
 describe('Parte SG — cards por segmento (mista x segmentada) e a AT fora do "puxa a média" (KO, 09/12/2026)', {skip: pular}, () => {
-  const PLS = SEG.lePlanilhas(DIR_JS), CV = CV_INV.lePlanilhaCv(DIR_JS), PL = CAD_INV.lePlanilha(DIR_JS);
+  comTrocaPadrao({'/js/caderno_planilha_cv.js': cvSeg});
+  const PLS = SEG.lePlanilhas(DIR_JS, cvSeg), CV = CV_INV.lePlanilhaCv(DIR_JS), PL = CAD_INV.lePlanilha(DIR_JS);
   const P_ = nome => JSON.parse(fs.readFileSync(path.join(DADOS[nome], 'payload.json'), 'utf-8'));
   const ABAS = ['ICS_GC', 'NOVOS_NEG', 'INCENTIVO', 'PREMIA'];
   const ESCOPOS = [['dir', {nivel: 'dir'}], [{perfil: 'gc', gc: 'AN'}, {nivel: 'gc', gc: 'AN'}],
@@ -17449,9 +17456,10 @@ describe('Parte SG — cards por segmento (mista x segmentada) e a AT fora do "p
       for(const a of ABAS){
         await filtra(page, {aba: a});
         const onde = `${JSON.stringify(entrar)} ${a}`;
-        // o seletor: só com os dois segmentos no escopo, padrão Mista
+        // o seletor: só com os dois segmentos no escopo, padrão = o segmento da própria unidade (SV.AN.1: Segmentada)
         const sgs = await page.$$eval('#abFil .sgB', b => b.map(x => x.dataset.seg + ':' + x.getAttribute('aria-pressed')));
-        assert.deepEqual(sgs, SEG.regras(P, PLS).temSeletor(a, esc) ? ['MISTA:true', 'SEGMENTADA:false'] : [], onde);
+        const Rr = SEG.regras(P, PLS), pd = Rr.padrao(a, esc);
+        assert.deepEqual(sgs, Rr.temSeletor(a, esc) ? [`MISTA:${pd === 'MISTA'}`, `SEGMENTADA:${pd === 'SEGMENTADA'}`] : [], onde);
         for(const sg of sgs.length ? ['MISTA', 'SEGMENTADA'] : [null]){
         const escS = sg ? {...esc, seg: sg} : esc, ondeS = sg ? `${onde} ${sg}` : onde;
         if(sg){ await page.click(`#abFil .sgB[data-seg="${sg}"]`);
@@ -17470,7 +17478,7 @@ describe('Parte SG — cards por segmento (mista x segmentada) e a AT fora do "p
         tab.push(`${onde}: ${e.map(x => x.key + (x.off ? '(off)' : '')).join(', ')}`);
         })(escS, ondeS);
         }
-        if(sgs.length) await page.click('#abFil .sgB[data-seg="MISTA"]');
+        if(sgs.length) await page.click(`#abFil .sgB[data-seg="${pd}"]`);
       }
     }
     // ICS GC da AT (segmentada): nenhum item de cobertura do painel, só os de volume da planilha; o da AN (mista) tem os de
@@ -17494,23 +17502,40 @@ describe('Parte SG — cards por segmento (mista x segmentada) e a AT fora do "p
     await ctx.close();
   });
 
-  test('item de um segmento só soma as rotas desse segmento: card = cascata (sem a supervisão do outro); Clientes e "x / n" seguem os itens', async () => {
+  test('cada rota soma no segmento DELA: card = cascata, Mista + Segmentada = todas as rotas; Clientes e "x / n" seguem os itens', async () => {
     const P = P_('seg'), R = SEG.regras(P, PLS);
     const {page, ctx, erros} = await abre('seg', {entrar: {perfil: 'gc', gc: 'AN'}});
-    // PERFETTI TT (só da mista) na AN: a SV.AN.1 (segmentada) fora da cascata e da soma; o card = Σ das linhas (+ notas)
+    // ajuste 2: cada rota pelo segmento DELA. PERFETTI TT (só da mista) na AN, "Mista": a linha da SV.AN.1 (segmentada) soma
+    // só a AN12 (mista) e a da SV.AN.2 (mista) só a AN21 (a AN22 é segmentada); o card = Σ das linhas (+ notas)
     await filtra(page, {aba: 'NOVOS_NEG'});
     const card = await page.$eval('#lista .ind[data-k="PERFETTI TT"] .cl', el => el.textContent);
     const g = await cascata(page, 'PERFETTI TT', 'NOVOS_NEG');
-    const svs = g.linhas.map(l => l.nome.split(' ·')[0]);
-    assert.ok(!svs.includes('SV.AN.1') && svs.includes('SV.AN.2'), svs.join(','));
+    const it = k => R.itens('NOVOS_NEG', {nivel: 'gc', gc: 'AN', seg: 'MISTA'}).find(d => d.key === k);
+    const somaSv = (k, sv, seg) => R.rotasItem('NOVOS_NEG', {nivel: 'sv', gc: 'AN', sv, seg}, it(k) ||
+      R.itens('NOVOS_NEG', {nivel: 'gc', gc: 'AN', seg}).find(d => d.key === k), Object.keys(P.DATA.AN[sv]))
+      .reduce((a, r) => a + (R.par(it(k) || {fonte: 'ind', chave: k}, r).meta || 0), 0);
+    const linha = (gv, sv) => gv.linhas.find(l => l.nome.startsWith(sv));
+    assert.equal(linha(g, 'SV.AN.1').meta, somaSv('PERFETTI TT', 'SV.AN.1', 'MISTA'));
+    assert.equal(linha(g, 'SV.AN.1').meta, R.par(it('PERFETTI TT'), 'AN12').meta);
+    assert.equal(linha(g, 'SV.AN.2').meta, R.par(it('PERFETTI TT'), 'AN21').meta);
     const esperadoMeta = SEG.esperado(P, PLS, 'NOVOS_NEG', {nivel: 'gc', gc: 'AN'}).find(x => x.key === 'PERFETTI TT').meta;
     assert.equal(somaMeta(g.linhas) + g.nota.reduce((a, n) => a + n.meta, 0), esperadoMeta);
     assert.match(card, new RegExp(`Meta ${esperadoMeta.toLocaleString('pt-BR')}`));
     await page.keyboard.press('Escape');
-    // CAMPARI (dos dois segmentos): todas as supervisões
-    const g2 = await cascata(page, 'CAMPARI', 'NOVOS_NEG');
-    assert.ok(g2.linhas.some(l => l.nome.startsWith('SV.AN.1')) && g2.linhas.some(l => l.nome.startsWith('SV.AN.2')));
+    // CAMPARI (dos dois segmentos): no modo escolhido, cada linha soma só as rotas daquele segmento; Mista + Segmentada =
+    // todas as rotas da AN com o item (nenhuma rota some de um total)
+    const gM = await cascata(page, 'CAMPARI', 'NOVOS_NEG');
     await page.keyboard.press('Escape');
+    await page.click('#abFil .sgB[data-seg="SEGMENTADA"]');
+    const gS = await cascata(page, 'CAMPARI', 'NOVOS_NEG');
+    await page.keyboard.press('Escape');
+    await page.click('#abFil .sgB[data-seg="MISTA"]');
+    const tot = gv => somaMeta(gv.linhas) + gv.nota.reduce((a, n) => a + n.meta, 0);
+    const todas = Object.values(P.DATA.AN).flatMap(o => Object.values(o)).map(n => n.indicators.CAMPARI)
+      .filter(b => b && !b.unavailable).reduce((a, b) => a + b.meta, 0);
+    assert.equal(tot(gM) + tot(gS), todas);
+    assert.equal(linha(gM, 'SV.AN.1').meta, P.DATA.AN['SV.AN.1'].AN12.indicators.CAMPARI.meta);
+    assert.equal(linha(gS, 'SV.AN.2').meta, P.DATA.AN['SV.AN.2'].AN22.indicators.CAMPARI.meta);
     // Clientes: os agrupadores = os cards de cobertura com lista de clientes da aba, na ordem
     const ks = await page.$$eval('#lista .ind[data-k]', els => els.map(e => e.dataset.k));
     await page.click('#btnClientes');
@@ -17595,7 +17620,7 @@ describe('Parte SG — cards por segmento (mista x segmentada) e a AT fora do "p
     }
   });
 
-  test('seletor Mista | Segmentada: só com os dois segmentos, padrão Mista, teclado, volta para Mista ao trocar de escopo; "x / n", Clientes e "puxa" seguem', async () => {
+  test('seletor Mista | Segmentada: só com os dois segmentos, padrão = o da unidade, teclado, volta ao padrão ao trocar de escopo; "x / n", Clientes e "puxa" seguem', async () => {
     const P = P_('seg'), R = SEG.regras(P, PLS);
     const {page, ctx, erros} = await abre('seg', {entrar: 'dir'});
     const sg = () => page.$$eval('#abFil .sgB', b => b.map(x => x.dataset.seg + ':' + x.getAttribute('aria-pressed')).join(','));
@@ -17637,7 +17662,7 @@ describe('Parte SG — cards por segmento (mista x segmentada) e a AT fora do "p
     const cli = await page.$$eval('#cliKs [data-k]', b => b.map(x => x.dataset.k));
     assert.ok(cli.length && cli.every(k => kS.includes(k)) && !cli.includes('PERFETTI TT'), cli.join(','));
     await page.keyboard.press('Escape');
-    // cascata do CAMPARI (dos dois segmentos) continua com as duas supervisões; Todos a Bordo Segmentada: o "x / n" conta os itens
+    // Todos a Bordo Segmentada: o "x / n" conta os itens
     await filtra(page, {aba: 'INCENTIVO'});
     await page.click('#abFil .sgB[data-seg="SEGMENTADA"]');
     await page.waitForFunction(() => document.querySelector('#abFil .sgB[data-seg="SEGMENTADA"]').getAttribute('aria-pressed') === 'true');
@@ -17652,8 +17677,23 @@ describe('Parte SG — cards por segmento (mista x segmentada) e a AT fora do "p
     await vaiPara(page, {perfil: 'gc', gc: 'AN'});
     await filtra(page, {aba: 'INCENTIVO'});
     assert.equal(await sg(), 'MISTA:true,SEGMENTADA:false');
-    // supervisões e rotas: sem seletor
+    // ajuste 2: supervisões com rotas dos dois segmentos também têm o seletor (nos incentivos; o ICS GC segue a gerência),
+    // com o padrão no segmento da PRÓPRIA supervisão: a SV.AN.1 (segmentada) abre em Segmentada, a SV.AN.2 (mista) em Mista
     await vaiPara(page, {perfil: 'sv', gc: 'AN', sv: 'SV.AN.1'});
+    for(const a of ABAS){ await filtra(page, {aba: a}); assert.equal(await sg(), a === 'ICS_GC' ? '' : 'MISTA:false,SEGMENTADA:true', a); }
+    await filtra(page, {aba: 'NOVOS_NEG'});
+    assert.deepEqual(await ks(), SEG.esperado(P, PLS, 'NOVOS_NEG', {nivel: 'sv', gc: 'AN', sv: 'SV.AN.1', seg: 'SEGMENTADA'}).map(x => x.key));
+    await page.click('#abFil .sgB[data-seg="MISTA"]');
+    assert.deepEqual(await ks(), SEG.esperado(P, PLS, 'NOVOS_NEG', {nivel: 'sv', gc: 'AN', sv: 'SV.AN.1', seg: 'MISTA'}).map(x => x.key));
+    await vaiPara(page, {perfil: 'sv', gc: 'AN', sv: 'SV.AN.2'});
+    await filtra(page, {aba: 'NOVOS_NEG'});
+    assert.equal(await sg(), 'MISTA:true,SEGMENTADA:false');
+    // de volta à SV.AN.1: o padrão dela (Segmentada), não a escolha de antes
+    await vaiPara(page, {perfil: 'sv', gc: 'AN', sv: 'SV.AN.1'});
+    await filtra(page, {aba: 'NOVOS_NEG'});
+    assert.equal(await sg(), 'MISTA:false,SEGMENTADA:true');
+    // rota sozinha: sem seletor (um segmento só, o dela)
+    await vaiPara(page, {perfil: 'rota', gc: 'AN', rota: 'AN12'});
     for(const a of ABAS){ await filtra(page, {aba: a}); assert.equal(await sg(), '', a); }
     assert.deepEqual(erros, []);
     await ctx.close();
@@ -17662,7 +17702,8 @@ describe('Parte SG — cards por segmento (mista x segmentada) e a AT fora do "p
   test('360/390/1000/1440 px: sem rolagem lateral nem erro no console nas quatro abas (Diretoria, AT, AN e SV.AN.1; Mista e Segmentada)', async () => {
     for(const largura of [360, 390, 1000, 1440]){
       const {page, ctx, erros} = await abre('seg', {entrar: 'dir', largura});
-      for(const entrar of [null, {perfil: 'gc', gc: 'AT'}, {perfil: 'gc', gc: 'AN'}, {perfil: 'sv', gc: 'AN', sv: 'SV.AN.1'}]){
+      for(const entrar of [null, {perfil: 'gc', gc: 'AT'}, {perfil: 'gc', gc: 'AN'}, {perfil: 'sv', gc: 'AN', sv: 'SV.AN.1'},
+        {perfil: 'sv', gc: 'AN', sv: 'SV.AN.2'}]){
         if(entrar) await vaiPara(page, entrar);
         for(const a of ABAS){
           await page.click(`.tab[data-g="${a}"]`);
