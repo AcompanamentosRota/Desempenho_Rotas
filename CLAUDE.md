@@ -336,8 +336,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   erro só NaN/inf ou Real negativo. O front lê desde a Etapa 8c (bloco "Evolução contra o mês anterior" da Executiva).
   `PRE_VENDA` e `MES_ANT_CHEIO` (Caderno de Vendas, Frente 2, 19/11/2026; `gerador/caderno.py`, README "Pré-venda e mês
   anterior fechado"): duas chaves opcionais do payload (eram as duas últimas até a `CADERNO_ITENS`), DEPOIS da `MES_ANTERIOR` e fora de `CHAVES_PAYLOAD`.
-  **Nenhuma tela lê ainda** — o front as ignora, como já ignora `negHoje`; são para o Caderno por gerência e supervisão
-  (colunas "Pré-venda" e "Real do mês anterior"). Forma: `PRE_VENDA` = `{DATA, IND_VOL, IND_COB, ROTAS}` e
+  Quem lê: a coluna **Pré-v.** do Caderno (`PRE_VENDA`). A **`MES_ANT_CHEIO` não tem mais leitor no front** desde
+  09/12/2026 (a coluna "R. M.A" saiu do Caderno, decisão da Karen); a chave continua no payload e o gerador não muda. Forma: `PRE_VENDA` = `{DATA, IND_VOL, IND_COB, ROTAS}` e
   `MES_ANT_CHEIO` = `{MES_LABEL, TOTAL_DIAS_UTEIS, IND_VOL, IND_COB, ROTAS}`, com
   `ROTAS: {rota: {"v": [6 valores], "c": [16 valores]}}`. `IND_VOL` (`M.INDICADORES_CADERNO_VOL`: os 5 macros + Del
   Valle Frut) e `IND_COB` (`M.INDICADORES_CADERNO_COB`: os 13 do ICS GC / Novos Negócios + as 3 chaves INC) são tabelas
@@ -1073,8 +1073,14 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   sai dela): **`FOCO`** no **KS TT** (Boteco, Padarias, Restaurante e Lanchonete, R-COB-04/R-COB-11) e **`FOCO 600`**
   na **CERVEJAS 600ML RETORNAVEL** (Bar/Boteco, Lanchonete, Restaurante, Adegas e Outros canais). Nenhum outro item
   tem tag.
-  **Tabela do cartão**, 9 colunas (`CAD_COLS`): **Unid. · R. M.A · Meta · Real · Dif · % · Tend. % (volume) ou Ritmo
-  (cobertura) · Pré-v. · Meta dia**. A **Plan. Dia SAIU**. A última chama-se **Meta dia** desde 27/11/2026 (era
+  **Tabela do cartão**, 8 colunas (`CAD_COLS`): **Unid. · Meta · Real · Dif · % · Tend. % (volume) ou Ritmo
+  (cobertura) · Pré-v. · Meta dia**. A **Plan. Dia SAIU** e a **R. M.A** (real do mês anterior inteiro, `MES_ANT_CHEIO`)
+  **saiu em 09/12/2026** (KO; tela, PDF e impressão, folhas de GC e SV e o placar do vendedor; a largura dela foi para as
+  outras colunas pela mesma `colunas()`; altura do cartão, cartões por folha e nº de páginas iguais; rodapé sem a
+  definição dela e com "Pré-v. = último dia com faturamento antes de hoje", a do PR #78). Antes x depois de fronts com
+  a R. M.A: `CAD_INV.tiraRma` (resultado do `montaCaderno`/`cadernoCompleto`) e `CAD_INV.semRmaHtml` (HTML do
+  `#cadFolhas`, nos dois lados); com dado real, o bloco "Caderno sem a coluna R. M.A" do `conferencia_real.test.js`
+  (contra `b5ada6c`). A última chama-se **Meta dia** desde 27/11/2026 (era
   "Dia"; `META DIA` com o `text-transform`, numa linha só — o peso da coluna sai do rótulo, então ela alarga e nada é
   cortado), e por isso o `DEFINICOES` do rodapé perdeu o `Dia = meta do dia ·`. **A tabela não tem GRADE** (mesma
   decisão): `.cadTab th`, `.cadTab td` e `th.cadUn` com `border:0` — o padding (`2px`, inalterado) e os fundos é que
@@ -1085,12 +1091,12 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   Cabeçalhos centralizados (Unid. à esquerda), números à direita.
   A **1ª linha é o TOTAL** (`tr.tot`, fundo `#d9d9d9`), depois as unidades em zebra `#f1f1f1`/branco. O **% da
   unidade atrás** vai em `td.pct.atras` (fundo preto, letra branca) — em todas as linhas, TOTAL incluído. Unidade sem
-  o indicador = `td.cadSemMeta` com `colspan=5` ("sem meta") no lugar de Meta…Tend.; R. M.A e Pré-v. continuam com o
-  valor que tinham e a Dia fica vazia. Larguras por `table-layout:fixed` + `<col>` em %, calculadas em `colunas()`
+  o indicador = `td.cadSemMeta` com `colspan=5` ("sem meta") no lugar de Meta…Tend.; a Pré-v. continua com o
+  valor que tinha e a Dia fica vazia. Larguras por `table-layout:fixed` + `<col>` em %, calculadas em `colunas()`
   pelo **maior texto da folha** em cada coluna (a Unid. alarga com o rótulo; nada é cortado, nada vira reticências).
   **De onde vem cada coluna**: tudo de `NUCLEO.agrega(P, rotas, nodo).ind[k]` (o `b`), de `NUCLEO.metaDiaCobertura` e
-  das duas chaves do PR 1 — **nunca** de `metricas()`, `realOnline()`, `onlineVol()`, `volCliOnline()` nem de `ONLINE`
-  (R-BO-06: o Caderno é MATINAL). Volume: R. M.A = `MES_ANT_CHEIO.ROTAS[r].v[i]`, Meta `b.meta`, Real `b.real`,
+  da `PRE_VENDA` — **nunca** de `metricas()`, `realOnline()`, `onlineVol()`, `volCliOnline()` nem de `ONLINE`
+  (R-BO-06: o Caderno é MATINAL). Volume: Meta `b.meta`, Real `b.real`,
   Dif `b.real − b.meta`, % `b.real/b.meta`, Tend. % `b.pctTendencia`, Pré-v. `PRE_VENDA.ROTAS[r].v[i]`,
   Dia `b.metaDia`. Cobertura: o mesmo com `.c[i]`, `Ritmo = (b.real/b.meta)/(PACE_ONTEM_PCT/100)×100` (dos valores
   CRUS, nunca `b.pct` nem `b.onPace`) e Dia por `metaDiaCobertura(b, TOTAL_DIAS_UTEIS)`. `i` = posição do indicador
@@ -1142,7 +1148,7 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   0), com a forma do `NUCLEO.agrega` para as células saírem pelo MESMO caminho — Tend. % = Σtendência ÷ Σmeta, e o
   `gap` da cobertura pela conta do `agrega` (teto(Meta x DIA_HOJE / T) − Real) para a `metaDiaCobertura` responder
   igual. Faturamento (B2B em R$): **R$ inteiro**, Ritmo como a cobertura (premissa declarada), Meta dia vazia, e sem
-  R. M.A / Pré-v. (o B2B não está na `PRE_VENDA`/`MES_ANT_CHEIO`). Fechamento: Tend., Ritmo e Meta dia em "—".
+  Pré-v. (o B2B não está na `PRE_VENDA`). Fechamento: Tend., Ritmo e Meta dia em "—".
   **Sem dado** (payload sem `CADERNO_ITENS`, item fora do `IND_*`, ou todas as rotas `null`): o cartão aparece com as
   células vazias e `CAD_SEM_DADO` ("sem dado") no lugar do %, sem erro e sem quebrar a folha — nunca valor simulado.
   É DIFERENTE de "sem meta", que é o indicador do painel indisponível.
@@ -1257,7 +1263,7 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   **Itens** = cargo CONSULTOR do `CAD_PLANILHA_CV.itens` + cargo TODOS do `CAD_PLANILHA.itens`, pelo segmento, pela MESMA
   `cadCartoesDe` (ordem dos programas do `CAD_PLANILHA.ordemProgramas`; o arquivo do vendedor não traz a sua); só VOLUME,
   FATURAMENTO e COBERTURA (Venda Zero fora).
-  **Placar (esquerda, repetido em toda folha)**: blocos Volume, Faturamento, Cobertura; colunas R. M.A · Meta · Real · Dif ·
+  **Placar (esquerda, repetido em toda folha)**: blocos Volume, Faturamento, Cobertura; colunas (sem a R. M.A desde 09/12/2026) Meta · Real · Dif ·
   % · Tend. (cobertura: Ritmo) · Pré-v. · Meta dia; ▼ atrás / △ no ritmo ao lado do % pelo `atras` da linha. **Cada
   célula = a da linha da rota no cartão da folha da SUPERVISÃO**: `montaCaderno(P, {nivel:'sv', gc, sv, cartoes})` com os
   itens do consultor, e o placar lê a linha `cod === rota` de cada cartão — nenhuma conta nova (memo por sv+segmento).

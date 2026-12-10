@@ -12540,20 +12540,21 @@ describe('Parte AR — Caderno de Vendas: montaCaderno (função pura, sem naveg
     assert.ok(!cf.apoio.some(t => /Corridos|Restantes/.test(t)), 'sem Corridos nem Restantes');
   });
 
-  test('(3) as 9 colunas do cartão, na ordem; a Plan. Dia saiu e o rótulo Tend. %/Ritmo segue o tipo', () => {
+  test('(3) as 8 colunas do cartão, na ordem; a Plan. Dia e a R. M.A saíram e o rótulo Tend. %/Ritmo segue o tipo', () => {
     const m = monta(payloadCad('normal'), {nivel: 'gc', gc: 'G2'});
     const [vol, cob] = m.folhas;
     assert.deepEqual(vol.colunas.map(c => [c.chave, c.rotulo]),
-      [['un', 'Unid.'], ['ma', 'R. M.A'], ['meta', 'Meta'], ['real', 'Real'], ['dif', 'Dif'],
+      [['un', 'Unid.'], ['meta', 'Meta'], ['real', 'Real'], ['dif', 'Dif'],
        ['pct', '%'], ['tend', 'Tend. %'], ['pv', 'Pré-v.'], ['dia', 'Meta dia']]);
     assert.deepEqual(cob.colunas.map(c => c.rotulo),
-      ['Unid.', 'R. M.A', 'Meta', 'Real', 'Dif', '%', 'Ritmo', 'Pré-v.', 'Meta dia']);
+      ['Unid.', 'Meta', 'Real', 'Dif', '%', 'Ritmo', 'Pré-v.', 'Meta dia']);
     assert.ok(!m.folhas.some(f => f.colunas.some(c => /Plan/i.test(c.rotulo))), 'a coluna Plan. Dia saiu');
-    // cada linha tem 8 células de número (as 9 colunas menos a Unid.) e a largura é proporcional ao maior texto
+    assert.ok(!m.folhas.some(f => f.colunas.some(c => c.chave === 'ma' || /M\.A/.test(c.rotulo))), 'a coluna R. M.A saiu (09/12/2026)');
+    // cada linha tem 7 células de número (as 8 colunas menos a Unid.) e a largura é proporcional ao maior texto
     let n = 0;
     for(const f of m.folhas){
       assert.ok(f.colunas.every(c => c.peso > 0), `${f.tipo}: peso de cada coluna`);
-      for(const c of f.cartoes) for(const l of c.linhas){ assert.equal(l.cels.length, 8); n++; }
+      for(const c of f.cartoes) for(const l of c.linhas){ assert.equal(l.cels.length, 7); n++; }
     }
     assert.ok(n > 40, `linhas conferidas: ${n}`);
     // a coluna Unid. alarga com o rótulo: na supervisão (rótulos com o nome do consultor) ela pesa mais que na
@@ -12593,7 +12594,7 @@ describe('Parte AR — Caderno de Vendas: montaCaderno (função pura, sem naveg
       const b = ((p.DATA.G2[Object.keys(p.DATA.G2).find(sv => p.DATA.G2[sv][r])][r].indicators) || {})['INC EISENBAHN 600ML'];
       return a + (b && !b.unavailable ? (b.meta || 0) : 0);
     }, 0);
-    assert.equal(e600.linhas[0].cels[1].txt, String(Math.round(metaInc)), 'a Meta do cartão = a do indicador INC');
+    assert.equal(e600.linhas[0].cels[0].txt, String(Math.round(metaInc)), 'a Meta do cartão = a do indicador INC');
     // um cartão por par fonte+chave: nada repetido na folha
     for(const tipo of ['vol', 'cob']){
       const cs = cartoesDe(g2, tipo);
@@ -12679,12 +12680,12 @@ describe('Parte AR — Caderno de Vendas: montaCaderno (função pura, sem naveg
     // volume (itv): Meta, Real e Dif dos valores crus
     const metaV = somaItem('v', 'IND_VOL', 'SUCOS', 0), realV = somaItem('v', 'IND_VOL', 'SUCOS', 1);
     const linhaV = cel('vol', 'SUCOS').TOTAL;
-    assert.equal(linhaV[1], fmt(Math.round(metaV * 10) / 10, 1), 'Meta do item de volume');
-    assert.equal(linhaV[2], fmt(Math.round(realV * 10) / 10, 1), 'Real do item de volume');
-    assert.equal(linhaV[3], fmt(Math.round((realV - metaV) * 10) / 10, 1), 'Dif dos valores crus');
+    assert.equal(linhaV[0], fmt(Math.round(metaV * 10) / 10, 1), 'Meta do item de volume');
+    assert.equal(linhaV[1], fmt(Math.round(realV * 10) / 10, 1), 'Real do item de volume');
+    assert.equal(linhaV[2], fmt(Math.round((realV - metaV) * 10) / 10, 1), 'Dif dos valores crus');
     /* o sintético do back-end só traz dado dos agrupadores que ele simula (aqui, SUCOS e DEL VALLE FRUT), então a
        cobertura e o faturamento dos itens recebem valores INJETADOS, determinísticos, só para travar o formato:
-       cobertura inteira com Ritmo, faturamento em R$ inteiro e sem R. M.A / Pré-v. / Meta dia. */
+       cobertura inteira com Ritmo, faturamento em R$ inteiro e sem Pré-v. / Meta dia. */
     const q = JSON.parse(JSON.stringify(p));
     const iFini = q.CADERNO_ITENS.IND_COB.indexOf('FINI'), iB2b = q.CADERNO_ITENS.IND_FAT.indexOf('B2B');
     rotas.forEach((r, n) => {
@@ -12697,25 +12698,25 @@ describe('Parte AR — Caderno de Vendas: montaCaderno (função pura, sem naveg
     const n = rotas.length;
     const metaC = rotas.reduce((a2, _r, i) => a2 + 10 + i, 0), realC = rotas.reduce((a2, _r, i) => a2 + 6 + i, 0);
     const linhaC = cel2('cob', 'FINI').TOTAL;
-    assert.equal(linhaC[1], fmt(metaC, 0), 'Meta da cobertura inteira');
-    assert.equal(linhaC[2], fmt(realC, 0), 'Real da cobertura inteiro');
-    assert.equal(linhaC[5], Math.round(realC / metaC / (q.PACE_ONTEM_PCT / 100) * 100) + '%', 'Ritmo');
+    assert.equal(linhaC[0], fmt(metaC, 0), 'Meta da cobertura inteira');
+    assert.equal(linhaC[1], fmt(realC, 0), 'Real da cobertura inteiro');
+    assert.equal(linhaC[4], Math.round(realC / metaC / (q.PACE_ONTEM_PCT / 100) * 100) + '%', 'Ritmo');
     // Meta dia da cobertura: a conta da caixa dos cards (gap, ou teto(Meta / dias úteis)) — nenhuma fórmula nova
     const gap = Math.max(0, Math.ceil(metaC * q.DIA_HOJE / q.TOTAL_DIAS_UTEIS) - realC);
-    assert.equal(linhaC[7], fmt(gap > 0 ? gap : Math.ceil(metaC / q.TOTAL_DIAS_UTEIS), 0), 'Meta dia da cobertura');
-    // faturamento (itf): R$ INTEIRO, sem R. M.A, sem Pré-v. e sem Meta dia (o B2B não está nas duas chaves)
+    assert.equal(linhaC[6], fmt(gap > 0 ? gap : Math.ceil(metaC / q.TOTAL_DIAS_UTEIS), 0), 'Meta dia da cobertura');
+    // faturamento (itf): R$ INTEIRO, sem Pré-v. e sem Meta dia (o B2B não está na PRE_VENDA)
     const metaF = rotas.reduce((a2, _r, i) => a2 + 1000.4 + i, 0);
     const realF = rotas.reduce((a2, _r, i) => a2 + 1500.6 + i, 0);
     const fatTot = cartoesDe(m2, 'vol').find(c => c.k === 'B2B' && c.fonte === 'itf');
     assert.ok(fatTot, 'o B2B de faturamento sai no FIM da folha de Volume (R-BO-12 g)');
     assert.equal(cartoesDe(m2, 'vol').at(-1).fonte, 'itf', 'o faturamento é o último cartão do Volume');
     const lf = celsPorUn(fatTot).TOTAL;
-    assert.equal(lf[1], 'R$ ' + fmt(Math.round(metaF), 0), 'Meta em R$ inteiro');
-    assert.equal(lf[2], 'R$ ' + fmt(Math.round(realF), 0), 'Real em R$ inteiro');
-    assert.equal(lf[3], 'R$ ' + fmt(Math.round(realF - metaF), 0), 'Dif em R$ inteiro, dos valores crus');
-    assert.equal(lf[0], '', 'o faturamento não tem R. M.A');
-    assert.equal(lf[6], '', 'o faturamento não tem Pré-v.');
-    assert.equal(lf[7], '', 'o faturamento não tem Meta dia');
+    assert.equal(lf[0], 'R$ ' + fmt(Math.round(metaF), 0), 'Meta em R$ inteiro');
+    assert.equal(lf[1], 'R$ ' + fmt(Math.round(realF), 0), 'Real em R$ inteiro');
+    assert.equal(lf[2], 'R$ ' + fmt(Math.round(realF - metaF), 0), 'Dif em R$ inteiro, dos valores crus');
+    assert.equal(lf.length, 7, 'sete células: a R. M.A saiu');
+    assert.equal(lf[5], '', 'o faturamento não tem Pré-v.');
+    assert.equal(lf[6], '', 'o faturamento não tem Meta dia');
     assert.ok(n > 0);
   });
 
@@ -12736,15 +12737,15 @@ describe('Parte AR — Caderno de Vendas: montaCaderno (função pura, sem naveg
       assert.equal(c.situacao, '', `${c.k}: sem caixa de situação`);
       for(const l of c.linhas){
         assert.equal(l.semDado, true, `${c.k}/${l.cod}: linha sem dado`);
-        // as cinco do meio e a Meta dia ficam vazias; R. M.A e Pré-v. não dependem desta chave
-        assert.deepEqual([1, 2, 3, 4, 5, 7].map(i => l.cels[i].txt), ['', '', '', '', '', ''], `${c.k}/${l.cod}`);
+        // as cinco do meio e a Meta dia ficam vazias; a Pré-v. não depende desta chave
+        assert.deepEqual([0, 1, 2, 3, 4, 6].map(i => l.cels[i].txt), ['', '', '', '', '', ''], `${c.k}/${l.cod}`);
       }
     }
     /* o cartão do PAINEL nunca vira "sem dado" (ele pode estar "sem meta" naquele escopo, que é outra coisa:
        o sintético não tem Cervejas na AT). Pelo menos um macro continua com números. */
     for(const c of painel) for(const l of c.linhas)
       assert.equal(!!l.semDado, false, `${c.k}/${l.cod}: o cartão do painel não é "sem dado"`);
-    assert.ok(painel.some(c => c.linhas[0].cels[1].txt !== ''), 'algum macro do painel segue com números');
+    assert.ok(painel.some(c => c.linhas[0].cels[0].txt !== ''), 'algum macro do painel segue com números');
   });
 
 
@@ -12755,30 +12756,30 @@ describe('Parte AR — Caderno de Vendas: montaCaderno (função pura, sem naveg
     const cels = (tipo, rot) => celsPorUn(cartoesDe(m, tipo).find(c => c.rotulo === rot));
     const v = cels('vol', 'CERV')[rota];
     // Meta 1,25 e Real 2,00: Dif = arredonda(2 - 1,25) = 0,8 (a conta errada, 2,0 - 1,3, daria 0,7)
-    assert.deepEqual([v[1], v[2], v[3]], ['1,3', '2,0', '0,8'], 'volume com uma casa e Dif dos valores crus');
-    assert.equal(v[4], '160,0%', '% dos valores crus (a conta errada daria 153,8%)');
+    assert.deepEqual([v[0], v[1], v[2]], ['1,3', '2,0', '0,8'], 'volume com uma casa e Dif dos valores crus');
+    assert.equal(v[3], '160,0%', '% dos valores crus (a conta errada daria 153,8%)');
     const c = cels('cob', 'KAPO')[rota];
     // Meta 10,5 e Real 12: Dif = arredonda(1,5) = 2 (a conta errada, 12 - 11, daria 1)
-    assert.deepEqual([c[1], c[2], c[3]], ['11', '12', '2'], 'cobertura inteira e Dif dos valores crus');
-    assert.equal(c[4], '114,3%', '% dos valores crus');
+    assert.deepEqual([c[0], c[1], c[2]], ['11', '12', '2'], 'cobertura inteira e Dif dos valores crus');
+    assert.equal(c[3], '114,3%', '% dos valores crus');
   });
 
-  test('(6) payload sem PRE_VENDA e sem MES_ANT_CHEIO: as duas colunas vazias, as folhas desenham', () => {
+  test('(6) payload sem PRE_VENDA e sem MES_ANT_CHEIO: a Pré-v. vazia, sem a R. M.A, as folhas desenham', () => {
     const m = monta(payloadCad('semcad'), {nivel: 'gc', gc: 'G2'});
     let n = 0;
     for(const f of m.folhas){
       assert.ok(f.cartoes.length > 0, f.tipo);
-      assert.deepEqual(f.colunas.map(c => c.chave).filter(c => c === 'ma' || c === 'pv'), ['ma', 'pv'],
-        'as colunas não somem');
+      assert.deepEqual(f.colunas.map(c => c.chave).filter(c => c === 'ma' || c === 'pv'), ['pv'],
+        'a Pré-v. não some; a R. M.A não existe');
       for(const c of f.cartoes) for(const l of c.linhas){
-        assert.equal(l.cels[0].txt, '', `${f.tipo}/${c.rotulo}/${l.cod}: R. M.A`);
-        assert.equal(l.cels[6].txt, '', `${f.tipo}/${c.rotulo}/${l.cod}: Pré-v.`);
+        assert.equal(l.cels.length, 7, `${f.tipo}/${c.rotulo}/${l.cod}: sete células`);
+        assert.equal(l.cels[5].txt, '', `${f.tipo}/${c.rotulo}/${l.cod}: Pré-v.`);
         n++;
       }
     }
     assert.ok(n > 40);
     const comChaves = monta(payloadCad('normal'), {nivel: 'gc', gc: 'G2'});
-    assert.ok(cartoesDe(comChaves, 'vol').some(c => c.linhas[0].cels[0].txt !== '' || c.linhas[0].cels[6].txt !== ''));
+    assert.ok(cartoesDe(comChaves, 'vol').some(c => c.linhas[0].cels[5].txt !== ''));
   });
 
   test('(7) indicador fora da tabela de índice (IND_VOL com um nome a menos): célula vazia, sem erro', () => {
@@ -12787,8 +12788,8 @@ describe('Parte AR — Caderno de Vendas: montaCaderno (função pura, sem naveg
     const m = monta(p, {nivel: 'gc', gc: 'G2'});
     const vol = cartoesDe(m, 'vol');
     const still = vol.find(c => c.rotulo === 'STILL'), refri = vol.find(c => c.rotulo === 'REFRI');
-    for(const l of still.linhas) assert.equal(l.cels[6].txt, '', `STILL/${l.cod}: Pré-v. vazia`);
-    assert.ok(still.linhas[0].cels[0].txt !== '' || refri.linhas[0].cels[6].txt !== '', 'as outras colunas ficaram');
+    for(const l of still.linhas) assert.equal(l.cels[5].txt, '', `STILL/${l.cod}: Pré-v. vazia`);
+    assert.ok(still.linhas[0].cels[0].txt !== '' || refri.linhas[0].cels[5].txt !== '', 'as outras colunas ficaram');
   });
 
   test('(8) unidades: TOTAL primeiro, rótulos com o primeiro nome, Neutraliza por último e as virtuais no TOTAL', () => {
@@ -12799,7 +12800,7 @@ describe('Parte AR — Caderno de Vendas: montaCaderno (função pura, sem naveg
     assert.match(m.rotulosUnidades[0], /^I31 · \S/, 'rota + primeiro nome do consultor');
     const c = cartoesDe(m, 'vol').find(x => x.rotulo === 'REFRI');
     assert.equal(c.linhas[0].cod, 'TOTAL', 'o TOTAL é a 1ª linha');
-    assert.notEqual(c.linhas[0].cels[2].txt, c.linhas[1].cels[2].txt, 'a virtual soma no TOTAL');
+    assert.notEqual(c.linhas[0].cels[1].txt, c.linhas[1].cels[1].txt, 'a virtual soma no TOTAL');
     assert.ok(m.folhas[0].notas.some(t => /^REFRI · Inclui rotas virtuais: Meta .+ · Real /.test(t)),
       `nota das virtuais: ${m.folhas[0].notas.join(' | ')}`);
     // a supervisão das rotas ocultas das EV* não vira linha, mas fica no TOTAL da gerência (nota própria)
@@ -12828,9 +12829,9 @@ describe('Parte AR — Caderno de Vendas: montaCaderno (função pura, sem naveg
       assert.equal(c.situacao, '', `${f.tipo}/${c.rotulo}: sem ATRÁS/NO RITMO no fechamento`);
       for(const l of c.linhas){
         if(l.semMeta) continue;                       // indicador indisponível nessas rotas
-        assert.equal(l.cels[5].txt, '—', `${f.tipo}/${c.rotulo}/${l.cod}: Tend. %/Ritmo`);
-        assert.equal(l.cels[7].txt, '—', `${f.tipo}/${c.rotulo}/${l.cod}: Dia`);
-        assert.match(l.cels[4].txt, /^(—|[\d.,]+%)$/, `${f.tipo}/${c.rotulo}/${l.cod}: %`);
+        assert.equal(l.cels[4].txt, '—', `${f.tipo}/${c.rotulo}/${l.cod}: Tend. %/Ritmo`);
+        assert.equal(l.cels[6].txt, '—', `${f.tipo}/${c.rotulo}/${l.cod}: Dia`);
+        assert.match(l.cels[3].txt, /^(—|[\d.,]+%)$/, `${f.tipo}/${c.rotulo}/${l.cod}: %`);
         assert.equal(l.atras, null, `${f.tipo}/${c.rotulo}/${l.cod}: sem marca de atrás no fechamento`);
         n++;
       }
@@ -12849,10 +12850,10 @@ describe('Parte AR — Caderno de Vendas: montaCaderno (função pura, sem naveg
         const t = c.linhas[0];
         assert.equal(c.pct, t.pct, `${f.tipo}/${c.rotulo}: o % do cartão é o do TOTAL`);
         if(t.semMeta){ assert.equal(c.situacao, '', `${f.tipo}/${c.rotulo}: sem indicador, sem situação`); continue; }
-        const meta = Number(t.cels[1].txt.replace(/\./g, '').replace(',', '.'));
+        const meta = Number(t.cels[0].txt.replace(/\./g, '').replace(',', '.'));
         if(!meta){ assert.equal(c.situacao, '', `${f.tipo}/${c.rotulo}: meta 0, sem situação`); continue; }
         // a marca na linha segue a mesma regra do cartão: % em fundo preto = unidade atrás
-        const esperada = vol ? /%$/.test(t.cels[5].txt) : /%$/.test(t.cels[5].txt);
+        const esperada = vol ? /%$/.test(t.cels[4].txt) : /%$/.test(t.cels[4].txt);
         assert.ok(esperada || c.situacao === '', `${f.tipo}/${c.rotulo}: situação sem Tend./Ritmo`);
         assert.equal(c.situacao === 'atras', t.atras === true, `${f.tipo}/${c.rotulo}: caixa x marca da linha`);
       }
@@ -13002,11 +13003,12 @@ describe('Parte AR — Caderno de Vendas: montaCaderno (função pura, sem naveg
             assert.deepEqual(Object.keys(porCod).sort(), linhasAntes.map(l => l.cod).sort(),
               `${onde}/${tipo}/${bl.rotulo}: as mesmas unidades`);
             for(const l of linhasAntes){
-              // a 9ª célula do antes é a Plan. Dia, que saiu; as 8 primeiras têm de bater uma a uma
+              /* a 9ª célula do antes é a Plan. Dia, que saiu; a 1ª é a R. M.A (Real M.A), que saiu em 09/12/2026;
+                 as 7 do meio têm de bater uma a uma */
               assert.equal(l.cels[8].txt, '', `${onde}/${tipo}/${bl.rotulo}/${l.cod}: a Plan. Dia era vazia`);
-              assert.deepEqual(porCod[l.cod], l.cels.slice(0, 8).map(c => c.txt),
-                `${onde}/${tipo}/${bl.rotulo}/${l.cod}: as 8 colunas de número`);
-              celulas += 8; unidades++;
+              assert.deepEqual(porCod[l.cod], l.cels.slice(1, 8).map(c => c.txt),
+                `${onde}/${tipo}/${bl.rotulo}/${l.cod}: as 7 colunas de número`);
+              celulas += 7; unidades++;
             }
           }
         }
@@ -13092,7 +13094,8 @@ describe('Parte AR — Caderno de Vendas: montaCaderno (função pura, sem naveg
         const alvos = [{nivel: 'gc', gc}, ...CAD_INV.svsComFolha(p, gc).map(sv => ({nivel: 'sv', gc, sv}))];
         for(const e of alvos){
           escopos++;
-          const a = puro(velho.montaCaderno(vigiaCad(p), e)), b = puro(novo.montaCaderno(vigiaCad(p), e));
+          // a R. M.A saiu em 09/12/2026: o lado de antes perde essa coluna e o resto tem de bater
+          const a = CAD_INV.tiraRma(puro(velho.montaCaderno(vigiaCad(p), e))), b = puro(novo.montaCaderno(vigiaCad(p), e));
           const onde = `${nome}/${e.gc}${e.sv ? '/' + e.sv : ''}`;
           // o escopo, as unidades e o cabeçalho não mudaram: a planilha só decide QUAIS cartões a folha tem
           assert.deepEqual(b.unidades, a.unidades, `${onde}: as unidades`);
@@ -13302,15 +13305,15 @@ describe('Parte AR — Caderno de Vendas no navegador', {skip: pular}, () => {
     assert.equal(html[0], html[1], 'o Caderno não lê o online');
   });
 
-  test('(20) payload sem as duas chaves novas: desenha sem erro no console e com as colunas vazias', async () => {
+  test('(20) payload sem as duas chaves novas: desenha sem erro no console e com a Pré-v. vazia', async () => {
     const {page, ctx, erros} = await abreCaderno('semcad');
     const f = await page.evaluate(CAD_INV.LE_CAD);
     assert.ok(f.length >= 2, `pelo menos a folha de Volume e a de Cobertura (${f.length})`);
     for(const folha of f){
-      assert.deepEqual([folha.colunas[1], folha.colunas[7]], ['R. M.A', 'Pré-v.'], 'as colunas não somem');
+      assert.deepEqual(folha.colunas, CAD_INV.COLUNAS[folha.tipo], 'a Pré-v. não some; a R. M.A não existe');
       for(const c of folha.cartoes) for(const l of c.linhas){
-        const pv = l.semMeta ? l.cels[2].txt : l.cels[6].txt;
-        assert.deepEqual([l.cels[0].txt, pv], ['', ''], `${folha.tipo}/${c.rotulo}/${l.cod}`);
+        const pv = l.semMeta ? l.cels[1].txt : l.cels[5].txt;
+        assert.equal(pv, '', `${folha.tipo}/${c.rotulo}/${l.cod}`);
       }
     }
     assert.equal(f[0].apoio[3], 'Pré-venda: —');
@@ -13505,7 +13508,7 @@ describe('Parte AR — Caderno de Vendas no navegador', {skip: pular}, () => {
       r.out.forEach((pg, i) => {
         const onde = `${gc} página ${i + 1}/${n} (${pg.chave})`;
         assert.ok(pg.cab, `${onde}: cabeçalho da folha`);
-        assert.equal(pg.th, 9, `${onde}: as 9 colunas do cartão`);
+        assert.equal(pg.th, 8, `${onde}: as 8 colunas do cartão (a R. M.A saiu)`);
         assert.equal(pg.folio, `Folha ${i + 1} de ${n}`, `${onde}: rodapé`);
         assert.equal(pg.altura, pg.alt, `${onde}: a altura desenhada é a do modelo`);
         assert.equal(pg.alt, 1123, `${onde}: A4 retrato (nenhum cartão maior que a página)`);
@@ -13730,11 +13733,14 @@ describe('Parte AR — Caderno de Vendas no navegador', {skip: pular}, () => {
       assert.deepEqual(r.fundos.zebra, ['rgb(241, 241, 241)'], `${onde}: o zebrado`);
       for(const x of r.fundos.pct) assert.equal(x, 'rgb(17, 17, 17) / rgb(255, 255, 255)', `${onde}: % em preto`);
       // (f) o rótulo da coluna e o rodapé
-      assert.equal(r.rotulos[8], 'Meta dia', `${onde}: o rótulo da 9ª coluna`);
-      assert.equal(r.maiusculas[8], 'uppercase', `${onde}: o cabeçalho em caixa alta (META DIA)`);
+      assert.equal(r.rotulos[7], 'Meta dia', `${onde}: o rótulo da 8ª coluna`);
+      assert.ok(!r.rotulos.includes('R. M.A'), `${onde}: a coluna R. M.A saiu`);
+      assert.equal(r.maiusculas[7], 'uppercase', `${onde}: o cabeçalho em caixa alta (META DIA)`);
       assert.ok(!r.rotulos.includes('Dia'), `${onde}: nenhuma coluna chamada só "Dia"`);
       assert.ok(!/Dia = meta do dia/.test(r.def), `${onde}: o rodapé ainda define a Dia: ${r.def}`);
       assert.match(r.def, /^Dif = Real − Meta · % = Real ÷ Meta/, `${onde}: as definições do rodapé`);
+      assert.ok(r.def.startsWith(CAD_INV.DEFINICOES), `${onde}: o rodapé novo (sem a R. M.A, Pré-v. do PR #78): ${r.def}`);
+      assert.ok(!/M\.A/.test(r.def), `${onde}: o rodapé ainda define a R. M.A`);
     }
     assert.deepEqual(erros, []);
     await ctx.close();
@@ -14085,7 +14091,7 @@ describe('Parte AS — Caderno do vendedor: montaCadernoVendedor (função pura,
         const s = CAD_INV.somaCart(p, nodo, {fonte: l.fonte, chave: l.k, tipo: b.tipo}, [r]);
         if(s){
           const f = n => b.tipo === 'FATURAMENTO' ? 'R$ ' + CAD_INV.num(n, 0) : CAD_INV.num(n, b.tipo === 'VOLUME' ? 1 : 0);
-          assert.deepEqual([l.cels[1].txt, l.cels[2].txt], [f(s.meta), f(s.real)], `${r}/${l.k}: Meta e Real`); rec++;
+          assert.deepEqual([l.cels[0].txt, l.cels[1].txt], [f(s.meta), f(s.real)], `${r}/${l.k}: Meta e Real`); rec++;
         } else assert.ok(l.semMeta, `${r}/${l.k}: sem o item = linha sem meta/sem dado`);
       }
     }
@@ -14166,7 +14172,7 @@ describe('Parte AS — Caderno do vendedor: montaCadernoVendedor (função pura,
     assert.equal(mf.cab.barra, `Fechamento ${f.MES_LABEL}`);
     for(const b of mf.placar) for(const l of b.linhas){
       assert.equal(l.atras, null, `${l.k}: sem situação no fechamento`);
-      if(!l.semMeta && b.tipo !== 'FATURAMENTO') assert.deepEqual([l.cels[5].txt, l.cels[7].txt], ['—', '—'], `${l.k}: Tend./Ritmo e Meta dia`);
+      if(!l.semMeta && b.tipo !== 'FATURAMENTO') assert.deepEqual([l.cels[4].txt, l.cels[6].txt], ['—', '—'], `${l.k}: Tend./Ritmo e Meta dia`);
     }
   });
 
@@ -14208,13 +14214,14 @@ describe('Parte AS — Caderno do vendedor: montaCadernoVendedor (função pura,
     for(const nome of ['normal', 'cadvend', 'fech', 'semcad']){
       const p = payloadCad(nome);
       for(const gc of Object.keys(p.DATA)){
-        const j = (ctx, e) => JSON.stringify(ctx.montaCaderno(vigiaCad(p), e));
-        assert.equal(j(atual, {nivel: 'gc', gc}), j(antes, {nivel: 'gc', gc}), `${nome}/${gc}`);
+        // a R. M.A saiu em 09/12/2026: o lado de antes perde essa coluna (CAD_INV.tiraRma) e o resto é byte a byte
+        const j = (ctx, e) => JSON.stringify(CAD_INV.tiraRma(JSON.parse(JSON.stringify(ctx.montaCaderno(vigiaCad(p), e)))));
         for(const sv of Object.keys(p.DATA[gc])){
           assert.equal(j(atual, {nivel: 'sv', gc, sv}), j(antes, {nivel: 'sv', gc, sv}), `${nome}/${sv}`); n++;
         }
-        assert.equal(JSON.stringify(atual.cadernoCompleto(vigiaCad(p), gc)),
-          JSON.stringify(antes.cadernoCompleto(vigiaCad(p), gc)), `${nome}/${gc}: cadernoCompleto`);
+        assert.equal(j(atual, {nivel: 'gc', gc}), j(antes, {nivel: 'gc', gc}), `${nome}/${gc}`);
+        const jc = ctx => JSON.stringify(CAD_INV.tiraRma(JSON.parse(JSON.stringify(ctx.cadernoCompleto(vigiaCad(p), gc)))));
+        assert.equal(jc(atual), jc(antes), `${nome}/${gc}: cadernoCompleto`);
         n++;
       }
     }
@@ -14409,7 +14416,9 @@ describe('Parte AS — Caderno do vendedor no navegador', {skip: pular}, () => {
     }
     const chaves = Object.keys(fotos[1]);
     assert.deepEqual(Object.keys(fotos[0]), chaves);
-    for(const k of chaves) assert.equal(fotos[0][k], fotos[1][k], k);
+    // a R. M.A saiu em 09/12/2026: as folhas dos dois lados passam por CAD_INV.semRmaHtml; o resto é byte a byte
+    const semRma = k => /^(G2|AT|G3|RI|SV\.)/.test(k) && !k.endsWith(':esc') ? CAD_INV.semRmaHtml : (x => x);
+    for(const k of chaves) assert.equal(semRma(k)(fotos[0][k]), semRma(k)(fotos[1][k]), k);
     console.log(`# Caderno do vendedor: antes x depois contra ${REF_PRE_CV}: ${chaves.length} telas idênticas ` +
       `(${chaves.filter(k => /^SV\./.test(k) && !k.endsWith(':esc')).length} folhas de SV, Tabela, Executiva e cards)`);
   });

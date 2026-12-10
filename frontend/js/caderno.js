@@ -7,12 +7,12 @@
    SEM_COMPRA_HOJE, revertidoHoje, oportunidadeHoje, semDadoHoje), nada de Date/relógio: a data vem do próprio payload.
 
    NENHUM NÚMERO NOVO: Meta, Real, Dif, %, Tendência/Ritmo e Meta do dia saem de NUCLEO.agrega (o mesmo dos cards) e
-   de NUCLEO.metaDiaCobertura; "R. M.A" e "Pré-v." saem das chaves MES_ANT_CHEIO e PRE_VENDA do payload, somadas
+   de NUCLEO.metaDiaCobertura; "Pré-v." sai da chave PRE_VENDA do payload, somada
    pelo ÍNDICE DO NOME do indicador (IND_VOL / IND_COB são tabelas de índice que só crescem no fim).
 
    LAYOUT EM CARTÕES (R-BO-07, decisões da Karen de 26 e 27/11/2026): no lugar das tabelas por Grupo Produto, a
    folha A4 traz UM CARTÃO POR ITEM, dois por linha, até 16 por folha. Cada cartão tem o título (tag de segmento,
-   nome, selos), a situação do TOTAL (ATRÁS / NO RITMO) com o % em destaque e a tabela Unid. · R. M.A · Meta · Real ·
+   nome, selos), a situação do TOTAL (ATRÁS / NO RITMO) com o % em destaque e a tabela Unid. · Meta · Real ·
    Dif · % · Tend./Ritmo · Pré-v. · Dia, com o TOTAL na PRIMEIRA linha. A coluna "Plan. Dia" saiu.
    Só a APRESENTAÇÃO mudou: toda célula é a mesma célula (mesmo valor, mesmo formato) do Caderno em tabelas.
 
@@ -77,10 +77,11 @@ const CAD_TAG_SEGMENTO = {
 };
 // itens de cobertura que NÃO entram no Caderno (R-ESC-08, R-BO-06): Imperdoáveis e Venda Zero
 const CAD_FORA_COB = ['IMPERDOAVEIS', 'VENDAZERO'];
-/* Colunas da tabela do cartão (decisão da Karen, 27/11/2026). A "Plan. Dia" saiu. O 3º item é o rótulo na folha de
-   cobertura, quando ele difere do da folha de volume (Tend. % -> Ritmo). */
+/* Colunas da tabela do cartão (decisão da Karen, 27/11/2026). A "Plan. Dia" saiu; a "R. M.A" (real do mês anterior
+   inteiro, chave MES_ANT_CHEIO) saiu em 09/12/2026 (KO). O 3º item é o rótulo na folha de cobertura, quando ele
+   difere do da folha de volume (Tend. % -> Ritmo). */
 const CAD_COLS = [
-  ['un', 'Unid.'], ['ma', 'R. M.A'], ['meta', 'Meta'], ['real', 'Real'], ['dif', 'Dif'],
+  ['un', 'Unid.'], ['meta', 'Meta'], ['real', 'Real'], ['dif', 'Dif'],
   ['pct', '%'], ['tend', 'Tend. %', 'Ritmo'], ['pv', 'Pré-v.'], ['dia', 'Meta dia'],
 ];
 /* Geometria da folha A4 a 96 dpi e da grade de cartões. A grade é a faixa `1fr` da .cadFolha (o CSS divide a altura
@@ -256,7 +257,7 @@ function montaCaderno(P, escopo){
   const indDe = rs => { let v = _ind.get(rs); if(!v){ v = N.agrega(P, rs, nodo).ind; _ind.set(rs, v); } return v; };
   const indEscopo = indDe(rotasEscopo);
 
-  /* ---- chaves novas do payload (R. M.A e Pré-v.) ----
+  /* ---- a chave da pré-venda (Pré-v.) ----
      O índice vem do NOME do indicador na tabela de índice da própria chave (IND_VOL / IND_COB), nunca de uma posição
      fixa: são tabelas que só crescem no fim. Indicador fora da tabela, chave ausente (payload antigo, fechamento sem
      DATA_ONTEM, consulta que falhou) ou todas as rotas com null = célula vazia, sem erro. `null` numa rota é "a rota
@@ -339,27 +340,25 @@ function montaCaderno(P, escopo){
      `cart` = {fonte, chave, tipo} do cartão. O bloco vem do NUCLEO.agrega (fonte 'ind', os indicadores do painel) ou
      da chave CADERNO_ITENS (fontes 'itv'/'itc'/'itf', os itens da planilha) — daí para baixo a conta é a mesma.
      Indicador indisponível em todas as rotas = linha "sem meta"; item sem dado nenhum = linha "sem dado" (nos dois
-     casos as cinco células Meta…Tend. viram uma só; R. M.A e Pré-v., que vêm das chaves do mês anterior e do último
-     dia útil fechado, continuam com o número que tinham). */
+     casos as cinco células Meta…Tend. viram uma só; a Pré-v., que vem da chave do último dia com faturamento,
+     continua com o número que tinha). */
   function celulas(cart, rotas){
     const k = cart.chave, item = cart.fonte !== 'ind';
     const vol = cart.tipo === 'VOLUME';                    // só o volume tem tendência e meta do dia própria
     const fat = cart.tipo === 'FATURAMENTO';               // R$ inteiro; o ritmo é o da cobertura (premissa)
     const conta = vol ? 'vol' : 'cob', casas = vol ? 1 : 0;
-    // a chave do mês anterior inteiro e a da pré-venda são indexadas por VOLUME/COBERTURA; o B2B não está nelas
+    // a chave da pré-venda é indexada por VOLUME/COBERTURA; o B2B não está nela
     const campo = fat ? null : (vol ? 'v' : 'c');
     const b = item ? blocoItem(cart.fonte, k, rotas) : indDe(rotas)[k];
-    const ma = campo && somaChave('MES_ANT_CHEIO', campo, k, rotas);
     const pv = campo && somaChave('PRE_VENDA', campo, k, rotas);
     const dinheiro = n => 'R$ ' + br(arred(n, 0), 0);
     const nm = n => fat ? dinheiro(n) : num(n, casas);
     const cel = (txt, cls) => ({txt, cls: cls || ''});
     const vazio = cel('');
-    const fora = (ma == null ? '' : num(ma, casas));       // R. M.A e Pré-v. nunca são do faturamento
-    const foraPv = (pv == null ? '' : num(pv, casas));
+    const foraPv = (pv == null ? '' : num(pv, casas));     // a Pré-v. nunca é do faturamento
     if(!b || b.unavailable)
       return {semMeta: true, semDado: !!item, atras: null, pct: item ? CAD_SEM_DADO : '—',
-        cels: [cel(fora), vazio, vazio, vazio, vazio, vazio, cel(foraPv), vazio]};
+        cels: [vazio, vazio, vazio, vazio, vazio, cel(foraPv), vazio]};
     const dif = arred(b.real - b.meta, casas);                 // arredondado SÓ no fim (R-QLD-15)
     const md = fat ? null : (vol ? b.metaDia : (fech ? null : N.metaDiaCobertura(b, T)));
     // Tend. % (volume) e Ritmo (cobertura e faturamento): no fechamento não há tendência nem meta do dia (R-MES-08)
@@ -368,7 +367,6 @@ function montaCaderno(P, escopo){
     const ritmo = fech || r == null ? '—' : num(r, 0) + '%';
     const pc = pct(b.real, b.meta, 1);
     return {semMeta: false, semDado: false, atras: atrasDe(conta, b), pct: pc, cels: [
-      cel(fora),
       cel(nm(b.meta)),
       cel(nm(b.real)),
       cel(fat ? dinheiro(dif) : br(dif, casas), dif < 0 ? 'neg' : ''),
@@ -597,7 +595,7 @@ function cadImpRotasMotivo(P){
    contas do montaCaderno — aqui é só o texto que explica a tabela ao leitor. A folha do vendedor (caderno_vendedor.js)
    repete o MESMO texto: por isso a constante fica fora do CAD. */
 const CAD_DEFINICOES = 'Dif = Real − Meta · % = Real ÷ Meta, sem o online (caderno matinal) · ' +
-  'Ritmo = % ÷ ritmo esperado · R. M.A = real do mês anterior inteiro · Pré-v. = último dia útil fechado. ' +
+  'Ritmo = % ÷ ritmo esperado · Pré-v. = último dia com faturamento antes de hoje. ' +
   'Item em mais de um grupo aparece uma vez, com todos os selos.';
 // as logos do cabeçalho (as mesmas na folha do vendedor): classe, arquivo, texto alternativo, largura e altura
 const CAD_LOGOS = [['cadLogoCoca', 'assets/coca-bandeirantes-preto.png', 'Coca-Cola Bandeirantes', 560, 251],
@@ -732,13 +730,13 @@ const CAD = (()=>{
     const cls = [l.tot ? 'tot' : '', l.neutraliza ? 'neu' : ''].filter(Boolean).join(' ');
     const un = `<th scope="row" class="cadUn">${esc(l.rotulo)}</th>`;
     if(l.semMeta){
-      // R. M.A e Pré-v. continuam (não dependem do mês); as cinco do meio viram uma célula só, e a Dia fica vazia.
+      // a Pré-v. continua (não depende do mês); as cinco do meio viram uma célula só, e a Dia fica vazia.
       // "sem dado" = item da planilha sem nenhuma rota com valor (payload antigo, item fora da tabela de índice):
       // é diferente de "sem meta", que é o indicador do painel indisponível naquele escopo.
       const c = l.cels;
-      return `<tr${cls ? ` class="${cls}"` : ''}>${un}<td class="ma">${esc(c[0].txt)}</td>` +
+      return `<tr${cls ? ` class="${cls}"` : ''}>${un}` +
         `<td class="cadSemMeta" colspan="5">${l.semDado ? CAD_SEM_DADO : 'sem meta'}</td>` +
-        `<td class="pv">${esc(c[6].txt)}</td><td class="dia"></td></tr>`;
+        `<td class="pv">${esc(c[5].txt)}</td><td class="dia"></td></tr>`;
     }
     const cels = l.cels.map((c, i) => {
       const col = cols[i + 1];

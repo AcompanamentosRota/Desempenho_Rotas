@@ -443,8 +443,7 @@ entra (R-ESC-08). A **ordem** é: os 5 macros na frente (R-VOL-04) e, depois, pe
 **Números dos itens da chave.** Meta, Real, Dif, % e Meta dia saem da chave `CADERNO_ITENS` somando as rotas da
 linha e **ignorando a rota que não tem o item** (`null` não soma e não vira 0). A Tend. % é Σtendência ÷ Σmeta e o
 Ritmo da cobertura usa a mesma conta da caixa dos cards — nenhuma fórmula nova. O **faturamento (B2B)** sai em
-**R$ inteiro**, com Ritmo como a cobertura, e sem R. M.A, Pré-v. nem Meta dia (o B2B não está nas duas chaves do
-mês anterior e da pré-venda). No fechamento, Tend., Ritmo e Meta dia ficam em `—`.
+**R$ inteiro**, com Ritmo como a cobertura, e sem Pré-v. nem Meta dia (o B2B não está na chave da pré-venda). No fechamento, Tend., Ritmo e Meta dia ficam em `—`.
 
 **Sem dado.** Payload sem a chave `CADERNO_ITENS` (o publicado antes de 30/11/2026, ou uma consulta que falhou),
 item fora da tabela de índice, ou todas as rotas com `null`: o cartão **aparece** com as células vazias e
@@ -478,26 +477,31 @@ O cartão tem:
 
 **A tabela do cartão.** A **primeira linha é o TOTAL** (fundo cinza, negrito); depois vêm as unidades, em linhas
 zebradas. O **%** de uma unidade **atrás** vai em **fundo preto com letra branca** — é a marca que faz a unidade
-saltar aos olhos. Unidade que não tem o indicador mostra **"sem meta"** no lugar das colunas de número (as colunas
-R. M.A e Pré-v., que vêm do mês anterior e do último dia útil, continuam com o valor que tinham).
+saltar aos olhos. Unidade que não tem o indicador mostra **"sem meta"** no lugar das colunas de número (a coluna
+Pré-v., que vem do último dia com faturamento, continua com o valor que tinha).
 
 | coluna | o que é |
 |---|---|
 | **Unid.** | a supervisão (`SV.G2.1 · Valdecir`) ou a rota (`211 · Thiago`) — código e **primeiro nome** de quem responde |
-| **R. M.A** | o Real do **mês anterior inteiro** (dia 1 ao último), para comparar o tamanho do mês |
 | **Meta** | a meta do mês, a mesma do card do painel |
 | **Real** | o Real faturado até ontem, o mesmo do card |
 | **Dif** | Real − Meta |
 | **%** | Real ÷ Meta, com uma casa |
 | **Tend. %** (Volume) | a tendência do SAC: Real até ontem + Neg Restante, sobre a Meta |
 | **Ritmo** (Cobertura) | o quanto o % realizado está acima ou abaixo do ritmo esperado do mês; **100% ou mais é estar no ritmo** |
-| **Pré-v.** | o que foi vendido **no último dia útil fechado** (um dia só, não o acumulado) |
+| **Pré-v.** | o que foi vendido **no último dia com faturamento antes de hoje** (um dia só, não o acumulado; sábado e feriado valem se houve nota) |
 | **Meta dia** | a meta do dia, a mesma que o card do painel mostra na caixa do Online |
 
 A coluna **Unid. alarga com o rótulo** (a largura sai do maior rótulo daquela folha): nome nenhum é cortado nem vira
 reticências. Volume vai com **uma casa decimal** e cobertura com **número inteiro** (é contagem de clientes
 cobertos). Meta zero ou ausente deixa `%`, `Tend. %` e `Ritmo` como `—`. No fechamento do mês, `Tend. %`, `Ritmo` e
 `Meta dia` ficam `—` e o cartão fica sem caixa de situação. A antiga coluna **Plan. Dia** (sempre vazia) **saiu**.
+A coluna **R. M.A** (o Real do mês anterior inteiro, chave `MES_ANT_CHEIO`) **saiu em 09/12/2026** (decisão da Karen):
+das folhas de Gerência e de Supervisão e do placar do caderno do vendedor, na tela, no PDF e na impressão. A largura
+dela foi para as outras colunas (a mesma conta, pelo maior texto); a altura do cartão, o nº de cartões por folha e o nº
+de páginas não mudam, e nenhum outro número muda. O rodapé perdeu a definição dela e a da pré-venda passou a ser
+"último dia com faturamento antes de hoje" (a regra do PR #78). A chave `MES_ANT_CHEIO` **continua no payload** (o
+gerador não muda); no front, ninguém mais a lê.
 
 A tabela do cartão **não tem grade** (decisão da Karen, 27/11/2026): nenhuma célula tem borda. Quem separa as
 linhas é o **fundo** — o cinza do título das colunas, o cinza mais forte da linha TOTAL e o zebrado das unidades —
@@ -551,7 +555,7 @@ ela não é Neutraliza.
 
 **O que não entra.** Imperdoáveis e Venda Zero ficam fora das folhas. O Del Valle Frut (DV FRUT) só aparece na
 gerência que tem o indicador (hoje só a G2). Se o payload ainda não trouxer as chaves `PRE_VENDA` e `MES_ANT_CHEIO`
-(um payload antigo, ou uma rodada em que a consulta falhou), as colunas **R. M.A** e **Pré-v.** ficam vazias e o
+(um payload antigo, ou uma rodada em que a consulta falhou), a coluna **Pré-v.** fica vazia e o
 resto da folha desenha normalmente. Os itens do pacote de segmentação (Sabores TT, Sucos, Refri SS, Monster, Prêmia
 Band, Desafio Q4) e o **segmento MISTA/SEGMENTADA** no cabeçalho **ainda não entram**: dependem de dado novo do
 gerador e terão PR próprio.
@@ -694,7 +698,7 @@ VENDEDOR" ou vazio = "Sem vendedor"); e a caixa "Dia útil `DIA_ONTEM` de `T` ·
 **À esquerda: "Desempenho da rota no mês"** — repetido em todas as **frentes** da rota (o verso não tem o placar;
 "Frente e verso", abaixo). Blocos **Volume**,
 **Faturamento** (B2B em R$) e **Cobertura**; uma linha por item, o nome e, embaixo e menores, os selos. Colunas
-**R. M.A · Meta · Real · Dif · % · Tend. (cobertura: Ritmo) · Pré-v. · Meta dia**. Ao lado do %: **▼ cheio = atrás**
+**Meta · Real · Dif · % · Tend. (cobertura: Ritmo) · Pré-v. · Meta dia** (a R. M.A saiu em 09/12/2026). Ao lado do %: **▼ cheio = atrás**
 e **△ contorno = no ritmo** (a regra do ATRÁS/NO RITMO do cartão, com os valores crus; no fechamento e sem meta,
 nada). **Nenhuma conta nova: cada célula é a célula da linha desta rota no cartão do mesmo item na folha da
 supervisão.** O placar chama o próprio `montaCaderno` da folha da supervisão, só que com os itens do consultor
@@ -2434,6 +2438,10 @@ Caderno de Vendas, Frente 2, PR 1 de 4 (19/11/2026). O Caderno vai ganhar uma vi
 **supervisão**, no Back Office, com as colunas Meta · Real · Dif · % · Tendência (volume) / Ritmo (cobertura) ·
 Meta dia · **Pré-venda** · **Real do mês anterior**. As duas últimas não existiam no payload: são estas duas chaves.
 O Caderno é matinal, como o Painel de Ritmo — não usa o online.
+
+> **Desde 09/12/2026 o Caderno não mostra mais a coluna "Real do mês anterior" (R. M.A)** — decisão da Karen. A chave
+> `MES_ANT_CHEIO` continua sendo gerada e validada como antes, mas nenhuma tela do front a lê; a `PRE_VENDA` segue
+> alimentando a coluna **Pré-v.**
 
 > **Nenhuma tela lê estas chaves.** O front as ignora, como já ignora `negHoje`. Depois do merge é preciso rodar
 > **"Atualizar dados" (opção `tudo`)**: a etapa mexe no gerador e no payload, então o site não se atualiza sozinho.

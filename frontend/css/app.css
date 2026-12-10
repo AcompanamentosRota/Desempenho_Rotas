@@ -1798,15 +1798,16 @@ body.boAtivo{padding-left:0}
   text-transform:uppercase;border-bottom:1px solid #111;line-height:11px}
 /* placar: uma linha por item, o nome e, embaixo e menores, os selos (os programas). As larguras das colunas saem do
    maior texto de todas as rotas do payload real (02/12/2026: "R$ -111.185" na Dif do B2B, "1.084,2%" no %), com
-   folga para o dia útil (Tend. e Meta dia, que no fechamento são "—") */
+   folga para o dia útil (Tend. e Meta dia, que no fechamento são "—"). A R. M.A saiu em 09/12/2026 e os 44 px dela
+   foram para as colunas de número (o item continua em 150 px, a largura que a conta dos selos usa) */
 .cadCvTab{width:100%;table-layout:fixed;border-collapse:collapse}
 .cadCvCItem{width:150px}
-.cadCvC-ma,.cadCvC-dia{width:44px}
-.cadCvC-meta,.cadCvC-real{width:51px}
-.cadCvC-dif{width:54px}
-.cadCvC-pct{width:50px}
-.cadCvC-tend{width:36px}
-.cadCvC-pv{width:40px}
+.cadCvC-meta,.cadCvC-real{width:57px}
+.cadCvC-dif{width:61px}
+.cadCvC-pct{width:56px}
+.cadCvC-tend{width:42px}
+.cadCvC-pv{width:46px}
+.cadCvC-dia{width:51px}
 .cadCvBlocoCab th{height:13px;box-sizing:border-box;background:#ececec;font-size:6.5px;font-weight:700;
   letter-spacing:.02em;text-transform:uppercase;text-align:right;padding:0 2px;white-space:nowrap;line-height:13px}
 .cadCvTab th.cadCvItem{text-align:left;font-weight:800}
