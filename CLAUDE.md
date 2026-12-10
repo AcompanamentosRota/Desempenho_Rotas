@@ -1487,6 +1487,27 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   log (no sintético, só as 4 páginas da AT perdem a linha). **Os antes x depois só rodam com o clone completo**
   (`git fetch --unshallow`): sem os commits de referência eles PULAM — foi assim que 16 falhas chegaram ao CI do #93.
   `premia_invariantes.esperado` ganhou `op.rotasItem`.
+- **Incentivos: marca C / V nos cards e o cliente numa linha só (KO, 10/12/2026; README, "Marca C / V e o cliente numa
+  linha só"; só front, `app.js` + bloco do `app.css` entre `/* Incentivos: marca C / V` e `/* fim da marca C / V`)**:
+  (1) `marcaCv(html, d)`: nas abas `ABAS_CV` (Novos Negócios, Todos a Bordo, Prêmia Band) e SÓ com `temSegB()` (os escopos
+  do seletor Mista | Segmentada), nos dois modos, o card ganha `span.cvM[data-cv][role=img][title][aria-label]` logo
+  depois do nome no `.tit` (antes do `.pbRotas`): **C** cobertura, **V** volume, **R$** faturamento (B2B R$; PREMISSA),
+  por `tipoCv` (fonte `itc`/`itv`/`itf`; `ind` por `ehVolume`) — bate com o TIPO da planilha (conferido). Aplicada em
+  `cardsSegAba` (só faz algo nas `ABAS_CV`: o ICS GC passa por ali e fica igual), no Todos a Bordo e na Prêmia Band; card
+  "off" também. Nenhum número muda; fora disso, HTML de sempre. (2) `itemL1(r, c, online)` (`listaL1()` = aba em
+  `ABAS_CV`, lido no `listaCobertura`): as listas de cobertura que abrem dessas abas (cascata até o cliente — inclusive o
+  KS TT da Prêmia e CERVEJAS do Todos a Bordo, que passam pela cascata do ICS — e o botão Clientes, inclusive `listaPb`)
+  viram `div.item.l1 > div.l1N (span.nm + span.l1Id " · PV x · Segmento" + .tagOnline) + div.bd` (dias de visita,
+  PREMISSA), sem a 2ª linha e sem a rota. O nome cede primeiro (`flex-shrink` 1000, mínimo 2em, reticências); PV e
+  segmento só cortariam com reticências se nem assim coubessem (0 casos com dado real a 360 px); os dias quebram na
+  coluna da direita (até 25%). A rota sai do PV (não se repete entre rotas): `clientes_invariantes.js` e a Parte AH a
+  acham assim; a linha leva a rota só no `data-r` (fora do texto) e `cascata_invariantes.desfazL1` (dentro do `desfazCasc` e
+  no `desfazL1` do topo do front.test.js, aplicado ao `innerHTML('#drw')` do lado novo) a volta à de sempre nos antes x
+  depois contra fronts antigos. NÃO mudam: Base, Sem compra, listas do ICS GC, do Volume e da Venda Zero, e a lista de VOLUME (`listaVolume`,
+  outro molde) mesmo quando aberta de um card de volume das abas de incentivo. **Parte N**: com `.item.l1` na gaveta, o
+  novo ignora `.item.l1` e o antigo os `.item` (a mesma lista); o teste exige que isso só aconteça em NOVOS_NEG/INCENTIVO.
+  Testes: Parte CV do front.test.js (variante 'seg'; marca pelo tipo da planilha, listas recontadas do roster, antes x
+  depois contra `60b2966`, `REF_PRE_MARCA`, e 360/390/1000/1440 px).
 - **Front**: Diretoria: filtro "Todas as gerências" ou uma delas (`sel.dgc`, separado do `sel.gc` da Gerência; volta
   para "Todas" ao reabrir a Diretoria). Cards abrem a cascata única (`abreIndicador` → `pintaCascata`): gerências →
   supervisões → rotas → clientes; com uma gerência no filtro da Diretoria, começa nas supervisões dela

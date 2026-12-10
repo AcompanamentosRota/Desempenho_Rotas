@@ -2243,3 +2243,18 @@ body.cadSelAberto{overflow:hidden}
 .sgTraco{flex:none;width:1px;align-self:stretch;margin:4px 2px;background:var(--linha)}
 @media (min-width:1000px){ .wrap .sgB{padding:var(--chip-pad)} }
 /* fim do seletor Mista | Segmentada */
+
+/* Incentivos: marca C / V nos cards e o cliente numa linha só (KO, 10/12/2026; só .cvM e .item.l1 / .l1*)
+   (1) .cvM = a marca ao lado do título dos cards de Novos Negócios, Todos a Bordo e Prêmia Band nos escopos com os dois
+   segmentos; (2) .item.l1 = o cliente das listas dessas abas numa linha só (nome · PV · segmento; dias à direita). As
+   regras de .item/.nm/.sb/.bd das outras listas não mudam. */
+.ind .tit .cvM{display:inline-block;margin-left:6px;padding:0 4px;border:1px solid currentColor;border-radius:4px;
+  font-size:var(--fs-legenda);font-weight:800;line-height:1.3;letter-spacing:0;vertical-align:1px;color:var(--txt-apoio)}
+/* o nome cede primeiro (flex-shrink muito maior, até 2em); PV e segmento só cortam no fim, com reticências, se nem assim
+   couberem (celular estreito com segmento e dias longos); os dias de visita quebram linha na coluna da direita (até 25%) */
+.item.l1>.l1N{display:flex;align-items:baseline;min-width:0;flex:1 1 auto;white-space:nowrap}
+.item.l1 .nm{min-width:2em;flex:0 1000 auto;overflow:hidden;text-overflow:ellipsis}
+.item.l1 .l1Id{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:pre;font-size:11.5px;color:var(--cinza)}
+.item.l1 .tagOnline{flex:none}
+.item.l1>.bd{flex:0 1 auto;max-width:25%}
+/* fim da marca C / V e do cliente numa linha só */

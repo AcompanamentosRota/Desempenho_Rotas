@@ -427,7 +427,7 @@ function render(){
     topoItensNaMeta(st, xDeN);
     $('puxa').innerHTML = '';
     $('lista').innerHTML = its
-      ? its.map(d=>d.fonte==='ind' ? cardIncItem(d.key, rotas, d.rot) : cardPb(d, rotas)).join('')
+      ? its.map(d=>marcaCv(d.fonte==='ind' ? cardIncItem(d.key, rotas, d.rot) : cardPb(d, rotas), d)).join('')
       : itensInc().map(k=>cardIncItem(k, rotas)).join('');
     document.querySelectorAll('.ind[data-k]').forEach(el=>clicavel(el, ()=>
       /^PB /.test(el.dataset.k) ? abrePremia(el.dataset.k) : abreIncentivo(el.dataset.k)));
@@ -439,7 +439,7 @@ function render(){
     $('puxa').innerHTML = '';
     $('lista').innerHTML = sem
       ? `<div class="ind off pbIndisp"><div class="tit">Prêmia Band</div><div class="semdado">Indisponível no fechamento</div></div>`
-      : itensPremia().map(it=>cardPb(it, rotas)).join('');
+      : itensPremia().map(it=>marcaCv(cardPb(it, rotas), it)).join('');
     $('lista').querySelectorAll('.ind[data-k]').forEach(el=>clicavel(el, ()=>abrePremia(el.dataset.k)));
   } else {
     // ICS GC e Novos Negócios com a planilha: os itens do segmento do escopo (itensAba), cada item com as rotas dele
@@ -504,10 +504,22 @@ function cardsDaAba(rotas, ind){
 function cardsSegAba(rotas, ind, its, op){
   const vis = new Set(cardsDaAba(rotas, ind));
   return its.filter(d=>d.fonte!=='ind' || !d.fora || vis.has(d.key)).map(d=>{
-    if(d.fonte!=='ind') return cardPb(d, rotas);
+    if(d.fonte!=='ind') return marcaCv(cardPb(d, rotas), d);
     const o = d.rot!==rotuloInd(d.key) ? {...(op || {}), rot:d.rot} : op;
-    return linha(d.key, ind[d.key], rotas, o);
+    return marcaCv(linha(d.key, ind[d.key], rotas, o), d);
   }).join('');
+}
+/* Marca "C" / "V" / "R$" ao lado do título dos cards dos incentivos (KO, 10/12/2026): nas abas Novos Negócios, Todos a
+   Bordo e Prêmia Band, só nos escopos com os dois segmentos (os do seletor Mista | Segmentada, temSegB), nos dois modos.
+   C = cobertura (clientes), V = volume (cx), R$ = faturamento (B2B R$; PREMISSA). Pela fonte do item: 'itc' C, 'itv' V,
+   'itf' R$; os do painel ('ind') pela chave (ehVolume). Nenhum número muda; fora desses escopos e abas, o HTML de sempre. */
+const ABAS_CV = ['NOVOS_NEG', 'INCENTIVO', 'PREMIA'];
+const CV_NOME = {C:'Cobertura', V:'Volume', 'R$':'Faturamento'};
+const tipoCv = d => d.fonte==='itf' ? 'R$' : d.fonte==='itv' ? 'V' : d.fonte==='itc' ? 'C' : ehVolume(d.key) ? 'V' : 'C';
+function marcaCv(html, d){
+  if(!ABAS_CV.includes(aba) || !temSegB()) return html;
+  const t = tipoCv(d), n = CV_NOME[t];
+  return html.replace(/(<div class="tit">[^<]*)/, `$1<span class="cvM" data-cv="${t}" role="img" title="${n}" aria-label="${n}">${t}</span>`);
 }
 
 /* "Puxa a média" no formato de quadro de destaque (ícone "!", o nível que mais puxa a média para baixo, o nome em vermelho e
@@ -2438,6 +2450,17 @@ function itemHtml(r,c,extra,online){
     <div class="sb">${esc(SEGS[c[2]]||'—')} · rota ${esc(r)} · ${esc(DIAS[c[3]]||'sem agenda')}</div></div>
     <div class="bd">${extra||('PV '+esc(c[0]))}</div></div>`;
 }
+/* cliente numa linha só (KO, 10/12/2026): nas listas que abrem das abas Novos Negócios, Todos a Bordo e Prêmia Band
+   (cascata até o cliente e botão Clientes), nome · PV · segmento na MESMA linha, sem a rota (a lista já está dentro dela
+   ou do filtro) e com os dias de visita na coluna da direita (PREMISSA). O nome cede primeiro (reticências); PV, segmento
+   e "Venda Online" não somem. Classe nova (.item.l1); as outras listas seguem com o itemHtml de sempre. A rota fica só no
+   data-r (fora do texto), para as conferências */
+const listaL1 = () => ABAS_CV.includes(aba);
+function itemL1(r,c,online){
+  return `<div class="item l1 ${online?'riscado':''}" data-r="${esc(r)}"><div class="l1N"><span class="nm">${esc(c[1])}</span>`+
+    `<span class="l1Id"> · PV ${esc(c[0])} · ${esc(SEGS[c[2]]||'—')}</span>${online?'<span class="tagOnline">Venda Online</span>':''}</div>`+
+    `<div class="bd">${esc(DIAS[c[3]]||'sem agenda')}</div></div>`;
+}
 
 /* Gavetas dos cards Base e Sem compra (cabeçalho das abas) e dos KPIs da Executiva (Base e Visitas hoje -> Base; Sem compra
    -> Sem compra), com a barra de dias das listas da cascata (padrão "Hoje"; o dia pela regra de noDia):
@@ -2838,11 +2861,11 @@ function listaCobertura(k, rotas, op){
     });
   });
   let chip = (op && op.chip) || 'Hoje';
-  const casa = buscaCasa(op && op.q);
+  const casa = buscaCasa(op && op.q), l1 = listaL1();
   const pinta = () => {
     const vis = porNome(todos.filter(([r,c]) => noDia(c, chip) && casa(c[0], c[1])));    // "Hoje" respeita a paridade da semana
     $('dLista').innerHTML = chipsHtml(chip) +
-      (vis.length? vis.slice(0,LIM).map(([r,c])=>itemHtml(r,c,null,onlDe(r).includes(c[0]))).join('')
+      (vis.length? vis.slice(0,LIM).map(([r,c])=>l1 ? itemL1(r,c,onlDe(r).includes(c[0])) : itemHtml(r,c,null,onlDe(r).includes(c[0]))).join('')
                  : `<div class="vazio">Ninguém neste filtro.</div>`) +
       (vis.length>LIM? `<div class="vazio">+ ${vis.length-LIM} clientes — filtre por rota para ver todos.</div>`:'');
     $('dLista').querySelectorAll('.dchip').forEach(el=>el.onclick=()=>{chip=el.dataset.d;aoDia(op, chip);pinta();});
