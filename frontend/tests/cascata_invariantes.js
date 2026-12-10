@@ -242,6 +242,18 @@ const desfazV3 = x => {
 
 // contra fronts de antes da Etapa 3 do pacote v3: a coluna nova sai primeiro, depois a linha volta à de antes dela
 // (e, desde a Prêmia Band, 09/12/2026, o selo "✓ BATEU!" do card e o card do topo com os nomes de antes: desfazBateu)
-const desfazCasc = x => require('./executiva_invariantes.js').desfazBateu(desfazV3(desfazRo(x)));
+/* Cliente numa linha só (KO, 10/12/2026): nas listas das abas de incentivo a linha .item.l1 (nome · PV · segmento; dias à
+   direita; a rota no data-r) volta à linha do itemHtml de sempre (nome / segmento · rota · dias / PV), byte a byte, para os
+   "antes x depois" contra fronts de antes. Nada mais muda. */
+const LINHA_L1 = /<div class="item l1 (riscado)?" data-r="([^"]*)"><div class="l1N"><span class="nm">([^<]*)<\/span><span class="l1Id"> · PV ([^<]*?) · ([^<]*)<\/span>(<span class="tagOnline">Venda Online<\/span>)?<\/div><div class="bd">([^<]*)<\/div><\/div>/g;
+const desfazL1 = x => {
+  if(Array.isArray(x)) return x.map(desfazL1);
+  if(x && typeof x === 'object') return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, desfazL1(v)]));
+  if(typeof x !== 'string') return x;
+  return x.replace(LINHA_L1, (m, risc, r, nome, pv, seg, tag, dias) =>
+    `<div class="item ${risc || ''}"><div><div class="nm">${nome}${tag ? ' ' + tag : ''}</div>\n` +
+    `    <div class="sb">${seg} · rota ${r} · ${dias}</div></div>\n    <div class="bd">PV ${pv}</div></div>`);
+};
+const desfazCasc = x => require('./executiva_invariantes.js').desfazBateu(desfazV3(desfazRo(desfazL1(x))));
 
-module.exports = {LE_CASCATA, LE_LISTA, confereNivel, confereOrdem, confereLista, leNum, desfazRo, desfazCasc};
+module.exports = {LE_CASCATA, LE_LISTA, confereNivel, confereOrdem, confereLista, leNum, desfazRo, desfazCasc, desfazL1};

@@ -2453,10 +2453,11 @@ function itemHtml(r,c,extra,online){
 /* cliente numa linha só (KO, 10/12/2026): nas listas que abrem das abas Novos Negócios, Todos a Bordo e Prêmia Band
    (cascata até o cliente e botão Clientes), nome · PV · segmento na MESMA linha, sem a rota (a lista já está dentro dela
    ou do filtro) e com os dias de visita na coluna da direita (PREMISSA). O nome cede primeiro (reticências); PV, segmento
-   e "Venda Online" não somem. Classe nova (.item.l1); as outras listas seguem com o itemHtml de sempre */
+   e "Venda Online" não somem. Classe nova (.item.l1); as outras listas seguem com o itemHtml de sempre. A rota fica só no
+   data-r (fora do texto), para as conferências */
 const listaL1 = () => ABAS_CV.includes(aba);
 function itemL1(r,c,online){
-  return `<div class="item l1 ${online?'riscado':''}"><div class="l1N"><span class="nm">${esc(c[1])}</span>`+
+  return `<div class="item l1 ${online?'riscado':''}" data-r="${esc(r)}"><div class="l1N"><span class="nm">${esc(c[1])}</span>`+
     `<span class="l1Id"> · PV ${esc(c[0])} · ${esc(SEGS[c[2]]||'—')}</span>${online?'<span class="tagOnline">Venda Online</span>':''}</div>`+
     `<div class="bd">${esc(DIAS[c[3]]||'sem agenda')}</div></div>`;
 }
