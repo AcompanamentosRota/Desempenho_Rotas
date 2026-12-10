@@ -687,8 +687,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   dado em item que a rota não tem, cliente fora do `CLIENT_ROSTER` — transferido ou desativado com venda no mês, o
   dado é real e entra —, e Σ do online por cliente diferente do volume da rota); erro só NaN/inf ou valor negativo.
   Medido com dado real em 10/12/2026 (dia útil 7 de 22, 247 rotas): a chave **+119,7 KB** no payload
-  (7,44 -> 7,56 MB; 19 rotas, 592 clientes, 8.511 pares, 14,4 por cliente) e o `volumeCliente` **+2,1 KB** no
-  online.json (7 rotas, 13 clientes às 10:14). A consulta por cliente levou 33,7 s (segmentação 21,4 s) em paralelo
+  (7,44 -> 7,56 MB; 19 rotas, 592 clientes, 8.511 pares, 14,4 por cliente) e o `volumeCliente` **+2,4 KB** no
+  online.json (8 rotas, 15 clientes às 10:22). A consulta por cliente levou 33,7 s (segmentação 21,4 s) em paralelo
   com as do mês, espera 0,0 s, e o `gerar.py` foi de **166 s (main) para 143 s (branch)** na rodada completa — a
   diferença entre rodadas é maior que o custo da etapa. **O peso é pequeno porque são só as 19 rotas**: o cálculo
   do PR da `COBERTOS_CADERNO` (~1,5-2,5 MB) era para as 247. O `gerar.py` grava `volume_cliente_itens_s`,

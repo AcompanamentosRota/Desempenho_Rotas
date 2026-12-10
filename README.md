@@ -3477,8 +3477,8 @@ cliente.
 #### Medido com dado real (10/12/2026, dia útil 7 de 22)
 
 - A chave pesa **+119,7 KB** no payload (7,44 -> 7,56 MB; limite de atenção 8 MB): **19 rotas, 592 clientes e
-  8.511 pares** (14,4 por cliente, de 16 itens). O `volumeCliente` pesa **+2,1 KB** no `online.json` (7 rotas e 13
-  clientes às 10:14 — de manhã quase ninguém pediu ainda).
+  8.511 pares** (14,4 por cliente, de 16 itens). O `volumeCliente` pesa **+2,4 KB** no `online.json` (8 rotas e 15
+  clientes às 10:22 — de manhã quase ninguém pediu ainda).
 - **A invariante fecha**: a Σ do Vol Real dos clientes é o Real do item na `CADERNO_ITENS` nas 19 rotas x 16 itens,
   com resíduo máximo de 0,11 cx (só arredondamento: conferido contra a resposta crua do Datasphere, 203,0760 cx em
   512/Artd Ko nos dois lados). O único aviso da validação na rodada real é legítimo: 3 clientes da A11 estão fora
