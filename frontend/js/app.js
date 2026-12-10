@@ -428,7 +428,7 @@ function render(){
     $('puxa').innerHTML = '';
     $('lista').innerHTML = its
       ? its.map(d=>marcaCv(d.fonte==='ind' ? cardIncItem(d.key, rotas, d.rot) : cardPb(d, rotas), d)).join('')
-      : itensInc().map(k=>cardIncItem(k, rotas)).join('');
+      : itensInc().map(k=>marcaCv(cardIncItem(k, rotas), {key:k, fonte:'ind'})).join('');
     document.querySelectorAll('.ind[data-k]').forEach(el=>clicavel(el, ()=>
       /^PB /.test(el.dataset.k) ? abrePremia(el.dataset.k) : abreIncentivo(el.dataset.k)));
   } else if(aba===PREMIA){
@@ -463,7 +463,7 @@ function render(){
     // abas de incentivo (Novos Negócios): o selo "BATEU!" no card do item (Real + online de hoje >= Meta)
     const opInc = aba==='NOVOS_NEG' ? {bateu:true} : undefined;
     $('lista').innerHTML = its ? cardsSegAba(rotas, ind, its, opInc)
-      : cardsDaAba(rotas, ind).map(k=>linha(k, ind[k], rotas, opInc)).join('');
+      : cardsDaAba(rotas, ind).map(k=>marcaCv(linha(k, ind[k], rotas, opInc), {key:k, fonte:'ind'})).join('');
     document.querySelectorAll('.ind[data-k]').forEach(el=>clicavel(el, ()=>{
       const k = el.dataset.k;
       if(/^PB /.test(k)) return abrePremia(k);
@@ -510,14 +510,15 @@ function cardsSegAba(rotas, ind, its, op){
   }).join('');
 }
 /* Marca "C" / "V" / "R$" ao lado do título dos cards dos incentivos (KO, 10/12/2026): nas abas Novos Negócios, Todos a
-   Bordo e Prêmia Band, só nos escopos com os dois segmentos (os do seletor Mista | Segmentada, temSegB), nos dois modos.
+   Bordo e Prêmia Band, em TODO escopo (Diretoria, gerências, grupos, supervisões e rotas; desde o ajuste do mesmo dia,
+   antes só nos do seletor Mista | Segmentada), nos dois modos do seletor e também sem a planilha.
    C = cobertura (clientes), V = volume (cx), R$ = faturamento (B2B R$; PREMISSA). Pela fonte do item: 'itc' C, 'itv' V,
-   'itf' R$; os do painel ('ind') pela chave (ehVolume). Nenhum número muda; fora desses escopos e abas, o HTML de sempre. */
+   'itf' R$; os do painel ('ind') pela chave (ehVolume). Nenhum número muda; fora dessas abas, o HTML de sempre. */
 const ABAS_CV = ['NOVOS_NEG', 'INCENTIVO', 'PREMIA'];
 const CV_NOME = {C:'Cobertura', V:'Volume', 'R$':'Faturamento'};
 const tipoCv = d => d.fonte==='itf' ? 'R$' : d.fonte==='itv' ? 'V' : d.fonte==='itc' ? 'C' : ehVolume(d.key) ? 'V' : 'C';
 function marcaCv(html, d){
-  if(!ABAS_CV.includes(aba) || !temSegB()) return html;
+  if(!ABAS_CV.includes(aba)) return html;
   const t = tipoCv(d), n = CV_NOME[t];
   return html.replace(/(<div class="tit">[^<]*)/, `$1<span class="cvM" data-cv="${t}" role="img" title="${n}" aria-label="${n}">${t}</span>`);
 }

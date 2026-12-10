@@ -1211,11 +1211,11 @@ Karen: **online cujo dia de trabalho não é o de hoje é tratado como "sem onli
     "Puxando a média", abaixo), Prioridades, Back Office e Caderno — e, com o ajuste 3, os números deles e os dos cards
     são os mesmos (todas as rotas).
 - **Marca C / V e o cliente numa linha só (KO, 10/12/2026; só front)**: nas abas **Novos Negócios, Todos a Bordo e Prêmia
-  Band**, nos escopos que têm os dois segmentos (os mesmos do botão Mista | Segmentada: Diretoria, AN, AP, G1, G2, PA, RV, GU,
-  PA+DI, GU+PO, SV.AN.1, SV.PA.1, SV.RV.1 e SV.GU.1), cada card ganha uma marca pequena ao lado do nome: **C** nos itens de
+  Band**, em todo escopo (Diretoria, gerências, grupos, supervisões e rotas — ajuste do mesmo dia; antes, só nos escopos com
+  o botão Mista | Segmentada), cada card ganha uma marca pequena ao lado do nome: **C** nos itens de
   cobertura (clientes), **V** nos de volume (cx) e **R$** no faturamento (B2B R$ — premissa: a Karen pediu C e V, e o R$ não é
-  nenhum dos dois). Vale nos dois modos do botão; passar o mouse mostra "Cobertura" / "Volume" / "Faturamento". Nos outros
-  escopos, nas outras abas, na Executiva e no Back Office nada muda.
+  nenhum dos dois). Vale nos dois modos do botão; passar o mouse mostra "Cobertura" / "Volume" / "Faturamento". Nas outras
+  abas, na Executiva e no Back Office nada muda.
   Nas listas de clientes que abrem dessas três abas (cascata até o cliente e botão Clientes), o cliente fica numa linha só:
   `Nome do cliente · PV 12345 · Boteco`, sem o nome da rota (a lista já está dentro da rota ou do filtro), e os dias de
   visita na coluna da direita, onde ficava o PV (premissa). Nome longo corta com reticências; PV e segmento ficam inteiros.

@@ -615,6 +615,14 @@ async function vaiPara(page, entrar, aba){
   await entra(page, entrar, aba);
 }
 
+/* Antes x depois contra fronts sem a marca C / V / R$ dos incentivos (PR #96 e o ajuste de 10/12/2026, que a pôs em todo
+   escopo): depois de trocar de aba nos dois fronts, a marca sai do DOM (no front antigo não há nada a tirar), para o resto
+   ser comparado como antes. A Parte CV confere a marca em si. */
+const tiraCv = page => page.evaluate(() => document.querySelectorAll('#lista .cvM').forEach(m => m.remove()));
+const filtraAd = async (page, f) => { await filtra(page, f); await tiraCv(page); };
+const vaiAbaAd = async (page, a) => { await vaiAba(page, a); await tiraCv(page); };
+const semCv = h => h.replace(/<span class="cvM"[^>]*>[^<]*<\/span>/g, '');
+
 /* Seleciona gerência/supervisão/rota e aba e espera o render. */
 async function filtra(page, {gc, sv = '', rota = '', aba} = {}){
   await page.evaluate(({gc, sv, rota, aba}) => {
@@ -2929,7 +2937,8 @@ const cardsInc = page => page.$$eval('#lista .ind', els => Object.fromEntries(el
   return [el.dataset.k || el.dataset.incOff || '?', {
     off: el.classList.contains('off'), ok: el.classList.contains('ok'), abre: el.hasAttribute('data-k'),
     meta: n('meta'), real: n('real'), ef: n('ef'), big: txt('.big'), acao: txt('.acao'), opo: txt('.opo'),
-    semdado: txt('.semdado'), cl: txt('.cl'), html: el.outerHTML,
+    // (o HTML sem a marca C / V / R$ dos incentivos, que o card do ICS GC e o linha() não têm; a Parte CV confere a marca)
+    semdado: txt('.semdado'), cl: txt('.cl'), html: (() => { const c = el.cloneNode(true); c.querySelectorAll('.cvM').forEach(m => m.remove()); return c.outerHTML; })(),
     obox: ob ? [ob.className.trim(), ob.querySelector('b').textContent, ob.querySelector('span').textContent.trim()] : null}];
 })));
 // Meta e Real do card (texto da coluna da esquerda)
@@ -2983,7 +2992,7 @@ describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
       assert.ok(await visivelInc(page), JSON.stringify(entrar));
       await filtra(page, {aba: 'INCENTIVO'});
       // começa direto nos cinco cards, sem o card "Status Todos a Bordo 3.0"
-      assert.deepEqual(await page.$$eval('#lista .ind .tit', t => t.map(x => x.textContent)), TITULOS_INC, JSON.stringify(entrar));
+      assert.deepEqual(await page.$$eval('#lista .ind .tit', t => t.map(x => x.firstChild.textContent)), TITULOS_INC, JSON.stringify(entrar));
       assert.equal(await page.$$eval('#lista .incStatus', e => e.length), 0);
       assert.equal((await terceiroCard(page))[0], 'Itens na meta');
       assert.ok(await statusTopo(page), 'linha Status ' + JSON.stringify(entrar));
@@ -3024,7 +3033,7 @@ describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
     const ics = await cardsInc(page);
     await filtra(page, {aba: 'INCENTIVO'});
     let c = await cardsInc(page);
-    for(const k of ['CERVEJAS', 'CERVEJAS 600ML RETORNAVEL']) assert.equal(c[k].html, ics[k].html, k);
+    for(const k of ['CERVEJAS', 'CERVEJAS 600ML RETORNAVEL']) assert.equal(semCv(c[k].html), ics[k].html, k);
     // mesma estrutura do ICS: Meta, Real, Diferença; % do mês; texto do ritmo; caixa Online; nada de EF/"real + hoje"
     for(const k of Object.keys(c)){
       assert.ok(c[k].abre && c[k].obox && /^Meta \d+ Real \d+ Diferença [-+]?\d+$/.test(c[k].cl), k + ' ' + c[k].cl);
@@ -3254,7 +3263,7 @@ describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
     const ics = await cardsInc(page);
     await filtra(page, {aba: 'INCENTIVO'});
     const c = await cardsInc(page);
-    for(const k of ['CERVEJAS', 'CERVEJAS 600ML RETORNAVEL']) assert.equal(c[k].html, ics[k].html, k);
+    for(const k of ['CERVEJAS', 'CERVEJAS 600ML RETORNAVEL']) assert.equal(semCv(c[k].html), ics[k].html, k);
     assert.doesNotMatch(await page.textContent('#lista'), /Meta batida|mês fechado|real \+ hoje/);
     await page.click('.ind[data-k="INC HEINEKEN"]');
     assert.ok((await linhasInc(page)).every(l => /real da meta$/.test(l.dirTxt)));
@@ -3379,7 +3388,7 @@ describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
     assert.equal(c[k].semdado, '', 'sem a mensagem de "Sem meta"');
     // o card é o do ICS GC com as mesmas rotas (nada recalculado para o Todos a Bordo)
     const semEstilo = h => h.replace(/ style="[^"]*"/g, '');
-    assert.equal(semEstilo(c[k].html), await page.evaluate(([k, rs]) => linha(k, agrega(rs).ind[k], rs), [k, e.disp]));
+    assert.equal(semCv(semEstilo(c[k].html)), await page.evaluate(([k, rs]) => linha(k, agrega(rs).ind[k], rs), [k, e.disp]));
     // (c) cascata: abre e as linhas + a nota fecham com o card
     await page.click(`.ind[data-k="${k}"]`);
     await page.waitForFunction(() => document.getElementById('drw').classList.contains('on'));
@@ -3496,7 +3505,7 @@ describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
       for(const {page} of [novo, velho]){ await vaiAba(page, 'VOLUME'); await vaiAba(page, 'EXEC'); }
       assert.equal(await execHtml(novo.page), await execHtml(velho.page), `${onde}: Executiva`);
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG']){
-        for(const {page} of [novo, velho]) await filtra(page, {aba});
+        for(const {page} of [novo, velho]) await filtraAd(page, {aba});
         assert.deepEqual(await novo.page.evaluate(CABECALHO), await velho.page.evaluate(CABECALHO), `${onde} ${aba}: cabeçalho`);
         assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
         const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
@@ -4017,7 +4026,7 @@ describe('Parte T — fonte dos números e cards (Etapa 2)', {skip: pular}, () =
   test('fundo dos cards igual ao do front de antes da Etapa 2 (mesmo cenário, CSS da main de 21/10)', {skip: !CSS_ANTES_ETAPA2 && `sem o commit ${REF_ETAPA2}`}, async () => {
     const [novo, velho] = [await abre('normal'), await abre('normal', {troca: {'/css/app.css': () => CSS_ANTES_ETAPA2}})];
     for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG']){
-      for(const {page} of [novo, velho]) await filtra(page, {aba});
+      for(const {page} of [novo, velho]) await filtraAd(page, {aba});
       const [a, b] = await Promise.all([novo.page.evaluate(ESTILO_CARDS), velho.page.evaluate(ESTILO_CARDS)]);
       assert.deepEqual(a.map(c => [c.k, c.off, c.ok, c.bg]), b.map(c => [c.k, c.off, c.ok, c.bg]), aba);
       const txt = p => p.$$eval('#lista .ind', els => els.map(e => e.innerText.replace(/\s+/g, ' ').trim()));
@@ -4254,7 +4263,7 @@ describe('Parte N — cascata como antes do ajuste visual, só com a Inter', {sk
             for(const {page} of [novo, velho]) await page.keyboard.press('Escape');
           };
           for(const [aba, n] of Object.entries(c.abas)){
-            for(const {page} of [novo, velho]) await filtra(page, {aba});
+            for(const {page} of [novo, velho]) await filtraAd(page, {aba});
             const ks = (await novo.page.$$eval('#lista .ind[data-k]', els => els.map(e => e.dataset.k))).slice(0, n);
             for(const k of ks) await desce(p => p.click(`#lista .ind[data-k="${k}"]`), `${c.nome} ${tema} ${aba} ${k}`);
           }
@@ -5396,7 +5405,7 @@ describe('Parte V — cabeçalho das abas (Etapa 4)', {skip: pular}, () => {
         if(c.sv) await filtra(page, {gc: await page.evaluate(() => sel.gc), sv: c.sv});
       }
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
-        for(const {page} of [novo, velho]) await filtra(page, {aba});
+        for(const {page} of [novo, velho]) await filtraAd(page, {aba});
         const onde = `${c.nome} ${aba}`;
         const [a, b] = [await novo.page.evaluate(CABECALHO), await velho.page.evaluate(CABECALHO)];
         // só o rótulo do card de ritmo do Volume muda ("Categorias na tendência", mesma regra) e, desde o ajuste de rótulos,
@@ -5410,7 +5419,7 @@ describe('Parte V — cabeçalho das abas (Etapa 4)', {skip: pular}, () => {
       }
       // busca: a mesma ficha (a lógica não mudou), agora logo abaixo da linha de resumo
       for(const aba of ['VOLUME', 'ICS_GC', 'INCENTIVO']){
-        for(const {page} of [novo, velho]) await filtra(page, {aba});
+        for(const {page} of [novo, velho]) await filtraAd(page, {aba});
         const pv = await novo.page.evaluate(() => { const r = rotasVisiveis().find(x => (CLIENT_ROSTER[x] || []).length);
           return r ? String(CLIENT_ROSTER[r][0][0]) : ''; });
         for(const {page} of [novo, velho]) await page.fill('#q', pv);
@@ -6911,7 +6920,7 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
       const [novo, velho] = [await abre('exec', {entrar, largura: 1280}), await abre('exec', {entrar, largura: 1280, troca: FRONT_ETAPA4})];
       for(const {page} of [novo, velho]) await variedade(page);
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
-        for(const {page} of [novo, velho]) await filtra(page, {aba});
+        for(const {page} of [novo, velho]) await filtraAd(page, {aba});
         const [a, b] = [await novo.page.evaluate(CABECALHO), await velho.page.evaluate(CABECALHO)];
         assert.deepEqual(...igualRotulo(a, b), `${onde} ${aba}: cabeçalho e cards`);
         // cascata do 1º card (1º nível) igual (na Rota, o 1º nível é a lista de clientes; a de volume tem, desde a Etapa 6, a
@@ -7241,7 +7250,7 @@ describe('Parte X — gavetas com barra de dias (Etapa 6)', {skip: pular}, () =>
         assert.equal(...igualRotulo(await novo.page.evaluate(semEvo, MAPA_INV.TIRA_UN), await execHtml(velho.page)), `${onde}: Executiva`);
       }
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
-        for(const {page} of [novo, velho]) await filtra(page, {aba});
+        for(const {page} of [novo, velho]) await filtraAd(page, {aba});
         assert.deepEqual(...igualRotulo(await novo.page.evaluate(CABECALHO), await velho.page.evaluate(CABECALHO)), `${onde} ${aba}: cabeçalho e cards`);
         assert.equal(...igualRotulo(await novo.page.innerHTML('#lista'), await velho.page.innerHTML('#lista')), `${onde} ${aba}: cards`);
         // cascata dos 2 primeiros cards, do 1º nível até os clientes
@@ -7738,7 +7747,7 @@ describe('Parte Z — Evolução contra o mês anterior em barras pareadas', {sk
         vistos.push(`${onde} EXEC`);
       }
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
-        for(const {page} of [novo, velho]) await filtra(page, {aba});
+        for(const {page} of [novo, velho]) await filtraAd(page, {aba});
         assert.deepEqual(await novo.page.evaluate(CABECALHO), await velho.page.evaluate(CABECALHO), `${onde} ${aba}: cabeçalho e cards`);
         assert.equal(require('./cascata_invariantes.js').desfazCasc(await novo.page.innerHTML('#lista')), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
         // cascata dos 2 primeiros cards, do 1º nível até os clientes
@@ -7944,7 +7953,7 @@ describe('Parte AA — rótulo "Novos Negócios" do volume, aba por perfil e not
         const tem = await novo.page.evaluate(a => !document.querySelector(`.tab[data-g="${a}"]`).hidden, aba);
         assert.equal(await velho.page.evaluate(a => !document.querySelector(`.tab[data-g="${a}"]`).hidden, aba), tem);
         if(!tem) continue;
-        for(const {page} of [novo, velho]) await filtra(page, {aba});
+        for(const {page} of [novo, velho]) await filtraAd(page, {aba});
         const onde = `${c.nome} ${aba}`;
         const [a, b] = [await novo.page.evaluate(TEXTOS_TELA), await velho.page.evaluate(TEXTOS_TELA)];
         assert.deepEqual(semAjustesAE(a), comNomeNovo(b), onde);
@@ -8700,7 +8709,7 @@ describe('Parte AC — gaveta "Categoria por unidade" na Executiva', {skip: pula
           }
         }
         for(const ab of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
-          for(const {page} of [novo, velho]) await vaiAba(page, ab);
+          for(const {page} of [novo, velho]) await vaiAbaAd(page, ab);
           // (sem o botão "Clientes" da Etapa 4 do pacote v3, que o front de lá não tem)
           const tela = p => p.evaluate(() => ({topo: document.getElementById('abaTopo').innerHTML
             .replace(/\s*<button class="abCli"[^>]*>[\s\S]*?<\/button>/, ''), lista: document.getElementById('lista').innerHTML}));
@@ -9579,7 +9588,7 @@ describe('Parte AG — cascata com Dif (Real + Online), selo e cards com Diferen
       const lerExec = p => execHtml(p).then(semTam).then(desfazFalta);
       assert.equal(await lerExec(novo.page), await lerExec(velho.page), `${quem}: Executiva`);
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
-        for(const {page} of [novo, velho]) await filtra(page, {aba});
+        for(const {page} of [novo, velho]) await filtraAd(page, {aba});
         const cards = p => p.innerHTML('#lista').then(semTam);
         assert.equal(CASC_INV.desfazCasc(await cards(novo.page)), comOnlineFech(await cards(velho.page), dados), `${quem} ${aba}: cards (sem a linha nova)`);
         // cascata: desfeito só o que a etapa trocou (desfazCasc), o HTML de cada nível = o de antes; a Venda Zero inteira igual.
@@ -9721,7 +9730,7 @@ describe('Parte AG — cascata com Dif (Real + Online), selo e cards com Diferen
       }
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
         if(!(await novo.page.$(`.tab[data-g="${aba}"]`))) continue;
-        for(const {page} of [novo, velho]) await filtra(page, {aba});
+        for(const {page} of [novo, velho]) await filtraAd(page, {aba});
         // cabeçalho das abas e cards: idênticos (sem nenhum desfaz)
         assert.equal(desfazBateu(await novo.page.innerHTML('#abaTopo')), await velho.page.innerHTML('#abaTopo'), `${quem} ${aba}: cabeçalho`);
         assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), comOnlineFech(await velho.page.innerHTML('#lista'), dados), `${quem} ${aba}: cards`);
@@ -10247,7 +10256,7 @@ describe('Parte AI — Executiva: cabeçalho fixo, "Abrir por" e busca', {skip: 
           await p.keyboard.press('Escape'); return h; };
         assert.deepEqual(await gav(novo.page), await gav(velho.page), `${onde}: gaveta da categoria (números)`);
         for(const ab of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
-          for(const {page} of [novo, velho]) await vaiAba(page, ab);
+          for(const {page} of [novo, velho]) await vaiAbaAd(page, ab);
           const tela = p => p.evaluate(() => ({topo: document.getElementById('abaTopo').outerHTML, lista: document.getElementById('lista').innerHTML}))
             .then(x => ({topo: semTam(desfazBateu(x.topo)), lista: semTam(desfazBateu(x.lista))}));  // (desfazBateu: no-op no front de antes)
           assert.deepEqual(await tela(novo.page), await tela(velho.page), `${onde} ${ab}: cabeçalho e cards`);
@@ -10819,7 +10828,7 @@ describe('Parte AK — PC mais compacto e cabeçalho das abas travado (Etapa 7 d
         const [novo, velho] = [await abre('inc', {largura, altura, entrar: 'dir', aba: null, armazenado: {drotas_entrada: tema}}),
           await abre('inc', {largura, altura, entrar: 'dir', aba: null, armazenado: {drotas_entrada: tema}, troca: {'/css/app.css': () => CSS_PRE_PC}})];
         for(const aba of ['EXEC', 'VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
-          for(const {page} of [novo, velho]) await filtra(page, {aba});
+          for(const {page} of [novo, velho]) await filtraAd(page, {aba});
           const [a, b] = [await novo.page.evaluate(ESTILOS_PAGINA, PROPS_PC), await velho.page.evaluate(ESTILOS_PAGINA, PROPS_PC)];
           assert.equal(a.length, b.length, `${largura} ${tema} ${aba}: elementos`);
           const dif = a.map((x, i) => x[1] === b[i][1] ? null : [x[0], x[1], b[i][1]]).filter(Boolean);
@@ -11274,7 +11283,7 @@ describe('Parte AN — medidor com Real + Online e coluna "Real + Online" na gav
       }
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
         if(await novo.page.isHidden(`.tab[data-g="${aba}"]`)) continue;
-        for(const {page} of [novo, velho]) await filtra(page, {aba});
+        for(const {page} of [novo, velho]) await filtraAd(page, {aba});
         assert.equal(desfazBateu(await novo.page.innerHTML('#abaTopo')), await velho.page.innerHTML('#abaTopo'), `${quem} ${aba}: cabeçalho`);
         assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), comOnlineFech(await velho.page.innerHTML('#lista'), dados), `${quem} ${aba}: cards`);
         for(const k of await novo.page.$$eval('#lista .ind[data-k]', els => els.map(e => e.dataset.k))){
@@ -11480,7 +11489,7 @@ describe('Parte AN — medidor com Real + Online e coluna "Real + Online" na gav
       }
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
         if(await novo.page.isHidden(`.tab[data-g="${aba}"]`)) continue;
-        for(const {page} of [novo, velho]) await filtra(page, {aba});
+        for(const {page} of [novo, velho]) await filtraAd(page, {aba});
         assert.equal(desfazBateu(await novo.page.innerHTML('#abaTopo')), await velho.page.innerHTML('#abaTopo'), `${quem} ${aba}: cabeçalho`);
         assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), comOnlineFech(await velho.page.innerHTML('#lista'), dados), `${quem} ${aba}: cards`);
         for(const k of await novo.page.$$eval('#lista .ind[data-k]', els => els.map(e => e.dataset.k))){
@@ -12038,7 +12047,7 @@ describe('Parte AP — Back Office (Frente 1)', {skip: pular}, () => {
         assert.equal(semTam(await execHtml(novo.page)), semTam(await execHtml(velho.page)), `${quem}: Executiva`);
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
         if(await novo.page.isHidden(`.tab[data-g="${aba}"]`)) continue;
-        for(const {page} of [novo, velho]) await filtra(page, {aba});
+        for(const {page} of [novo, velho]) await filtraAd(page, {aba});
         assert.equal(desfazBateu(await novo.page.innerHTML('#abaTopo')), await velho.page.innerHTML('#abaTopo'), `${quem} ${aba}: cabeçalho`);
         assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), comOnlineFech(await velho.page.innerHTML('#lista'), dados), `${quem} ${aba}: cards`);
         for(const k of await novo.page.$$eval('#lista .ind[data-k]', els => els.map(e => e.dataset.k))){
@@ -12491,7 +12500,7 @@ describe('Parte AQ — aba Executiva no escopo de uma rota (PN-60; tela da rota 
       assert.equal(await execHtml(novo.page), await execHtml(velho.page), `${onde}: Executiva`);
       vistos.push(`${onde} EXEC`);
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG']){
-        for(const {page} of [novo, velho]) await filtra(page, {aba});
+        for(const {page} of [novo, velho]) await filtraAd(page, {aba});
         assert.deepEqual(await novo.page.evaluate(CABECALHO), await velho.page.evaluate(CABECALHO), `${onde} ${aba}: cabeçalho`);
         assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
         const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
@@ -15373,7 +15382,7 @@ describe('Parte AT — Back Office para staff', {skip: pular}, () => {
     const pv = await abre('vol5', {entrar: 'gc', aba: null, largura: 1440, troca: FRONT_PRE_BOS});
     assert.equal(semTam(await execHtml(pn.page)), semTam(await execHtml(pv.page)), 'Executiva');
     for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG']){
-      for(const {page} of [pn, pv]) await vaiAba(page, aba);
+      for(const {page} of [pn, pv]) await vaiAbaAd(page, aba);
       assert.equal(semTam(await pn.page.innerHTML('#lista')), semTam(await pv.page.innerHTML('#lista')), `cards ${aba}`);
     }
     assert.deepEqual([...pn.erros, ...pv.erros], []);
@@ -15798,7 +15807,7 @@ describe('Parte AX — Mapa por unidade e Coberturas por unidade (Executiva)', {
       celulas += MAPA_INV.comparaAntigo(assert, await novo.page.evaluate(MAPA_INV.LE_MAPA), await velho.page.evaluate(MAPA_INV.LE_ANTIGO), onde);
       assert.equal(await execHtml(novo.page), await execHtml(velho.page), `${onde}: o resto da Executiva`);
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
-        for(const {page} of [novo, velho]) await filtra(page, {aba});
+        for(const {page} of [novo, velho]) await filtraAd(page, {aba});
         assert.deepEqual(await novo.page.evaluate(CABECALHO), await velho.page.evaluate(CABECALHO), `${onde} ${aba}: cabeçalho`);
         assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
         const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
@@ -16136,7 +16145,7 @@ describe('Parte AY — Agenda de hoje no desenho do Mapa (Executiva)', {skip: pu
       if(entrar.perfil !== 'rota') assert.equal(await execHtml(novo.page), await execHtml(velho.page), `${onde}: o resto da Executiva`);
       assert.equal(await prio(novo.page), await prio(velho.page), `${onde}: Prioridades sem o link novo`);
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
-        for(const {page} of [novo, velho]) await filtra(page, {aba});
+        for(const {page} of [novo, velho]) await filtraAd(page, {aba});
         assert.deepEqual(await novo.page.evaluate(CABECALHO), await velho.page.evaluate(CABECALHO), `${onde} ${aba}: cabeçalho`);
         assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
         const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
@@ -16362,7 +16371,7 @@ describe('Parte AZ — medidor: Dif da meta do dia e selo META BATIDA!', {skip: 
       }
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
         if(await novo.page.isHidden(`.tab[data-g="${aba}"]`)) continue;
-        for(const {page} of [novo, velho]) await filtra(page, {aba});
+        for(const {page} of [novo, velho]) await filtraAd(page, {aba});
         assert.deepEqual(await novo.page.evaluate(CABECALHO), await velho.page.evaluate(CABECALHO), `${onde} ${aba}: cabeçalho`);
         assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), await velho.page.innerHTML('#lista'), `${onde} ${aba}: cards`);
         const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
@@ -16455,7 +16464,7 @@ describe('Parte BA — Online de outro dia não entra nos números', {skip: pula
     const out = {};
     await vaiAba(page, 'EXEC'); out.exec = await page.$eval('#exec', e => e.innerHTML);
     for(const a of ['VOLUME', 'ICS_GC', 'NOVOS_NEG']){
-      await vaiAba(page, a); out[a] = await page.$eval('#lista', e => e.innerHTML);
+      await vaiAbaAd(page, a); out[a] = await page.$eval('#lista', e => e.innerHTML);
       await page.evaluate(() => abreIndicador(document.querySelector('#lista .ind[data-k]').dataset.k));
       out[a + ':casc'] = await page.$eval('#dCorpo', e => e.innerHTML);
       await page.evaluate(() => fecha());
@@ -17669,7 +17678,7 @@ describe('Parte SG — cards por segmento (mista x segmentada) e a AT fora do "p
     // sem segmentos na planilha: as quatro abas = as da main de antes
     for(const a of ['ICS_GC', 'NOVOS_NEG', 'INCENTIVO', 'PREMIA']){
       const ver = async troca => { const {page, ctx} = await abre('seg', {entrar: 'dir', troca: {...SEM_SEG, ...troca}});
-        await filtra(page, {aba: a}); const h = await page.evaluate(() => document.getElementById('lista').innerHTML.replace(/ style="[^"]*"/g, ''));
+        await filtraAd(page, {aba: a}); const h = await page.evaluate(() => document.getElementById('lista').innerHTML.replace(/ style="[^"]*"/g, ''));
         await ctx.close(); return h; };
       assert.equal(await ver({}), await ver({...atual, '/js/app.js': () => ref}), a);
     }
@@ -17786,10 +17795,10 @@ describe('Parte SG — cards por segmento (mista x segmentada) e a AT fora do "p
 });
 
 /* ---------- Parte CV — incentivos: marca C / V nos cards e o cliente numa linha só (KO, 10/12/2026) ----------
-   (1) Nas abas Novos Negócios, Todos a Bordo e Prêmia Band, nos escopos com os dois segmentos (os do seletor Mista |
-   Segmentada), cada card tem a marca .cvM ao lado do título: C (cobertura), V (volume), R$ (faturamento), pelo TIPO do item
-   na planilha (recontado aqui pelo segmento_invariantes, sem o front), com title/aria-label; nos outros escopos, nas outras
-   abas e na Executiva, nenhuma. (2) As listas de clientes que abrem dessas três abas (cascata até o cliente e botão
+   (1) Nas abas Novos Negócios, Todos a Bordo e Prêmia Band, em TODO escopo (ajuste de 10/12/2026; antes só nos do seletor
+   Mista | Segmentada), cada card tem a marca .cvM ao lado do título: C (cobertura), V (volume), R$ (faturamento), pela chave
+   e, nos escopos com o seletor, pelo TIPO do item na planilha (recontado aqui pelo segmento_invariantes, sem o front), com
+   title/aria-label; nas outras abas e na Executiva, nenhuma. (2) As listas de clientes que abrem dessas três abas (cascata até o cliente e botão
    Clientes): uma linha por cliente (.item.l1: nome · PV · segmento, sem a rota; os dias na coluna da direita), PV e
    segmento recontados do CLIENT_ROSTER/SEGS; as listas das outras abas e as gavetas Base/Sem compra com o HTML de sempre.
    (3) Antes x depois contra a main REF_PRE_MARCA (o mesmo payload): #lista sem a marca, #exec e as outras listas byte a byte;
@@ -17821,7 +17830,7 @@ describe('Parte CV — incentivos: marca C / V nos cards e o cliente numa linha 
   const escolhe = async (page, sg) => { await page.click(`#abFil .sgB[data-seg="${sg}"]`);
     await page.waitForFunction(v => document.querySelector(`#abFil .sgB[data-seg="${v}"]`).getAttribute('aria-pressed') === 'true', sg); };
 
-  test('(1) marca C / V / R$ nos cards dos incentivos só nos escopos com os dois segmentos, pelo tipo da planilha; nada nas outras abas', async () => {
+  test('(1) marca C / V / R$ em todo card dos incentivos, em todo escopo; pelo tipo da planilha no seletor; nada nas outras abas', async () => {
     const P = P_('seg'), R = SEG.regras(P, PLS);
     const {page, ctx, erros} = await abre('seg', {entrar: 'dir'});
     const tab = [];
@@ -17833,7 +17842,15 @@ describe('Parte CV — incentivos: marca C / V nos cards e o cliente numa linha 
         for(const sg of ms.length ? ms : [null]){
           if(sg) await escolhe(page, sg);
           const onde = `${JSON.stringify(entrar)} ${a}${sg ? ' ' + sg : ''}`, cs = await leMarcas(page);
-          if(!seletor){ assert.deepEqual(cs.filter(c => c.m), [], `${onde}: marca fora do escopo com os dois segmentos`); continue; }
+          if(!INC.includes(a)){ assert.deepEqual(cs.filter(c => c.m), [], `${onde}: marca fora dos incentivos`); continue; }
+          // ajuste de 10/12/2026: em TODO escopo, todo card com a marca; a letra pela chave (VOL / PB itv = V, PB itf = R$)
+          const n0 = {C: 0, V: 0, 'R$': 0};
+          cs.forEach(c => {
+            const L = /^(VOL |PB itv )/.test(c.k) ? 'V' : /^PB itf /.test(c.k) ? 'R$' : 'C';
+            assert.deepEqual([c.m, c.txt, c.title, c.aria, c.role, c.depois], [L, L, NOME[L], NOME[L], 'img', true], `${onde} ${c.k}`);
+            n0[L]++;
+          });
+          if(!seletor){ tab.push(`${onde}: ${cs.length} cards · C ${n0.C} · V ${n0.V} · R$ ${n0['R$']} (sem seletor)`); continue; }
           // o esperado (sem o front): os itens do segmento escolhido, na ordem, e a letra pelo tipo deles na planilha
           const escS = {...esc, seg: sg};
           const tipos = new Map(R.itens(a, escS).map(d => [d.key, d.tipo]));
@@ -17855,10 +17872,11 @@ describe('Parte CV — incentivos: marca C / V nos cards e o cliente numa linha 
     await filtra(page, {aba: 'EXEC'});
     assert.equal(await page.$('.cvM'), null, 'Executiva sem marca');
     console.log('# marca C / V / R$ por escopo x aba x modo (sintético):\n# ' + tab.join('\n# '));
-    // a AN (os dois segmentos) tem as três letras nos incentivos; a AT (só segmentada) e a G1 (só mista), nenhuma
+    // a AN (os dois segmentos) tem as três letras nos incentivos; a AT (só segmentada) e a G1 (só mista) também têm a marca
     assert.ok(tab.some(t => /"AN"\} NOVOS_NEG SEGMENTADA: .* V [1-9]/.test(t)), 'Novos Negócios segmentado com um item de volume (V)');
     assert.ok(tab.some(t => /PREMIA .* R\$ [1-9]/.test(t)), 'Prêmia Band com o B2B R$');
-    assert.ok(!tab.some(t => /"(AT|G1)"/.test(t)), 'AT e G1 sem marca');
+    for(const g of ['AT', 'G1', 'IT+MO']) assert.ok(tab.some(t => t.includes(`"${g}"}`) && /\(sem seletor\)/.test(t) && !/: 0 cards/.test(t)), `${g} com marca`);
+    assert.ok(tab.some(t => /"rota".* \(sem seletor\)/.test(t)), 'rota com marca');
     assert.deepEqual(erros, []);
     await ctx.close();
   });
