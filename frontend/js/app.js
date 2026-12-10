@@ -3364,6 +3364,74 @@ function notaVirtuaisPb(it, gc){
   return nota(todas.filter(r => !ehEventual(r)), b => `Inclui rotas virtuais: Meta ${f(b.meta)} · Real ${f(b.real)}`)
     + nota(todas.filter(ehEventual), b => `Inclui clientes de rotas eventuais (EV*): Real ${f(b.real)}`);
 }
+/* ---------- clientes dos itens de VOLUME nas rotas segmentadas (Etapa B, KO, 10/12/2026) ----------
+   Payload VOLUME_CLIENTE_ITENS {IND_VOL, ROTAS: {rota: {pv: [[metaNeg, real] | null]}}} (só as rotas segmentadas, Etapa A)
+   e online.json itensCaderno.volumeCliente {rota: {pv: {item: cx}}}; o item pelo NOME em IND_VOL. A lista tem o molde da
+   listaVolume dos macros (Cliente | Meta | Real | Online | Dif. Abs | %, barra de dias, do mais negativo para o mais
+   positivo), com o cliente numa linha só (nome · PV · segmento, sem a rota, como o itemL1). Online "—" no fechamento e sem
+   o online do item (online de outro dia, online.json sem a sub-chave). O card e a linha da rota NÃO mudam (CADERNO_ITENS);
+   o rodapé traz a soma dos clientes e, se a Meta NEG somada ficar abaixo da meta da rota, a meta não distribuída. */
+const VCI_NOTA = 'Lista por cliente só nas rotas segmentadas.';
+// meta não distribuída: só a partir de 0,1 cx (a meta da rota vem com 1 casa e a dos clientes com 2)
+const VCI_ND_MIN = 0.1 - 1e-9;
+function vciIdx(it){
+  const V = P.VOLUME_CLIENTE_ITENS;
+  if(!it || it.fonte!=='itv' || !V || !Array.isArray(V.IND_VOL) || !V.ROTAS) return -1;
+  return V.IND_VOL.indexOf(it.chave);
+}
+// a rota tem a lista por cliente do item (está na chave = é segmentada)
+const temVciPb = (it, rotas) => vciIdx(it) >= 0 && rotas.some(r => !!P.VOLUME_CLIENTE_ITENS.ROTAS[r]);
+// online de hoje do cliente no item: null no fechamento e sem o online do item
+function vciOnl(it, r, pv){
+  const I = icOnline();
+  if(P.FECHAMENTO || !I || !I.volumeCliente || !Array.isArray(I.IND_VOL) || !I.IND_VOL.includes(it.chave)) return null;
+  return ((I.volumeCliente[r] || {})[pv] || {})[it.chave] || 0;
+}
+function listaVolumePb(it, rotas){
+  const i = vciIdx(it), V = P.VOLUME_CLIENTE_ITENS;
+  const seg = i < 0 ? [] : rotas.filter(r => !!V.ROTAS[r]);
+  if(!seg.length){ $('dLista').innerHTML = `<div class="vciNota">${VCI_NOTA}</div>`; return; }
+  const LIM = CONFIG.LIMITE_LISTA, lin = [];
+  seg.forEach(r => {
+    const ros = new Map((CLIENT_ROSTER[r] || []).map(c => [c[0], c]));
+    Object.entries(V.ROTAS[r]).forEach(([pv, arr]) => {
+      const par = (arr || [])[i];
+      if(!par) return;
+      const c = ros.get(pv) || null, onl = vciOnl(it, r, pv), ro = par[1] + (onl || 0);
+      lin.push({r, pv, c, meta:par[0], fat:par[1], onl, dif:ro - par[0], pct:par[0] > 0 ? Math.round(ro / par[0] * 100) : null});
+    });
+  });
+  lin.sort((a,b) => a.dif-b.dif || a.pv.localeCompare(b.pv));
+  const fmt1 = n => n.toLocaleString('pt-BR', {minimumFractionDigits:1, maximumFractionDigits:1});
+  const dif1 = d => { const v = Math.round(d*10)/10 || 0; return `${v>0?'+':''}${fmt1(v)}`; };
+  const cab = `<div class="cCab v3 vci"><span class="cCabN">Cliente</span><span>Meta</span><span>Real</span><span>Online</span>
+      <span title="(Real + Online) − Meta">Dif. Abs</span><span title="(Real + Online) ÷ Meta">%</span></div>`;
+  const nome = x => x.c ? x.c[1] : `PV ${x.pv}`;
+  const id = x => x.c ? ` · PV ${x.pv} · ${SEGS[x.c[2]]||'—'}` : ' · fora da base da rota';
+  const cli = x => `<div class="cCli v3 vci" data-r="${esc(x.r)}" data-dif="${x.dif}" data-meta="${x.meta}" data-real="${x.fat}" data-onl="${x.onl==null?'':x.onl}">
+      <div class="cCliN vciN"><span class="nm">${esc(nome(x))}</span><span class="vciId">${esc(id(x))}</span></div>
+      <span>${fmt1(x.meta)}</span><span>${fmt1(x.fat)}</span>
+      <span class="${x.onl>0?'onl':'onl0'}">${x.onl==null ? '—' : fmt1(x.onl)}</span>
+      <span class="${x.dif>=0?'pos':'neg'}">${dif1(x.dif)}</span><span>${x.pct==null ? '—' : x.pct+'%'}</span></div>`;
+  // rodapé: a soma de TODOS os clientes da lista (sem o filtro do dia) e a meta não distribuída da rota
+  const sm = lin.reduce((a, x) => a + x.meta, 0), sr = lin.reduce((a, x) => a + x.fat, 0);
+  const so = lin.some(x => x.onl != null) ? lin.reduce((a, x) => a + (x.onl || 0), 0) : null;
+  const b = bPb(it, seg), nd = b && !b.unavailable ? b.meta - sm : 0;
+  const rod = `<div class="vciRod" data-meta="${sm}" data-real="${sr}" data-onl="${so==null?'':so}" data-nd="${nd >= VCI_ND_MIN ? nd : 0}">`+
+    `<div>Soma dos ${lin.length} cliente${lin.length===1?'':'s'}: Meta ${fmt1(sm)} · Real ${fmt1(sr)} · Online ${so==null ? '—' : fmt1(so)}</div>`+
+    (nd >= VCI_ND_MIN ? `<div class="vciNd">Meta não distribuída por cliente: ${fmt1(nd)} (meta ${seg.length===1 ? 'da rota' : 'das rotas'} ${fmt1(b.meta)})</div>` : '')+
+    `</div>`;
+  const parcial = seg.length < rotas.length ? `<div class="vciNota">${VCI_NOTA}</div>` : '';
+  let chip = 'Todos';
+  const pinta = () => {
+    const vis = lin.filter(x => chip==='Todos' || (x.c && noDia(x.c, chip)));
+    $('dLista').innerHTML = chipsHtml(chip) + (vis.length ? cab + vis.slice(0, LIM).map(cli).join('') +
+      (vis.length>LIM ? `<div class="vazio">+ ${vis.length-LIM} clientes — filtre por rota para ver todos.</div>` : '')
+      : `<div class="vazio">${lin.length ? 'Ninguém neste filtro.' : 'Nenhum cliente com meta ou venda neste item.'}</div>`) + rod + parcial;
+    $('dLista').querySelectorAll('.dchip').forEach(el => el.onclick = () => { chip = el.dataset.d; pinta(); });
+  };
+  pinta();
+}
 function pintaCascataPb(){
   const {pb:it, pilha} = CASC, ctx = pilha[pilha.length-1], k = it.key;
   $('dTit').textContent = `${it.rot} · ${ctx.nome}`;
@@ -3374,17 +3442,24 @@ function pintaCascataPb(){
     // COBERTOS_CADERNO e o riscado "Venda Online" é o pedido de hoje do item (itensCaderno.clientes)
     $('dCorpo').innerHTML = volta + '<div id="dLista"></div>';
     const rotas = ctx.rotas.filter(r => !ehVirtual(r) && !ehOculta(rotaSv(ctx.gc, r)) && temItemPb(it, r));
-    listaCobertura(k, rotas, listaPb(it));
+    // volume (Etapa B de 10/12/2026): os clientes das rotas segmentadas pela VOLUME_CLIENTE_ITENS; rota mista = a nota
+    if(it.fonte==='itv') listaVolumePb(it, rotas);
+    else listaCobertura(k, rotas, listaPb(it));
   } else {
     const gs = gruposDo(ctx, k).filter(g => !g.off && rotasPb(it, g.rotas).length).map(g => {
       const rs = rotasPb(it, g.rotas);
       return {...g, info: g.info + nRotasPb(rs, g.rotas)};
     });
     const grupos = gs.map((g, i) => ({g, i, m: metricasPb(it, rotasPb(it, g.rotas))})).filter(x => x.m);
-    const nota = ctx.nivel!=='sv' ? '' : notaVirtuaisPb(it, ctx.gc);
+    // a linha da rota abre os clientes: cobertura com COBERTOS_CADERNO; volume só na rota segmentada (temVciPb)
+    const abreCli = g => !!g.filho && (g.filho.nivel!=='cli' || temCliPb(it) || temVciPb(it, rotasPb(it, g.rotas)));
+    // volume com a chave no payload: as linhas de rota que não abrem (mistas) ganham uma nota curta no fim da lista
+    const notaVci = it.fonte==='itv' && !!P.VOLUME_CLIENTE_ITENS && grupos.some(x => x.g.filho && x.g.filho.nivel==='cli' && !abreCli(x.g))
+      ? `<div class="vciNota">${VCI_NOTA}</div>` : '';
+    const nota = (ctx.nivel!=='sv' ? '' : notaVirtuaisPb(it, ctx.gc)) + notaVci;
     const vis = ordenaGrupos(grupos, CASC.ord);
     $('dCorpo').innerHTML = volta + (grupos.length ? ordemCascata(k, ctx.nivel, it.fonte==='itv') : '') +
-      `<div class="cLista">${vis.map(x => linhaCascataPb(x.g, x.m, x.i, x.g.filho && (x.g.filho.nivel!=='cli' || temCliPb(it)), it)).join('')
+      `<div class="cLista">${vis.map(x => linhaCascataPb(x.g, x.m, x.i, abreCli(x.g), it)).join('')
       || '<div class="vazio">Nada neste filtro.</div>'}${nota}</div>`;
     $('dCorpo').querySelectorAll('.cLin[data-i]').forEach(el => clicavel(el, () => {
       pilha.push(grupos.find(x => x.i===Number(el.dataset.i)).g.filho); pintaCascataPb();
