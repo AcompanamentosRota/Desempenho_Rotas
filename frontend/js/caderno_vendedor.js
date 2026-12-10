@@ -340,7 +340,8 @@ const CV = (()=>{
   const TXT = {botao: 'Caderno do vendedor em PDF', semConexao: 'Sem conexão para gerar o PDF',
     erro: 'Não foi possível gerar o PDF', vazio: 'Nenhuma rota com página neste escopo'};
   const ESCOPOS = [['rota', 'a rota'], ['sv', 'todas as rotas da supervisão'], ['gc', 'todas as rotas da gerência']];
-  const COLS = [['ma', 'R. M.A'], ['meta', 'Meta'], ['real', 'Real'], ['dif', 'Dif'], ['pct', '%'],
+  // a "R. M.A" saiu em 09/12/2026 (KO), junto com a das folhas de GC e SV
+  const COLS = [['meta', 'Meta'], ['real', 'Real'], ['dif', 'Dif'], ['pct', '%'],
                 ['tend', 'Tend.', 'Ritmo'], ['pv', 'Pré-v.'], ['dia', 'Meta dia']];
   // ícone do B2B (celular), SVG em traço preto: o sentido não depende de cor
   const CELULAR = '<svg class="cadCvCel" viewBox="0 0 10 14" width="7" height="10" aria-label="B2B" role="img">' +
@@ -371,9 +372,9 @@ const CV = (()=>{
         l.selo ? `<small class="cadCvSelos">${esc(l.selo)}</small>` : ''}</th>`;
       if(l.semMeta){
         const c = l.cels;
-        return `<tr data-k="${esc(l.k)}">${nome}<td class="ma">${esc((c[0] || {}).txt || '')}</td>` +
+        return `<tr data-k="${esc(l.k)}">${nome}` +
           `<td class="cadCvSemMeta" colspan="5">${l.semDado ? esc(CAD_SEM_DADO) : 'sem meta'}</td>` +
-          `<td class="pv">${esc((c[6] || {}).txt || '')}</td><td class="dia"></td></tr>`;
+          `<td class="pv">${esc((c[5] || {}).txt || '')}</td><td class="dia"></td></tr>`;
       }
       return `<tr data-k="${esc(l.k)}">${nome}${l.cels.map((x, i) => `<td class="${COLS[i][0]}">${esc(x.txt)}${
         COLS[i][0] === 'pct' ? seta(l.atras) : ''}</td>`).join('')}</tr>`;

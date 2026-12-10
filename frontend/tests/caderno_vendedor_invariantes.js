@@ -247,6 +247,9 @@ const LE_CV = () => [...document.querySelectorAll('#cadFolhas .cadCv')].map(f =>
   w: f.offsetWidth, h: f.offsetHeight,
   segmento: (f.querySelector('.cadCvCab .cadTipo') || {}).textContent || '',
   pessoas: [...f.querySelectorAll('.cadCvPessoas span')].map(s => s.querySelector('small').textContent),
+  // o cabeçalho de cada bloco do placar (sem a 1ª célula, o título do bloco) e o rodapé das definições
+  placarCols: [...f.querySelectorAll('.cadCvBlocoCab')].map(tr => [...tr.querySelectorAll('th')].slice(1).map(t => t.textContent)),
+  definicoes: (f.querySelector('.cadCvDef') || {}).textContent || null,
   placar: [...f.querySelectorAll('.cadCvTab tbody tr[data-k]')].map(tr => ({
     tipo: tr.closest('tbody').dataset.tipo, k: tr.dataset.k,
     rotulo: tr.querySelector('th b').textContent,
@@ -352,6 +355,10 @@ function confereRota(P, PL, PLCV, ROT, gc, sv, rota, folhas, cardsSv, max, maxVe
   let celulasSv = 0, celulasRec = 0;
   const nodo = CI.indices(P);
   for(const f of frentes){
+    // as colunas do placar, sem a R. M.A (09/12/2026, KO), e o rodapé novo
+    for(const cab of f.placarCols) assert.deepEqual(cab.slice(0, 4).concat(cab.slice(5)), ['Meta', 'Real', 'Dif', '%', 'Pré-v.', 'Meta dia'],
+      `${onde}/${f.parte}: as colunas do placar (sem a R. M.A)`);
+    assert.equal(f.definicoes, CI.DEFINICOES, `${onde}/${f.parte}: o rodapé das definições`);
     assert.deepEqual(f.placar.map(l => `${l.tipo}|${l.k}`), esperadoItens, `${onde}/${f.parte}: itens e ordem do placar`);
     assert.deepEqual(f.placar, frentes[0].placar, `${onde}: o placar se repete igual em todas as frentes`);
   }
@@ -359,14 +366,14 @@ function confereRota(P, PL, PLCV, ROT, gc, sv, rota, folhas, cardsSv, max, maxVe
   const p0 = frentes[0].placar;
   for(const l of p0){
     const sv0 = cardsSv[(l.tipo === 'COBERTURA' ? 'cob' : 'vol') + '|' + l.k];
-    if(sv0){ assert.deepEqual(l.cels, sv0, `${onde}/${l.k}: = a linha da rota no cartão da folha da SV`); celulasSv += 8; }
+    if(sv0){ assert.deepEqual(l.cels, sv0, `${onde}/${l.k}: = a linha da rota no cartão da folha da SV`); celulasSv += 7; }
     // recontagem direta (caderno_invariantes): Meta e Real da rota
     // pelo bloco E pela chave: POWERADE, KAPO, ARTD KO... são volume (itv) e cobertura (ind); B2B é faturamento e cobertura
     const cart = its[l.tipo].find(c => c.chave === l.k);
     const s = CI.somaCart(P, nodo, cart, [rota]);
     const casas = cart.tipo === 'VOLUME' ? 1 : 0, fmt = n => cart.tipo === 'FATURAMENTO' ? 'R$ ' + CI.num(n, 0) : CI.num(n, casas);
     if(!s) assert.match(l.cels.join('|'), /#(sem meta|sem dado)/, `${onde}/${l.k}: sem o item = "sem meta"/"sem dado"`);
-    else { assert.equal(l.cels[1], fmt(s.meta), `${onde}/${l.k}: Meta`); assert.equal(l.cels[2], fmt(s.real), `${onde}/${l.k}: Real`);
+    else { assert.equal(l.cels[0], fmt(s.meta), `${onde}/${l.k}: Meta`); assert.equal(l.cels[1], fmt(s.real), `${onde}/${l.k}: Real`);
       celulasRec += 2; }
     assert.ok(['', '▼', '△'].includes(l.seta));
     if(P.FECHAMENTO) assert.equal(l.seta, '', `${onde}/${l.k}: sem situação no fechamento`);
