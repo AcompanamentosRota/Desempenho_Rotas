@@ -17403,14 +17403,16 @@ describe('Parte PC — Prêmia Band: online, oportunidades, listas e BATEU! com 
 
 /* ---------- Parte SG — cards por segmento (mista x segmentada) e a AT fora do "puxa a média" (KO, 09/12/2026) ----------
    ICS GC = os itens da planilha do segmento da GERÊNCIA (todas as rotas somam, R-COB-10); Novos Negócios, Todos a Bordo e
-   Prêmia Band = os do segmento da PRÓPRIA unidade, e cada item soma só as rotas das unidades do segmento dele; escopo com os
+   Prêmia Band = os do segmento da PRÓPRIA unidade (só a LISTA; ajuste 3: o número é o de todas as rotas); escopo com os
    dois segmentos mostra os itens dos dois. Recontagem INDEPENDENTE em segmento_invariantes.js (só os JSONs e as duas
    planilhas) e, na Prêmia, a do premia_invariantes.js com o filtro do segmento. Variante 'seg' = o 'pb' com os itens da
    chave também nas unidades SEGMENTADAS (AT inteira e a SV.AN.1, segmentada numa gerência mista) e os da mista na SV.AN.2
    (montaSegmento). Antes x depois contra a main de antes (REF_PRE_SEG): Volume, Executiva e Resumo iguais.
    Ajuste do PR #93 (KO, 09/12/2026): escopo com os dois segmentos = seletor Mista | Segmentada (#abFil .sgB, padrão Mista;
    volta para Mista ao trocar de escopo); ICS GC da mista = a lista de hoje (a main); a linha EISENBAHN do Todos a Bordo é
-   o INC EISENBAHN 600ML (5 itens na mista); item da planilha sem rota no escopo não aparece. */
+   o INC EISENBAHN 600ML (5 itens na mista); item da planilha sem rota no escopo não aparece.
+   Ajuste 3 do PR #93 (KO, 09/12/2026): o segmento decide SÓ a lista; o número de cada item é sempre o de TODAS as rotas do
+   escopo (o mesmo item tem o mesmo número em toda aba e modo, e = a main de antes onde já existia). */
 const SEG = require('./segmento_invariantes.js');
 const REF_PRE_SEG = 'b5ada6c';     // a main com a Prêmia Band (PR #92), de onde a branch saiu
 const gitShow = async ref => { try { return execSync(`git show ${ref}`, {cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore']}).toString(); }
@@ -17511,40 +17513,74 @@ describe('Parte SG — cards por segmento (mista x segmentada) e a AT fora do "p
     await ctx.close();
   });
 
-  test('cada rota soma no segmento DELA: card = cascata, Mista + Segmentada = todas as rotas; Clientes e "x / n" seguem os itens', async () => {
-    const P = P_('seg'), R = SEG.regras(P, PLS);
-    const {page, ctx, erros} = await abre('seg', {entrar: {perfil: 'gc', gc: 'AN'}});
-    // ajuste 2: cada rota pelo segmento DELA. PERFETTI TT (só da mista) na AN, "Mista": a linha da SV.AN.1 (segmentada) soma
-    // só a AN12 (mista) e a da SV.AN.2 (mista) só a AN21 (a AN22 é segmentada); o card = Σ das linhas (+ notas)
+  /* ajuste 3 do #93 (KO, 09/12/2026): "todos os cards do mesmo item devem bater" — o segmento decide só a LISTA; o número
+     do item é o de todas as rotas do escopo. Em cada escopo, o mesmo item (mesma chave) tem Meta, Real, Online e Diferença
+     iguais na Volume, no ICS GC, no Novos Negócios, no Todos a Bordo e na Prêmia Band, nos dois modos do seletor; e iguais
+     aos da main de antes (REF_PRE_SEG) onde o item já existia. */
+  const leTudo = async (page, comSeletor) => {
+    const out = [];
+    for(const a of ['VOLUME', ...ABAS]){
+      await filtra(page, {aba: a});
+      const sgs = comSeletor ? await page.$$eval('#abFil .sgB', b => b.map(x => x.dataset.seg)) : [];
+      for(const sg of sgs.length ? sgs : [null]){
+        if(sg){ await page.click(`#abFil .sgB[data-seg="${sg}"]`);
+          await page.waitForFunction(v => document.querySelector(`#abFil .sgB[data-seg="${v}"]`).getAttribute('aria-pressed') === 'true', sg); }
+        out.push({onde: a + (sg ? ' ' + sg : ''), cards: await page.evaluate(eval(SEG.LE_NUM))});
+      }
+    }
+    return out;
+  };
+  test('o mesmo item tem o MESMO número em toda aba e modo (ajuste 3) e = a main de antes; card = cascata com todas as rotas', async () => {
+    const ref = await gitShow(`${REF_PRE_SEG}:frontend/js/app.js`);
+    const {page, ctx, erros} = await abre('seg', {entrar: 'dir'});
+    const antes = ref == null ? null : await abre('seg', {entrar: 'dir', troca: {'/index.html': t => t, '/css/app.css': t => t, '/js/app.js': () => ref}});
+    let pares = 0, comMain = 0;
+    const tab = [];
+    for(const [entrar] of ESCOPOS){
+      if(entrar !== 'dir'){ await vaiPara(page, entrar); if(antes) await vaiPara(antes.page, entrar); }
+      const lid = await leTudo(page, true), r = SEG.mesmoItem(lid);
+      assert.deepEqual(r.difs, [], JSON.stringify(entrar));
+      pares += r.pares;
+      if(antes){
+        const lm = await leTudo(antes.page, false);
+        const agora = new Map(lid.flatMap(x => x.cards).map(c => [c.k, c]));
+        for(const {onde, cards} of lm) for(const c of cards) if(agora.has(c.k)){
+          comMain++;
+          const n = agora.get(c.k);
+          assert.deepEqual([n.meta, n.real, n.onl, n.dif], [c.meta, c.real, c.onl, c.dif], `${JSON.stringify(entrar)} ${onde} ${c.k} x main`);
+        }
+      }
+      tab.push(`${JSON.stringify(entrar)}: ${r.itens} itens, ${r.pares} cards`);
+    }
+    console.log(`# mesmo item, mesmo número: ${pares} cards (escopo x item x aba x modo), 0 diferenças; ${comMain} contra a main\n# ` + tab.join('\n# '));
+    assert.ok(!antes || comMain > 0);
+    if(antes){ assert.deepEqual(antes.erros, []); await antes.ctx.close(); }
+
+    // cascata: no Novos Negócios da AN, CAMPARI (dos dois segmentos) e PERFETTI TT (só da mista) somam TODAS as rotas, nos
+    // dois modos: card = Σ linhas + notas = a soma de todas as rotas da AN com o item; todas as supervisões aparecem
+    const P = P_('seg');
+    await vaiPara(page, {perfil: 'gc', gc: 'AN'});
     await filtra(page, {aba: 'NOVOS_NEG'});
-    const card = await page.$eval('#lista .ind[data-k="PERFETTI TT"] .cl', el => el.textContent);
-    const g = await cascata(page, 'PERFETTI TT', 'NOVOS_NEG');
-    const it = k => R.itens('NOVOS_NEG', {nivel: 'gc', gc: 'AN', seg: 'MISTA'}).find(d => d.key === k);
-    const somaSv = (k, sv, seg) => R.rotasItem('NOVOS_NEG', {nivel: 'sv', gc: 'AN', sv, seg}, it(k) ||
-      R.itens('NOVOS_NEG', {nivel: 'gc', gc: 'AN', seg}).find(d => d.key === k), Object.keys(P.DATA.AN[sv]))
-      .reduce((a, r) => a + (R.par(it(k) || {fonte: 'ind', chave: k}, r).meta || 0), 0);
-    const linha = (gv, sv) => gv.linhas.find(l => l.nome.startsWith(sv));
-    assert.equal(linha(g, 'SV.AN.1').meta, somaSv('PERFETTI TT', 'SV.AN.1', 'MISTA'));
-    assert.equal(linha(g, 'SV.AN.1').meta, R.par(it('PERFETTI TT'), 'AN12').meta);
-    assert.equal(linha(g, 'SV.AN.2').meta, R.par(it('PERFETTI TT'), 'AN21').meta);
-    const esperadoMeta = SEG.esperado(P, PLS, 'NOVOS_NEG', {nivel: 'gc', gc: 'AN'}).find(x => x.key === 'PERFETTI TT').meta;
-    assert.equal(somaMeta(g.linhas) + g.nota.reduce((a, n) => a + n.meta, 0), esperadoMeta);
-    assert.match(card, new RegExp(`Meta ${esperadoMeta.toLocaleString('pt-BR')}`));
-    await page.keyboard.press('Escape');
-    // CAMPARI (dos dois segmentos): no modo escolhido, cada linha soma só as rotas daquele segmento; Mista + Segmentada =
-    // todas as rotas da AN com o item (nenhuma rota some de um total)
-    const gM = await cascata(page, 'CAMPARI', 'NOVOS_NEG');
-    await page.keyboard.press('Escape');
-    await page.click('#abFil .sgB[data-seg="SEGMENTADA"]');
-    const gS = await cascata(page, 'CAMPARI', 'NOVOS_NEG');
-    await page.keyboard.press('Escape');
-    await page.click('#abFil .sgB[data-seg="MISTA"]');
     const tot = gv => somaMeta(gv.linhas) + gv.nota.reduce((a, n) => a + n.meta, 0);
-    const todas = Object.values(P.DATA.AN).flatMap(o => Object.values(o)).map(n => n.indicators.CAMPARI)
+    const todas = k => Object.values(P.DATA.AN).flatMap(o => Object.values(o)).map(n => n.indicators[k])
       .filter(b => b && !b.unavailable).reduce((a, b) => a + b.meta, 0);
-    assert.equal(tot(gM) + tot(gS), todas);
-    assert.equal(linha(gM, 'SV.AN.1').meta, P.DATA.AN['SV.AN.1'].AN12.indicators.CAMPARI.meta);
-    assert.equal(linha(gS, 'SV.AN.2').meta, P.DATA.AN['SV.AN.2'].AN22.indicators.CAMPARI.meta);
+    // supervisões com rota normal (fora Neutraliza e virtuais) que tem o item: todas têm linha, do segmento que forem
+    const svsAN = k => Object.keys(P.DATA.AN).filter(s => Object.entries(P.DATA.AN[s]).some(([r, n]) => !(P.NEUTRALIZA_ROTAS || []).includes(r) &&
+      !(P.VIRTUAIS_ROTAS || []).includes(r) && n.indicators[k] && !n.indicators[k].unavailable));
+    for(const sg of ['MISTA', 'SEGMENTADA']){
+      await page.click(`#abFil .sgB[data-seg="${sg}"]`);
+      await page.waitForFunction(v => document.querySelector(`#abFil .sgB[data-seg="${v}"]`).getAttribute('aria-pressed') === 'true', sg);
+      const ks = await page.$$eval('#lista .ind[data-k]', e => e.map(c => c.dataset.k));
+      for(const k of ['CAMPARI', 'PERFETTI TT'].filter(k => ks.includes(k))){
+        const card = await page.$eval(`#lista .ind[data-k="${k}"] .cl`, el => el.textContent);
+        const g = await cascata(page, k, 'NOVOS_NEG');
+        await page.keyboard.press('Escape');
+        assert.equal(tot(g), todas(k), `${sg} ${k}`);
+        assert.match(card, new RegExp(`Meta ${todas(k).toLocaleString('pt-BR')}`), `${sg} ${k}`);
+        const svs = svsAN(k);
+        assert.ok(svs.length >= 2 && svs.every(s => g.linhas.some(l => l.nome.startsWith(s))), `${sg} ${k}: ${g.linhas.map(l => l.nome).join(',')} x ${svs}`);
+      }
+    }
     // Clientes: os agrupadores = os cards de cobertura com lista de clientes da aba, na ordem
     const ks = await page.$$eval('#lista .ind[data-k]', els => els.map(e => e.dataset.k));
     await page.click('#btnClientes');
@@ -17557,7 +17593,7 @@ describe('Parte SG — cards por segmento (mista x segmentada) e a AT fora do "p
     const n = Number((await page.textContent('#nRitmo')).split('/')[1]);
     const comMeta = SEG.esperado(P, PLS, 'INCENTIVO', {nivel: 'gc', gc: 'AN'}).filter(x => !x.off && x.meta > 0).length;
     assert.equal(n, comMeta);
-    assert.equal(R.itens('INCENTIVO', {nivel: 'gc', gc: 'AN'}).length, await page.$$eval('#lista .ind', e => e.length));
+    assert.equal(SEG.regras(P, PLS).itens('INCENTIVO', {nivel: 'gc', gc: 'AN'}).length, await page.$$eval('#lista .ind', e => e.length));
     assert.deepEqual(erros, []);
     await ctx.close();
   });

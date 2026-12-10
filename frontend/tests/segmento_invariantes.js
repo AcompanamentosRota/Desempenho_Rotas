@@ -7,15 +7,15 @@
      soma TODAS as rotas do escopo que têm o item (R-COB-10);
    - incentivos (NOVOS NEGÓCIOS, TODOS A BORDO, PREMIA BAND): o segmento da PRÓPRIA unidade (rota: escoposRota; sem ele,
      o da supervisão; sem ele, o da gerência; supervisão: o dela, sem ele o da gerência; gerência/grupo/Diretoria: os das
-     supervisões, sem nenhum o da gerência); cada item soma só as rotas cuja SUPERVISÃO (sem segmento: a gerência) é do
-     segmento do item; no escopo de uma rota, ela mesma;
+     supervisões, sem nenhum o da gerência);
    - Venda Zero e Imperdoáveis (fora da planilha) ficam no ICS GC como antes; ordem = GROUPS da aba e depois a planilha.
    Ajuste do PR #93 (KO, 09/12/2026):
    - seletor Mista | Segmentada: no escopo com os dois segmentos vale só o escolhido (padrão Mista);
-   - ICS GC da MISTA = a lista de hoje (GROUPS.ICS_GC, todas as rotas); ICS GC "Segmentada" num escopo com os dois =
-     os itens da segmentada somando só as rotas das gerências segmentadas;
+   - ICS GC da MISTA = a lista de hoje (GROUPS.ICS_GC);
    - a linha EISENBAHN do Todos a Bordo é o INC EISENBAHN 600ML (equivalência; nada de 6º card);
    - item da planilha que o escopo não tem (nenhuma rota com ele) não aparece; os itens da aba de antes (GROUPS) ficam.
+   Ajuste 3 do PR #93 (KO, 09/12/2026): o segmento decide SÓ a lista; o número de cada item é SEMPRE o de TODAS as rotas
+   do escopo que têm o item, em qualquer aba, modo e nível ("todos os cards do mesmo item devem bater").
    Nada aqui chama o front: as somas são feitas de novo, rota a rota. */
 'use strict';
 const fs = require('node:fs');
@@ -114,18 +114,8 @@ function regras(P, {PL, CV}){
     const p = i < 0 ? null : (((C.ROTAS || {})[r] || {})[campo] || [])[i];
     return p == null ? null : {meta: p[0], real: p[1]};
   }
-  // rotas que somam no item: as do escopo com o item e, nos incentivos (fora do escopo de uma rota), só as do segmento
-  // ICS GC "Segmentada" no seletor: só as rotas das gerências segmentadas
-  // nos incentivos, cada rota pelo segmento DELA (segRota); com o seletor, só as do segmento escolhido
-  const icsSeg = (aba, esc) => aba === 'ICS_GC' && temSeletor(aba, esc) && escolhido(aba, esc) === 'SEGMENTADA';
-  const noSeg = (aba, esc, it, r) => {
-    if(icsSeg(aba, esc)) return E[(ix[r] || {}).gc] === 'SEGMENTADA';
-    if(aba === 'ICS_GC' || esc.nivel === 'rota' || !it.segs || !Object.keys(E).length) return true;
-    const s = segRota(r);
-    if(!s) return true;
-    if(!it.segs.has(s) && !it.segs.has('TODOS')) return false;
-    return !temSeletor(aba, esc) || s === escolhido(aba, esc);
-  };
+  // rotas que somam no item: TODAS as do escopo com o item (ajuste 3: o segmento não filtra rotas)
+  const noSeg = () => true;
   function rotasItem(aba, esc, it, rotas){
     return rotas.filter(r => par(it, r) && noSeg(aba, esc, it, r));
   }
@@ -159,6 +149,31 @@ const LE = `() => [...document.querySelectorAll('#lista .ind')].filter(c => !c.c
     real: c.dataset.real != null && c.dataset.pb !== 'ind' ? Number(c.dataset.real) : null,
     metaTxt: (linhas.find(t => /^Meta /.test(t)) || '').slice(5), realTxt: (linhas.find(t => /^Real /.test(t)) || '').slice(5)};
 })`;
+
+/* ajuste 3 do #93: os números de cada card da aba aberta, para comparar o MESMO item (mesma chave) entre abas e modos:
+   Meta, Real, Online (a caixa Online) e a Diferença (Real + online − Meta) como a tela mostra; nos cards da chave
+   CADERNO_ITENS, os data-* exatos. Card "off" fica fora (não tem número). */
+const LE_NUM = `() => [...document.querySelectorAll('#lista .ind[data-k]')].filter(c => !c.classList.contains('off')).map(c => {
+  const cl = c.querySelector('.cl'), linhas = cl ? [...cl.children].map(d => d.textContent.trim()) : [];
+  const ach = re => (linhas.find(t => re.test(t)) || '').replace(re, '').trim();
+  const ob = c.querySelector('.obox b'), ch = c.dataset.pb && c.dataset.pb !== 'ind';   // card da chave: os data-* exatos
+  return {k: c.dataset.k, meta: ch ? c.dataset.meta : ach(/^Meta /), real: ch ? c.dataset.real : ach(/^Real /),
+    onl: ob ? ob.textContent.trim() : '', dif: ach(/^Diferen[çc]a /)};
+})`;
+/* junta as leituras {k, meta, real, onl, dif} por chave: devolve {pares, difs} (difs = os itens com mais de um valor) */
+function mesmoItem(leituras){
+  const m = new Map();
+  let pares = 0;
+  for(const {onde, cards} of leituras) for(const c of cards){
+    const v = JSON.stringify([c.meta, c.real, c.onl, c.dif]);
+    if(!m.has(c.k)) m.set(c.k, new Map());
+    const x = m.get(c.k);
+    if(!x.has(v)) x.set(v, []);
+    x.get(v).push(onde); pares++;
+  }
+  const difs = [...m].filter(([, x]) => x.size > 1).map(([k, x]) => `${k}: ${[...x].map(([v, o]) => `${v} em ${o.join(' / ')}`).join(' x ')}`);
+  return {pares, difs, itens: m.size};
+}
 
 const fmtCob = v => v.toLocaleString('pt-BR');
 const fmtVol = v => Math.round(v).toLocaleString('pt-BR');
@@ -221,4 +236,4 @@ function puxaEsperado(P, pls, aba, esc){
   return !pior || pior.ok === pior.tot ? '' : {cod: pior.u.rot, ok: pior.ok, tot: pior.tot};
 }
 
-module.exports = {PROG, lePlanilhas, rotasEscopo, regras, esperado, LE, compara, puxaEsperado};
+module.exports = {PROG, lePlanilhas, rotasEscopo, regras, esperado, LE, LE_NUM, mesmoItem, compara, puxaEsperado};
