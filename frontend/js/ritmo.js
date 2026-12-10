@@ -83,6 +83,14 @@ function montaRitmo(P, escopo){
   }
   const conta = cels => ({ok: cels.filter(c => c && c.ok).length, n: cels.filter(Boolean).length});
 
+  /* a gerência tem item de cobertura do ICS GC (os COB) no segmento dela, pela planilha de segmentação (KO, 09/12/2026;
+     a mesma regra dos cards do ICS GC no painel: o segmento da GERÊNCIA): a AT (SEGMENTADA) não tem. Sem a planilha ou sem
+     segmento, tem (como antes). A planilha é constante de dados (caderno_planilha.js), não DOM nem online. */
+  const PL = typeof CAD_PLANILHA !== 'undefined' && CAD_PLANILHA && CAD_PLANILHA.escopos ? CAD_PLANILHA : null;
+  const icsDoGc = gc => { const s = PL && PL.escopos[gc];
+    return !s || (PL.itens || []).some(l => l.programa==='ICS GC' && l.tipo==='COBERTURA' && l.segmento===s &&
+      l.fonte==='ind' && COB.includes(l.chave)); };
+
   // página: colunas[0] = o nível (total), as demais = supervisões (página do GC) ou rotas (página da SV)
   function pagina(nivel, gc, sv){
     const cols = nivel==='gc'
@@ -90,8 +98,10 @@ function montaRitmo(P, escopo){
          ...svsGc(gc).map(s => ({codigo:s, nome:nomeSv(s), rotas:rotasSv(gc, s), chave:s}))]
       : [{codigo:sv, nome:nomeSv(sv), rotas:rotasSv(gc, sv), foco:true},
          ...rotasSv(gc, sv).map(r => ({codigo:'Rota '+r, nome:primeiroNome((nodo(r)||{}).consultor), rotas:[r], chave:r}))];
+    const comCob = new Map();     // coluna -> tem item de cobertura com meta (fora do objeto da página: nada novo nela)
     cols.forEach(c => {
       const ind = N.agrega(P, c.rotas, nodo).ind;
+      comCob.set(c, COB.some(k => k!=='VENDAZERO' && ind[k] && !ind[k].unavailable && ind[k].meta > 0));
       c.vol = VOL.map(k => celVol(ind[k]));
       c.cob = COB.map(k => celCob(k, ind[k]));
       c.contaVol = conta(c.vol); c.contaCob = conta(c.cob);
@@ -99,8 +109,11 @@ function montaRitmo(P, escopo){
     // quem puxa a média pra baixo: a coluna (fora o total) com MENOS coberturas no ritmo (o x do "x / n", não a
     // proporção); empate no x: a com MAIS itens fora do ritmo (n - x); persistindo, o menor código. Sem linha se não
     // há coluna com cobertura ou se todas estão com x = n (ninguém fora do ritmo).
+    // Regra geral (KO, 09/12/2026): coluna sem NENHUM item de cobertura com meta (> 0; a Venda Zero não conta) fica fora,
+    // como no "puxa a média" do painel; e a página de uma gerência cujo segmento não tem cobertura no ICS GC da planilha
+    // (a AT, segmentada) não aponta ninguém (icsDoGc).
     const fora = c => c.contaCob.n - c.contaCob.ok;
-    const cand = cols.slice(1).filter(c => c.contaCob.n)
+    const cand = (icsDoGc(gc) ? cols.slice(1) : []).filter(c => c.contaCob.n && comCob.get(c))
       .sort((a, b) => a.contaCob.ok - b.contaCob.ok || fora(b) - fora(a) || N.ordemNatural(a.chave, b.chave));
     const pior = cand.some(c => fora(c) > 0) ? cand[0] : null;
     const rotPior = c => nivel==='gc' ? c.codigo + (c.nome ? ' · ' + c.nome : '') : c.codigo;

@@ -1439,6 +1439,54 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   recontagem INDEPENDENTE em `frontend/tests/premia_invariantes.js`: `itensPb`, `rotasEscopo`, `esperado`, `LE_PB`,
   `compara`, `bateuCob`, `LE_BATEU`) e o bloco "Prêmia Band e o selo BATEU! com dado real" do `conferencia_real.test.js`
   (recontagem, KS TT = ICS, = Caderno de GC/SV, selo; antes x depois contra `2317f03`; larguras).
+- **Cards por segmento: mista x segmentada e o "puxa a média" (KO, 09/12/2026; README, "Cards por segmento"; proposta de
+  regra nova R-ESC-xx; só front, `app.js` seção "itens por segmento" e uma regra no `ritmo.js`)**: ICS GC, Novos Negócios,
+  Todos a Bordo e Prêmia Band mostram os itens do programa da aba na planilha (`itensProg`, `PROG_ABA`; as duas planilhas,
+  só LIDAS) no segmento da unidade (`segsUnid`): ICS GC = o da GERÊNCIA em todos os níveis; incentivos = o das ROTAS da
+  unidade (ajuste 2 do #93; `segDaRota` = `escoposRota[r].segmento` → o da sv → o da gc; `segsUnidBruto`). As 7 rotas
+  com segmento ≠ o da supervisão (dado de 09/12/2026): A13-A16 (MISTA na SV.AN.1), P11, R11, G11 (SEGMENTADA na
+  SV.PA.1/RV.1/GU.1).
+  **O SEGMENTO DECIDE SÓ A LISTA; o número do item é SEMPRE o de TODAS as rotas do escopo que têm o item** (ajuste 3 do
+  #93, decisão da Karen de 09/12/2026, ACIMA dos ajustes 1 e 2: "Todos os cards do mesmo item devem bater. Mesmo as
+  coberturas não sendo cobradas das segmentadas, elas são contabilizadas no total da gerência e da diretoria. Nenhum número
+  deve divergir dentro do painel, em nenhuma aba."). Card pela conta de sempre (`agrega`/`rotasInc`/`rotasPb`, sem filtro
+  de segmento, em qualquer aba, modo e nível); cascata, Clientes e listas de clientes = as da main (o `rotasSegItem`, o
+  `segfDe` e o `CASC.segf` dos ajustes 1 e 2 SAÍRAM). Então o mesmo item (mesma chave) tem o MESMO número no ICS GC, NN,
+  TaB, Prêmia (CERVEJAS/CERVEJAS 600ML do TaB = ICS, ARTD KO do NN = ICS, KS TT da Prêmia = ICS, `PB itv ...` em toda aba,
+  VOL CERVEJAS do TaB segmentado = card Cervejas da Volume), nos dois modos do seletor, e = Executiva, Resumo, Back Office
+  e Caderno. Invariante: `segmento_invariantes.LE_NUM` + `mesmoItem` (Parte SG (2)). `escopos` vazio = sem segmento (`temEscopos`), mesmo com o
+  `escoposRota`. **ICS GC da MISTA = a lista de hoje**
+  (`itensAba` devolve null: `GROUPS.ICS_GC`, byte a byte a main; o Sucos de volume da planilha não entra).
+  **Seletor Mista | Segmentada** (ajuste do PR #93, decisão da Karen de 09/12/2026): no escopo ATUAL com os dois
+  segmentos (`temSegB`: Diretoria "Todas" nas quatro abas; AN, AP, G1, G2, PA, RV, GU, PA+DI, GU+PO, SV.AN.1, SV.PA.1,
+  SV.RV.1 e SV.GU.1 em NN, TaB e Prêmia) a aba mostra os itens de UM segmento, o escolhido (`segsUnid` com `u.atual`;
+  `escSegB`, estado `SEGB` {chave, esc} por aba, padrão = `segProprio` (o da unidade: SV.AN.1 Segmentada; Diretoria,
+  grupo e ICS GC Mista), zera ao mudar a `chaveSegB` = perfil + filtro e no `aplicaAcesso`); botões `#abFil .sgBox > button.sgB[data-seg]
+  [aria-pressed]` no começo da faixa do filtro rápido (`segBHtml`, `trocaSegB`; setas/Home/End; CSS entre `/* Seletor
+  Mista | Segmentada` e `/* fim do seletor Mista | Segmentada */`, só `.sg*`). ICS GC "Segmentada" = itens da segmentada
+  com TODAS as rotas (ajuste 3). `piorSv` com o seletor: só as unidades com rotas do segmento escolhido (`segsUnidBruto`),
+  medidas pela lista dele (`u.esc`), com os números de todas as rotas da unidade. Item da planilha sem rota disponível no escopo não aparece (`temRotaItem`; os de `GROUPS`
+  ficam como na main). `itensAba` memoizado por escopo (`_itA`). Eisenbahn: a linha `EISENBAHN` do TaB da planilha =
+  INC EISENBAHN 600ML (`EQUIV_PROG`; o TaB da mista fica com os 5).
+  `itensAba(aba, u)` = a lista (null = a de antes: sem planilha, aba fora das quatro ou sem segmento); fonte `ind` = card do
+  painel, `itv/itc/itf` = card da `CADERNO_ITENS` (`cardPb`); Venda Zero/Imperdoáveis ficam (`fora`). Clientes
+  (`agrupadoresCli`: quais itens), selo, "x / n" (`parItem`) e quadrinhos da busca (`grupoBusca`) seguem a LISTA. Item fora do segmento não aparece. "Puxa a média" (`piorSv`): por unidade, os itens de cobertura do painel que
+  a aba mostra para ela; sem nenhum com meta > 0 = fora do ranking (a AT, segmentada, no ICS GC). Ritmo (`montaRitmo`):
+  coluna sem cobertura com meta > 0 (fora a VZ) fora do ranking e `icsDoGc` (página de gerência sem cobertura do ICS GC
+  no segmento dela na planilha = sem "Puxando"; lê `CAD_PLANILHA` com `typeof`, a função continua pura). NÃO mudam:
+  Volume, Executiva, Resumo, Prioridades, Back Office, Caderno (e, desde o ajuste 3, os números deles = os dos cards). **Testes**: Parte SG do front.test.js (`segmento_invariantes.js`, recontagem
+  INDEPENDENTE, com `esc.seg` = o botão e `padrao`/`escolhido`; variante 'seg' = o 'pb' + `montaSegmento`, servida com a
+  planilha do vendedor `cvSeg` (AN12 MISTA na SV.AN.1, AN22 SEGMENTADA na SV.AN.2, as rotas do ajuste 2); antes x depois contra `b5ada6c`,
+  `REF_PRE_SEG`; o seletor, o teclado e a volta para Mista num teste próprio; (2) = o ajuste 3: o mesmo item com Meta,
+  Real, Online e Diferença iguais na Volume e nas quatro abas, nos dois modos, e = a main `b5ada6c`; cascata = todas as
+  rotas). As Partes de
+  antes do segmento que testam a mecânica das abas ou comparam os cards com a Executiva/Resumo/fronts antigos (B e D foram
+  ajustadas, e o (j) da AQ; L, PB, PC, V, W, X, Z, AA, AC, AF, AG, AH, AI, AK, AL, AN, AP, AT, AU, AX, AY, AZ, BA rodam com
+  `comTrocaPadrao(SEM_SEG)`: o `caderno_planilha.js` servido com `"escopos": {}`, o caminho "sem segmento", byte a byte o
+  de antes). A Parte R (páginas do Ritmo = `342fef3`) compara o HTML SEM a linha `rt-puxa` e lista as mudanças dela no
+  log (no sintético, só as 4 páginas da AT perdem a linha). **Os antes x depois só rodam com o clone completo**
+  (`git fetch --unshallow`): sem os commits de referência eles PULAM — foi assim que 16 falhas chegaram ao CI do #93.
+  `premia_invariantes.esperado` ganhou `op.rotasItem`.
 - **Front**: Diretoria: filtro "Todas as gerências" ou uma delas (`sel.dgc`, separado do `sel.gc` da Gerência; volta
   para "Todas" ao reabrir a Diretoria). Cards abrem a cascata única (`abreIndicador` → `pintaCascata`): gerências →
   supervisões → rotas → clientes; com uma gerência no filtro da Diretoria, começa nas supervisões dela

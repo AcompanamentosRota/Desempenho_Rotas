@@ -85,8 +85,11 @@ function esperado(P, ON, rotas, itens, op){
     const e = {key: it.key, fonte: it.fonte};
     let rs = [], meta = 0, real = 0, tend = 0, md = null, ro = null, onl = null, opo = null;
     const reais = {};
+    // itens por segmento (KO, 09/12/2026): op.rotasItem(it, rotas) = as rotas do escopo que somam no item (as do segmento
+    // dele; segmento_invariantes.js); sem ela, todas
+    const base = op.rotasItem ? op.rotasItem(it, rotas) : rotas;
     if(it.fonte === 'ind'){
-      rs = rotas.filter(r => disp(((nos[r] || {}).indicators || {})[it.chave]));
+      rs = base.filter(r => disp(((nos[r] || {}).indicators || {})[it.chave]));
       for(const r of rs){ const b = nos[r].indicators[it.chave]; meta += b.meta || 0; real += b.real || 0; }
       if(online){
         ro = 0;
@@ -98,7 +101,7 @@ function esperado(P, ON, rotas, itens, op){
       }
     } else if(C && Array.isArray(C[FONTES[it.fonte].tab])){
       const i = C[FONTES[it.fonte].tab].indexOf(it.chave);
-      for(const r of rotas){
+      for(const r of base){
         const par = i < 0 ? null : (((C.ROTAS || {})[r] || {})[FONTES[it.fonte].campo] || [])[i];
         if(par == null) continue;
         rs.push(r); meta += par[0] || 0; real += par[1] || 0; reais[r] = par[1] || 0;
