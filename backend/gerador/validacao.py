@@ -153,6 +153,9 @@ def _mes_anterior(p: dict) -> tuple[list[str], list[str]]:
 
 
 TOL_CADERNO = 0.1   # caixas: a pré-venda sai com 1 casa, como o Vol Real
+# caixas: resíduo tolerado entre a Σ do Vol Real dos clientes (VOLUME_CLIENTE_ITENS) e o Real do item na rota
+# (CADERNO_ITENS). São consultas diferentes com a mesma regra; 0,5 cx é o que a Karen pediu em 10/12/2026.
+TOL_VCI = 0.5
 # CADERNO_ITENS: posições de cada par que podem ser negativas (a meta do dia é assinada de propósito — metaDia <= 0
 # é "Meta batida!", R-UI-11 — e o faturamento do B2B pode ter devolução); ver caderno_itens.NEGATIVO_OK
 NEGATIVO_OK_ITENS = {"vol": {3}, "cob": set(), "fat": {1}}
@@ -399,6 +402,74 @@ def _cobertos_caderno(p: dict) -> list[str]:
     return avisos
 
 
+def _volume_cliente_itens(p: dict) -> list[str]:
+    """Chave opcional VOLUME_CLIENTE_ITENS (volume por cliente dos itens de volume nas rotas segmentadas):
+    só AVISOS (pedido da Karen, 10/12/2026).
+
+    (1) Σ do Vol Real dos clientes x o Real daquele item na rota, na `CADERNO_ITENS` (tolerância
+        `TOL_VCI` = 0,5 cx): as duas saem de consultas diferentes com a MESMA regra, então o resíduo tem de
+        ser pequeno — o que sobra é cliente que o `CD_ROTA_Clien` da linha de venda não põe nesta rota;
+    (2) rota da chave fora do payload e cliente fora do `CLIENT_ROSTER` da rota (cliente transferido ou
+        desativado com venda no mês: aviso, nunca erro);
+    (3) valor não finito ou negativo (a chave já é montada sem eles; aqui é rede de segurança).
+
+    A Σ da Meta NEG dos clientes x a Meta do item na rota (a Meta NEG somada fica ABAIXO da META_VOLUME, como
+    o `metaNegClientes` dos macros) é relatada na seção E20 do conferir_tendencia.py, com a %, não aqui.
+    """
+    d = p.get(M.CHAVE_VOLUME_CLIENTE_ITENS)
+    if d is None:
+        return []
+    avisos = []
+    chave = M.CHAVE_VOLUME_CLIENTE_ITENS
+    ind_vol = d.get("IND_VOL") or []
+    rotas_chave = d.get("ROTAS") or {}
+    fora = sorted(set(rotas_chave) - set(_rotas(p)))
+    if fora:
+        avisos.append(f"{chave}: {len(fora)} rota(s) fora do payload: {', '.join(fora[:20])}")
+    itens = p.get(M.CHAVE_CADERNO_ITENS) or {}
+    ind_itens = itens.get("IND_VOL") or []
+    difs, sem_meta, fora_roster = [], [], []
+    for r, por_pv in rotas_chave.items():
+        roster = {str(c[0]) for c in (p.get("CLIENT_ROSTER") or {}).get(r) or []}
+        if roster:
+            n = len([pv for pv in por_pv if pv not in roster])
+            if n:
+                fora_roster.append(f"{r} ({n})")
+        vals = ((itens.get("ROTAS") or {}).get(r) or {}).get("v") or []
+        for i, k in enumerate(ind_vol):
+            soma_meta = sum((linha[i] or [0.0, 0.0])[0] for linha in por_pv.values() if len(linha) > i)
+            soma_real = sum((linha[i] or [0.0, 0.0])[1] for linha in por_pv.values() if len(linha) > i)
+            if k not in ind_itens:
+                continue
+            j = ind_itens.index(k)
+            bloco = vals[j] if len(vals) > j else None
+            if not bloco:
+                if soma_real or soma_meta:
+                    sem_meta.append(f"{r}/{M.rotulo_item_caderno(k)}")
+                continue
+            meta, real = bloco[0], bloco[1]
+            if real is not None and abs(soma_real - real) > TOL_VCI:
+                difs.append(f"{r}/{M.rotulo_item_caderno(k)} ({soma_real:.1f} x {real:.1f})")
+    if difs:
+        avisos.append(f"{chave}: Σ do Vol Real dos clientes diferente do Real do item na "
+                      f"{M.CHAVE_CADERNO_ITENS} em {len(difs)} rota x item (clientes x rota): "
+                      f"{', '.join(sorted(difs)[:20])}")
+    if sem_meta:
+        avisos.append(f"{chave}: cliente com dado em item que a {M.CHAVE_CADERNO_ITENS} não tem na rota "
+                      f"({len(sem_meta)}): {', '.join(sorted(sem_meta)[:20])}")
+    if fora_roster:
+        avisos.append(f"{chave}: cliente fora do CLIENT_ROSTER da rota em {len(fora_roster)} rota(s) "
+                      f"(transferido ou desativado com venda no mês): {', '.join(sorted(fora_roster)[:20])}")
+    ruins = [f"{r}/{M.rotulo_item_caderno(ind_vol[i]) if i < len(ind_vol) else i}"
+             for r, por_pv in rotas_chave.items() for linha in por_pv.values()
+             for i, par in enumerate(linha) if par is not None
+             and any(not isinstance(x, (int, float)) or isinstance(x, bool) or not math.isfinite(x) or x < 0
+                     for x in par)]
+    if ruins:
+        avisos.append(f"{chave} com valor inválido em: {', '.join(sorted(set(ruins))[:20])}")
+    return avisos
+
+
 def _itens_online(novo: dict) -> list[str]:
     """Chave opcional `itensCaderno` do online.json (online de hoje dos itens da planilha): só AVISOS.
 
@@ -406,7 +477,9 @@ def _itens_online(novo: dict) -> list[str]:
         macro), por rota x item e na BAND;
     (2) cliente na cobertura online de um item sem aparecer no QUALQUER da rota (quem pediu online hoje) —
         o QUALQUER só tem os 17 agrupadores do painel, então isto é aviso, nunca erro;
-    (3) valor não finito ou negativo (a chave já é montada sem eles; aqui é rede de segurança).
+    (3) Σ do volume online por CLIENTE (sub-chave `volumeCliente`, só nas rotas segmentadas) diferente do
+        volume daquela rota x item: as duas somas saem da MESMA consulta, então o resíduo tem de ser 0;
+    (4) valor não finito ou negativo (a chave já é montada sem eles; aqui é rede de segurança).
     """
     d = novo.get(M.CHAVE_ITENS_ONLINE)
     if d is None:
@@ -439,10 +512,28 @@ def _itens_online(novo: dict) -> list[str]:
     if sem_cliente:
         avisos.append(f"{M.CHAVE_ITENS_ONLINE}: cobertura online com cliente fora do QUALQUER da rota em "
                       f"{len(sem_cliente)} rota(s): {', '.join(sem_cliente[:20])}")
+    # (4) Σ do volume por cliente (rotas segmentadas) x o volume da rota, item por item: as duas somas saem da
+    #     MESMA consulta, então o resíduo tem de ser 0 (tolerância de arredondamento)
+    difs = []
+    for r, por_pv in (d.get("volumeCliente") or {}).items():
+        por_item: dict = {}
+        for ks in por_pv.values():
+            for k, v in ks.items():
+                por_item[k] = por_item.get(k, 0.0) + (v or 0.0)
+        for k, v in por_item.items():
+            da_rota = (vol_itens.get(r) or {}).get(k) or 0.0
+            if abs(v - da_rota) > TOL_CADERNO:
+                difs.append(f"{r}/{M.rotulo_item_caderno(k)} ({v:.1f} x {da_rota:.1f})")
+    if difs:
+        avisos.append(f"{M.CHAVE_ITENS_ONLINE}: Σ do volume online por cliente diferente do volume da rota em "
+                      f"{len(difs)} rota x item (clientes x rota): {', '.join(sorted(difs)[:20])}")
     ruins = [f"{r}/{k}" for r, ks in vol_itens.items() for k, v in ks.items()
              if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) or v < 0]
     ruins += [f"{r}/R$" for r, v in (d.get("faturamento") or {}).items()
               if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v)]
+    ruins += [f"{r}/{k}" for r, por_pv in (d.get("volumeCliente") or {}).items() for ks in por_pv.values()
+              for k, v in ks.items()
+              if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) or v < 0]
     if ruins:
         avisos.append(f"{M.CHAVE_ITENS_ONLINE} com valor inválido em: {', '.join(sorted(set(ruins))[:20])}")
     return avisos
@@ -621,6 +712,7 @@ def validar_payload(novo: dict, anterior: dict | None = None) -> tuple[list[str]
     erros += e_cli
     avisos += a_cli
     avisos += _cobertos_caderno(novo)
+    avisos += _volume_cliente_itens(novo)
     if sum(novo["VISITAS_DIA"]["geral"].values()) == 0:
         avisos.append("nenhuma visita agendada hoje (fim de semana/feriado ou VISITA_HOJE mudou?)")
 

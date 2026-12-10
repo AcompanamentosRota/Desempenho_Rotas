@@ -3391,6 +3391,127 @@ O tempo das consultas entra no log e no `GITHUB_OUTPUT` do `gerar.py` (`itens_on
   (`M.CADERNO_ITENS_LIMITE_S`, comportamento de antes) e as duas chaves saíram do payload juntas, com aviso, sem
   afetar mais nada.
 
+### Volume por cliente dos itens nas rotas segmentadas (`VOLUME_CLIENTE_ITENS` e `itensCaderno.volumeCliente`; seção E20)
+
+**Etapa A de 10/12/2026.** Nas gavetas dos cartões de incentivo das rotas **segmentadas**, os itens de VOLUME da
+planilha (Powerade, Sucos, Artd Ko, Refri SS, Refri Sabores Zero, Sol, Eisenbahn, Eisenbahn Estilos...) só tinham
+número **por rota**, na chave `CADERNO_ITENS`: não havia por onde abrir "quem comprou, quanto e quanto falta".
+Esta etapa traz o **dado por cliente** — Meta, Real e o online de hoje —, no mesmo molde do `VOLUME_CLIENTE` dos
+macros. **Nenhuma tela lê ainda** (a gaveta é a Etapa B) e **nenhuma chave existente muda de forma ou de valor**
+(provado byte a byte com o mesmo cache nos dois lados).
+
+#### As duas chaves novas
+
+`VOLUME_CLIENTE_ITENS` é a **última** chave do `payload.json`, opcional, depois da `COBERTOS_CADERNO`:
+
+    {"IND_VOL": [...],
+     "ROTAS": {rota: {pv: [[metaNeg, real] | null, ...]}}}
+
+`volumeCliente` é a **última** sub-chave do `itensCaderno` do `online.json` (o `volume` por rota continua igual):
+
+    {"volumeCliente": {rota: {pv: {item: cx}}}}
+
+- `IND_VOL` é a **mesma tabela de índice** da `CADERNO_ITENS` (`M.INDICADORES_CADERNO_ITENS_VOL`, 16 itens): só
+  cresce no fim, e a posição de cada item é a mesma nas duas chaves.
+- O par é **cru**: `[Meta NEG, Vol Real]`, sem o `pct`/`status` do `VOLUME_CLIENTE` — quem recalcula com o online
+  é o front, como já faz na barra da aba Volume.
+- **Duas casas decimais**, não a uma casa do `VOLUME_CLIENTE` dos macros: estes itens vêm em **frações de caixa**
+  (Artd Ko, Sol, Eisenbahn Estilos). Medido em 10/12/2026: com uma casa, 122 clientes ficavam com Real 0,0 (e 362
+  com Meta 0,0) e a soma dos clientes ficava **0,58 cx** abaixo do Real do item na rota — acima da tolerância do
+  próprio aviso da validação (0,5 cx). Com duas casas o maior resíduo é **0,11 cx** e a chave cresce 11,3 KB. O
+  online por cliente fica com quatro casas, como o `volume` por rota da mesma chave.
+- `null` = o cliente não tem Meta NEG nem venda naquele item. Cliente com `null` em **todos** os itens não entra
+  (forma esparsa), e cliente com venda e **sem** meta fica, com meta 0 (o `VOLUME_CLIENTE`, montado do roster, não
+  tem esse caso).
+
+#### Só as rotas segmentadas, pelo campo `Segmentação Atual`
+
+A classificação da rota sai da **base de clientes**, do campo **`Segmentação Atual`**
+(`DS_SEGMENTACAO_ATUAL`; a `DS_SEGMENTACAO_ANTERIOR` é a de antes), com **um valor por rota** — o valor que tem
+mais clientes na rota. Entram só `Segmentada Mini` e `Segmentada Mod`; mista, Cokenet, Neutraliza, virtual,
+eventual e sem valor ficam de fora, e as rotas EV\* nunca entram.
+
+Valores na base em 10/12/2026, nas 256 rotas:
+
+| valor na base | rotas | entra na chave |
+|---|---|---|
+| Mista | 182 | não |
+| Eventual | 23 | não |
+| Cokenet | 12 | não |
+| Neutraliza | 11 | não |
+| Segmentada Mod | 10 | **sim** |
+| Segmentada Mini | 9 | **sim** |
+| Virtual | 9 | não |
+
+As **19 segmentadas** (131 132 133 231 232 233 234 411 421 511 512 513 514 515 A11 A12 G11 P11 R11) são
+exatamente as 19 da **planilha de segmentação do front** (`frontend/js/caderno_planilha_cv.js`, `escoposRota`),
+sem nenhuma rota só de um lado e sem nenhuma com valor diferente. O **gerador não lê a planilha** (quem decide os
+cartões é o front); quem compara as duas listas é a seção E20a.
+
+A segmentação é resolvida **uma vez por rodada**, sob lock, e o mesmo objeto serve à carga do payload e à do
+online — inclusive na rodada **só-online**. Se essa consulta falhar, a `VOLUME_CLIENTE_ITENS` fica fora com aviso
+e o `volumeCliente` também, sem mexer no resto do `itensCaderno`.
+
+#### Contas: as mesmas de hoje
+
+- **Meta** = `META_NEG` do cliente x agrupador do item, a mesma medida do `VOLUME_CLIENTE` dos macros (somada em
+  qualquer `NF_STATUS`, que é onde a linha 'Meta NEG' vive).
+- **Real** = `FX_VOL_PADRAO_FAT` com os status do Vol Real, sem NF cancelada e sem os pedidos online, pela **rota
+  do cliente** (`CD_ROTA_Clien`) — a mesma regra e a mesma rota da `CADERNO_ITENS`.
+- Daí a invariante que a E20 confere: **Σ do Vol Real dos clientes de uma rota = o Real daquele item na
+  `CADERNO_ITENS`**, e Σ da Meta NEG <= `META_VOLUME` da rota (a parte distribuída da meta).
+- **Online**: o número por cliente é o mesmo `volume` por rota, só desagregado.
+
+#### Consultas e falha
+
+Uma consulta **própria** para o payload (rota x cliente x agrupador x `NF_STATUS`, com as duas medidas, filtrada
+pelas rotas segmentadas no `$filter`) — a `caderno_itens.consulta_vol_real` não serve: ela não tem `CD_CLIENTE` e
+cobre as 247 rotas. E **nenhuma consulta nova para o online**: a consulta dos itens já traz o `CD_CLIENTE` no
+groupby (a cobertura precisa de clientes distintos) e agora o volume por cliente é guardado **nas rotas
+segmentadas**. Nenhum `$select`/`$filter` existente muda.
+
+Thread daemon com limite próprio (`M.VOLUME_CLIENTE_ITENS_LIMITE_S`, 90 s). Falha, estouro de tempo, valor não
+finito ou negativo = a chave fica **fora** com aviso no log e a rodada segue. A validação **só avisa** (Σ do Real
+dos clientes diferente do Real do item na `CADERNO_ITENS` acima de 0,5 cx, rota fora do payload, cliente com dado
+em item que a rota não tem, cliente fora do `CLIENT_ROSTER`, Σ do online diferente do volume da rota).
+
+#### Como ler a seção E20
+
+Com rede, depois da E19: **E20a** as rotas por valor do campo, com a comparação contra a planilha do front;
+**E20b** a consulta nova (linhas e tempo) e, por rota e por item, Σ do Real dos clientes x o Real do item na fonte
+(resíduo) e Σ da Meta NEG x a `META_VOLUME` da rota (em %); **E20c** Σ do online por cliente x o `volume` da rota;
+**E20d** o que a chave vai trazer e o peso. Sem rede, dos arquivos gerados (`--e20 DIR/payload.json`, que também
+roda junto da `--e11`): a chave gravada x a consulta direta, as rotas segmentadas que ficaram fora, cliente fora do
+roster e o peso das duas chaves. Só itens, totais, contagens e códigos de rota — **nunca** nome ou código de
+cliente.
+
+#### Medido com dado real (10/12/2026, dia útil 7 de 22)
+
+- A chave pesa **+119,7 KB** no payload (7,44 -> 7,56 MB; limite de atenção 8 MB): **19 rotas, 592 clientes e
+  8.511 pares** (14,4 por cliente, de 16 itens). O `volumeCliente` pesa **+2,4 KB** no `online.json` (8 rotas e 15
+  clientes às 10:22 — de manhã quase ninguém pediu ainda).
+- **A invariante fecha**: a Σ do Vol Real dos clientes é o Real do item na `CADERNO_ITENS` nas 19 rotas x 16 itens,
+  com resíduo máximo de 0,11 cx (só arredondamento: conferido contra a resposta crua do Datasphere, 203,0760 cx em
+  512/Artd Ko nos dois lados). O único aviso da validação na rodada real é legítimo: 3 clientes da A11 estão fora
+  do `CLIENT_ROSTER` da rota (transferidos ou desativados com venda no mês — o dado é real e entra).
+- Caso para conferir no SAC (gerência AT, as duas rotas segmentadas dela), com os totais da rota:
+
+  | rota | item | clientes | Σ Meta NEG | Σ Real dos clientes | Real na `CADERNO_ITENS` | `META_VOLUME` da rota |
+  |---|---|---|---|---|---|---|
+  | A11 | Sucos | 18 | 1.366,2 | 230,7 | 230,6 | 1.559,5 |
+  | A11 | Powerade | 17 | 265,6 | 64,7 | 64,7 | 279,2 |
+  | A12 | Sucos | 19 | 2.973,5 | 496,4 | 496,5 | 2.780,5 |
+  | A12 | Powerade | 19 | 572,1 | 88,0 | 88,0 | 558,5 |
+- O peso é pequeno justamente porque são **só as 19 rotas**: a estimativa de ~1,5-2,5 MB registrada no PR da
+  `COBERTOS_CADERNO` era para as 247.
+- A consulta por cliente levou **33,7 s** e a da segmentação **21,4 s**, em paralelo com as do mês (espera 0,0 s);
+  o `gerar.py` completo foi de **166 s (main)** para **143 s (branch)**.
+- Em três rodadas seguidas o Datasphere mostrou a instabilidade já conhecida: numa delas as consultas da
+  `CADERNO_ITENS` passaram dos 90 s (90,0 s contra 88,8 s na main, que já roda no limite) e a chave dela saiu do
+  payload com aviso; em outra o próprio modelo devolveu **HTTP 500** na consulta de vendas do painel e a rodada
+  parou sem gravar. Nenhuma das duas depende desta etapa (a 3ª rodada, a completa, fechou os itens em 67,1 s), mas
+  a `CADERNO_ITENS` roda perto do limite dela e vale a pena olhar isso num PR próprio.
+
 ## Quando o modelo do Datasphere mudar
 
 1. Rode `python scripts/descobrir.py` e abra `backend/saida/descoberta/relatorio.md`.

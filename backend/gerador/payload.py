@@ -31,7 +31,7 @@ from dataclasses import replace
 
 from . import calendario as calmod
 from . import mapeamento as M
-from . import caderno, caderno_clientes, caderno_itens, mes_anterior, modelo
+from . import caderno, caderno_clientes, caderno_itens, mes_anterior, modelo, volume_cliente_itens
 from .texto import limpar, normalizar
 from .tipos import Cliente, Fontes, Online
 
@@ -390,4 +390,11 @@ def montar_payload(f: Fontes) -> dict:
         cob_cad = caderno_itens.cobertos_caderno(f.caderno_itens, rotas_ord, f.eventuais, filtra_cob)
         if cob_cad:
             payload[M.CHAVE_COBERTOS_CADERNO] = por_ordem(cob_cad)
+    # volume por CLIENTE dos itens de volume nas rotas SEGMENTADAS (Etapa A, 10/12/2026): a ÚLTIMA chave.
+    # Consulta própria (volume_cliente_itens.py), rotas na ordem do payload; nenhuma tela lê ainda.
+    if f.volume_cliente_itens is not None:
+        vci, avisos_vci = volume_cliente_itens.chave(f.volume_cliente_itens, rotas_ord)
+        if vci is not None:
+            payload[M.CHAVE_VOLUME_CLIENTE_ITENS] = vci
+        f.avisos += avisos_vci
     return payload

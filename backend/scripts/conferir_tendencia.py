@@ -4688,7 +4688,9 @@ def itens_online_conferencia(rel: Relatorio, cons: Consulta, estado: dict, anome
     t_macros = time.monotonic() - t0
 
     d = IO.Dados(com_faturamento=com_fat, com_b2b=com_b2b)
-    d.volume, d.clientes = IO.agregar(linhas_itens)
+    # a E19 não precisa do volume por cliente (a E20 cuida dele, com as rotas segmentadas): sem `segmentadas`,
+    # o 3º valor sai vazio e a chave da E19 fica a mesma de antes
+    d.volume, d.clientes, _ = IO.agregar(linhas_itens)
     if com_b2b:
         cob_b2b, d.faturamento = IO.agregar_b2b(linhas_b2b, com_fat)
         for r, pvs in cob_b2b.items():
@@ -4949,6 +4951,434 @@ def main_e19(caminho: Path, pasta: Path, tempo: float | None) -> int:
     rel = Relatorio()
     rel.h(f"E19 (arquivos). `{M.CHAVE_ITENS_ONLINE}` do online.json e `{M.CHAVE_COBERTOS_CADERNO}` do payload")
     secao_itens_online_payload(rel, payload, online, ref, tempo)
+    pasta.mkdir(parents=True, exist_ok=True)
+    destino = pasta / "relatorio_tendencia.md"
+    novo = "\n".join(rel.linhas) + "\n"
+    atual = destino.read_text(encoding="utf-8") if destino.exists() else ""
+    marca = "\n## 9. Tempo das consultas"
+    i = atual.find(marca)
+    destino.write_text(atual[:i] + novo + atual[i:] if i >= 0 else atual + novo, encoding="utf-8")
+    return 0
+
+
+# ------------------------------------------------------------------ E20: volume por CLIENTE dos itens (segmentadas)
+# Etapa A de 10/12/2026: a chave VOLUME_CLIENTE_ITENS do payload e a sub-chave `volumeCliente` do `itensCaderno`
+# do online.json (gerador/volume_cliente_itens.py), só nas rotas SEGMENTADAS (campo "Segmentação Atual" da base,
+# PN-72). A parte com rede (`volume_cliente_itens_conferencia`) roda a consulta nova e confere, por rota x item:
+# Σ do Vol Real dos clientes x o Real do item na FONTE (a mesma consulta da CADERNO_ITENS), Σ da Meta NEG x a
+# META_VOLUME da rota (em %) e Σ do online por cliente x o volume da rota do `itensCaderno`; grava ARQ_E20 para a
+# parte sem rede (`secao_volume_cliente_itens_payload`), que confere as duas chaves gravadas contra ela.
+# Só itens, contagens, totais e códigos de rota — nunca nome nem código de cliente.
+ARQ_E20 = "e20_volume_cliente_itens.json"
+TOL_E20 = 0.5               # caixas por rota x item (o mesmo TOL_VCI da validação)
+E20_MAX_ROTAS = 40
+# a planilha de segmentação do front (gerada da planilha da Karen): a classificação das rotas tem de ser a MESMA
+# que o campo da base devolve. O gerador NÃO lê este arquivo (R-BO-08); só a conferência o compara.
+PLANILHA_CV = Path(__file__).resolve().parents[2] / "frontend" / "js" / "caderno_planilha_cv.js"
+
+
+def planilha_cv_tipos(caminho: Path = PLANILHA_CV) -> dict[str, str]:
+    """{rota: tipo} do `escoposRota` do caderno_planilha_cv.js (o arquivo é JSON gerado dentro de um
+    `Object.freeze(...)`). Arquivo ausente ou ilegível = {} (a comparação da E20a fica de fora)."""
+    try:
+        texto = caminho.read_text(encoding="utf-8")
+        i = texto.index("Object.freeze(") + len("Object.freeze(")
+        dados = json.loads(texto[i:texto.rindex(");")])
+        return {r: limpar(v.get("tipo")) for r, v in (dados.get("escoposRota") or {}).items()}
+    except Exception:   # noqa: BLE001
+        return {}
+
+
+def _e20_somas(clientes: dict) -> dict:
+    """{(rota, item): [Σ Meta NEG, Σ Vol Real, nº de clientes]} do {rota: {pv: {item: (meta, real)}}}."""
+    out: dict = defaultdict(lambda: [0.0, 0.0, 0])
+    for r, por_pv in clientes.items():
+        for ks in por_pv.values():
+            for k, (meta, real) in ks.items():
+                a = out[(r, k)]
+                a[0] += meta
+                a[1] += real
+                a[2] += 1
+    return dict(out)
+
+
+def volume_cliente_itens_conferencia(rel: Relatorio, cons: Consulta, estado: dict, anomes: str,
+                                     anomes_hoje: str, hoje: date) -> None:
+    """Seção E20 (com rede): a consulta nova por cliente nas rotas segmentadas e as três conferências."""
+    from gerador import caderno_itens as CI
+    from gerador import volume_cliente_itens as VCI
+    cal = estado["cal_ref"]
+    gcs, gc_rota = estado["gcs"], estado["gc_rota_painel"]
+    itens_vol = list(VCI.VOL)
+
+    # ---- E20a. a classificação das rotas
+    rel.h3("E20a · as rotas por `Segmentação Atual` (base de clientes) x a planilha do front")
+    t0 = time.monotonic()
+    seg = VCI.segmentacao(cons)
+    try:
+        valores = seg.exigir()
+    except Exception as erro:  # noqa: BLE001
+        rel.p(f"**A consulta da segmentação falhou (`{type(erro).__name__}: {erro}`): a chave "
+              f"`{M.CHAVE_VOLUME_CLIENTE_ITENS}` ficaria FORA do payload e o `volumeCliente` fora do "
+              "online.json; nenhuma outra chave mudaria.**")
+        rel.anexos[ARQ_E20] = {"hoje": hoje.isoformat(), "erro": f"{type(erro).__name__}: {erro}"}
+        return
+    t_seg = time.monotonic() - t0
+    por_valor = Counter(valores.values())
+    segmentadas = seg.segmentadas()
+    rel.p(f"Campo `{CB.SEGMENTACAO}` da base ({M.OBJ_BASE_CLIENTE}), com o filtro da base do painel "
+          f"(`{M.FILTRO_BASE_CLIENTE}`) e um valor por rota (o de mais clientes): {len(valores)} rotas em "
+          f"{t_seg:.1f} s. Segmentadas (as duas variantes de `M.SEGMENTACOES_SEGMENTADAS`) = as rotas da chave; "
+          "mista, Cokenet, Neutraliza, virtual, eventual e sem valor ficam fora.")
+    plan = planilha_cv_tipos()
+    plan_seg = {r for r, t in plan.items() if M.rota_segmentada(t)}
+    linhas = [[v, n, "**sim**" if M.rota_segmentada(v) else "não",
+               sum(1 for t in plan.values() if limpar(t) == v) if plan else None]
+              for v, n in sorted(por_valor.items(), key=lambda x: (-x[1], x[0]))]
+    rel.tabela(["valor na base", "rotas", "entra na chave", "rotas com o valor na planilha do front"], linhas)
+    rel.p(f"\nRotas segmentadas na base: **{len(segmentadas)}** — {', '.join(sorted(segmentadas))}.")
+    if not plan:
+        rel.p(f"\n(`{PLANILHA_CV.name}` não encontrado ou ilegível: sem a comparação com a planilha do front.)")
+    else:
+        so_base = sorted(segmentadas - plan_seg)
+        so_plan = sorted(plan_seg - segmentadas)
+        outro = sorted(r for r, v in valores.items()
+                       if r in plan and limpar(plan[r]) != limpar(v))
+        rel.p(f"\nPlanilha do front (`{PLANILHA_CV.name}`, {len(plan)} rotas): {len(plan_seg)} segmentadas. "
+              f"Só na base: **{len(so_base)}**{(' — ' + ', '.join(so_base[:E20_MAX_ROTAS])) if so_base else ''} · "
+              f"só na planilha: **{len(so_plan)}**"
+              f"{(' — ' + ', '.join(so_plan[:E20_MAX_ROTAS])) if so_plan else ''} · rotas nas duas com valor "
+              f"diferente: **{len(outro)}**"
+              + ((" — " + ", ".join(f"{r} ({limpar(valores[r])} x {plan[r]})"
+                                    for r in outro[:E20_MAX_ROTAS])) if outro else "") + ".")
+    fora_painel = sorted(r for r in segmentadas if r not in gc_rota)
+    if fora_painel:
+        rel.p(f"\nRotas segmentadas fora do painel (não entram na chave, que segue as rotas do payload): "
+              f"{len(fora_painel)} — {', '.join(fora_painel[:E20_MAX_ROTAS])}.")
+
+    # ---- E20b. a consulta nova e as duas conferências do mês
+    rel.h3("E20b · a consulta por cliente x a fonte (Vol Real do item e Meta NEG)")
+    if not segmentadas:
+        rel.p("Nenhuma rota segmentada: a chave fica fora do payload, sem aviso, e nada mais muda.")
+        rel.anexos[ARQ_E20] = {"hoje": hoje.isoformat(), "mes": anomes, "segmentacao": dict(por_valor),
+                              "segmentadas": [], "planilha": len(plan_seg)}
+        return
+    rotas_q = sorted(segmentadas)
+    t0 = time.monotonic()
+    linhas_vci = VCI.consulta_volume_cliente(cons, anomes, rotas_q)
+    t_vci = time.monotonic() - t0
+    clientes = VCI.agregar(linhas_vci, segmentadas)
+    somas = _e20_somas(clientes)
+    # o Real do item por ROTA na FONTE: a MESMA consulta da CADERNO_ITENS (memorizada pela
+    # ConsultaCronometrada se a E15 já rodou, então custa zero), pela rota do CLIENTE, como a chave nova
+    t0 = time.monotonic()
+    linhas_item = CI.consulta_vol_real(cons, anomes, gcs, None)
+    t_item = time.monotonic() - t0
+    real_rota, _ = caderno.real_por_rota(linhas_item, CM.ROTA, M.item_caderno_volume, itens_vol)
+    t0 = time.monotonic()
+    linhas_meta = CI.consulta_metas(cons, anomes, None, CM.META_VOLUME, M.AGRUPADORES_CADERNO_ITENS_VOL)
+    t_meta = time.monotonic() - t0
+    meta_rota, _, _ = CI.metas_por_rota(linhas_meta)
+    rel.tabela(["consulta", "linhas", "segundos"],
+               [[f"NOVA: por cliente nas {len(rotas_q)} rotas segmentadas (rota x cliente x agrupador x "
+                 f"{CM.NF_STATUS})", len(linhas_vci), f"{t_vci:.1f}"],
+                [f"Vol Real do item por rota (a da `{M.CHAVE_CADERNO_ITENS}`; memorizada se a E15 rodou)",
+                 len(linhas_item), f"{t_item:.1f}"],
+                [f"META_VOLUME dos itens por rota da meta (idem)", len(linhas_meta), f"{t_meta:.1f}"]])
+    rel.p(f"\nΣ do Vol Real dos clientes **tem de ser** o Real daquele item na rota (as duas somas saem da mesma "
+          f"medida `{CM.VOL_MES}` com os status de `M.STATUS_NF_REAL`, pela rota do cliente; tolerância "
+          f"{_n(TOL_E20)} cx) — é a invariante da seção. A Meta NEG ao lado é só **referência**: é a meta "
+          f"distribuída nos clientes, e a `{CM.META_VOLUME}` é a da rota da META, então as duas ficam perto mas "
+          "não são iguais, nos dois sentidos (nos macros o painel registra o que falta distribuir; por item, "
+          "pode sobrar). A lista abaixo é informativa, não é erro.")
+    linhas, difs, acima = [], [], []
+    tot = [0.0, 0.0, 0.0, 0.0, 0]
+    for r in rotas_q:
+        ks = [k for k in itens_vol if (r, k) in somas or (real_rota.get(r) or {}).get(k)]
+        cli_real = sum(somas.get((r, k), [0.0, 0.0, 0])[1] for k in ks)
+        fonte_real = sum((real_rota.get(r) or {}).get(k) or 0.0 for k in ks)
+        cli_meta = sum(somas.get((r, k), [0.0, 0.0, 0])[0] for k in ks)
+        meta_item = sum((meta_rota.get(r) or {}).get(k) or 0.0 for k in ks)
+        npv = len({pv for pv in (clientes.get(r) or {})})
+        tot = [tot[0] + cli_real, tot[1] + fonte_real, tot[2] + cli_meta, tot[3] + meta_item, tot[4] + npv]
+        linhas.append([r, gc_rota.get(r) or "—", limpar(valores.get(r)), len(ks), npv,
+                       _n(cli_real), _n(fonte_real), _sinal(cli_real - fonte_real, 1),
+                       _n(cli_meta), _n(meta_item), _pct(cli_meta, meta_item)])
+        for k in ks:
+            c = somas.get((r, k), [0.0, 0.0, 0])
+            f_ = (real_rota.get(r) or {}).get(k) or 0.0
+            if abs(c[1] - f_) > TOL_E20:
+                difs.append(f"{r}/{M.rotulo_item_caderno(k)} ({_n(c[1])} x {_n(f_)})")
+            mi = (meta_rota.get(r) or {}).get(k) or 0.0
+            if c[0] > mi + TOL_E20:
+                acima.append(f"{r}/{M.rotulo_item_caderno(k)} ({_n(c[0])} x {_n(mi)})")
+    linhas.append(["**total**", None, None, None, tot[4], _n(tot[0]), _n(tot[1]),
+                   _sinal(tot[0] - tot[1], 1), _n(tot[2]), _n(tot[3]), _pct(tot[2], tot[3])])
+    rel.tabela(["rota", "gerência", "segmentação", "itens", "clientes", "Σ Real dos clientes",
+                "Real dos itens na fonte", "resíduo", "Σ Meta NEG", "Σ META_VOLUME dos itens",
+                "Meta NEG / META_VOLUME"], linhas)
+    rel.p(f"\nRotas x item com resíduo acima de {_n(TOL_E20)} cx: **{len(difs)}**"
+          + ((" — " + ", ".join(sorted(difs)[:E20_MAX_ROTAS])) if difs
+             else " (a soma dos clientes bate com o Real do item em todas)")
+          + f" · rotas x item em que a Meta NEG distribuída passa a META_VOLUME da rota (referência, não erro): "
+            f"**{len(acima)}**"
+          + ((" — " + ", ".join(sorted(acima)[:E20_MAX_ROTAS])) if acima else "") + ".")
+    rel.p("\nPor item (BAND, só as rotas segmentadas):")
+    linhas = []
+    for k in itens_vol:
+        pares = [(r, somas[(r, k)]) for r in rotas_q if (r, k) in somas]
+        if not pares:
+            continue
+        cli_real = sum(v[1] for _, v in pares)
+        fonte_real = sum((real_rota.get(r) or {}).get(k) or 0.0 for r in rotas_q)
+        linhas.append([M.rotulo_item_caderno(k), len(pares), sum(v[2] for _, v in pares),
+                       _n(sum(v[0] for _, v in pares)), _n(cli_real), _n(fonte_real),
+                       _sinal(cli_real - fonte_real, 1)])
+    rel.tabela(["item", "rotas", "clientes x item", "Σ Meta NEG", "Σ Real dos clientes",
+                "Real na fonte", "resíduo"], linhas or [["nenhum item com dado nas rotas segmentadas",
+                                                         None, None, None, None, None, None]])
+
+    # ---- E20c. o online de hoje por cliente
+    rel.h3("E20c · o online de hoje por cliente x o volume da rota (`itensCaderno`)")
+    corte = cal.data_ontem
+    t0 = time.monotonic()
+    linhas_on = IO.consulta_itens(cons, anomes_hoje, gcs, None, corte)
+    t_on = time.monotonic() - t0
+    vol_on, _cli_on, vol_cli = IO.agregar(linhas_on, segmentadas)
+    rel.p(f"MESMA consulta do online dos itens da E19 (nenhuma consulta nova: {len(linhas_on)} linhas, "
+          f"{t_on:.1f} s — memorizada se a E19 já rodou), só sem descartar o `{CM.CLIENTE}` que ela já traz no "
+          f"groupby; corte "
+          + (f"`DATA_MOVIMENTO gt {corte:%d/%m/%Y}`" if corte else "**sem corte** (sem DATA_ONTEM)")
+          + f". Σ do online por cliente **tem de ser** o volume daquela rota x item do `{M.CHAVE_ITENS_ONLINE}`.")
+    difs_on, linhas = [], []
+    tot_cli = tot_rota = 0.0
+    for r in rotas_q:
+        por_pv = vol_cli.get(r) or {}
+        ks = sorted({k for ks_ in por_pv.values() for k in ks_} | set((vol_on.get(r) or {})))
+        ks = [k for k in itens_vol if k in ks]
+        if not ks:
+            continue
+        soma_cli = sum(v for ks_ in por_pv.values() for k, v in ks_.items() if k in ks)
+        soma_rota = sum((vol_on.get(r) or {}).get(k) or 0.0 for k in ks)
+        tot_cli += soma_cli
+        tot_rota += soma_rota
+        linhas.append([r, gc_rota.get(r) or "—", len(ks), len(por_pv), _n(soma_cli, 4), _n(soma_rota, 4),
+                       _sinal(soma_cli - soma_rota, 4)])
+        for k in ks:
+            c = sum(ks_.get(k) or 0.0 for ks_ in por_pv.values())
+            v = (vol_on.get(r) or {}).get(k) or 0.0
+            if abs(c - v) > TOL_E19:
+                difs_on.append(f"{r}/{M.rotulo_item_caderno(k)} ({_n(c, 4)} x {_n(v, 4)})")
+    if linhas:
+        linhas.append(["**total**", None, None, None, _n(tot_cli, 4), _n(tot_rota, 4),
+                       _sinal(tot_cli - tot_rota, 4)])
+        rel.tabela(["rota", "gerência", "itens", "clientes com pedido", "Σ online por cliente",
+                    "volume da rota (itensCaderno)", "resíduo"], linhas)
+    else:
+        rel.p("\nNenhuma rota segmentada com pedido online de hoje nos itens de volume (a sub-chave fica vazia "
+              "nelas; nada no `volume` por rota muda).")
+    rel.p(f"\nRotas x item com resíduo acima de {_n(TOL_E19)} cx: **{len(difs_on)}**"
+          + ((" — " + ", ".join(sorted(difs_on)[:E20_MAX_ROTAS])) if difs_on
+             else " (as duas somas saem da MESMA agregação, como esperado)") + ".")
+
+    # ---- E20d. o que as duas chaves vão trazer
+    rel.h3("E20d · o que a chave vai trazer e o peso")
+    d = VCI.Dados(clientes=clientes, rotas=set(segmentadas), segmentacao=dict(valores))
+    rotas_ord = sorted(gc_rota)
+    chave, avisos = VCI.chave(d, rotas_ord)
+    for a in avisos:
+        rel.p(f"\n**{a}**")
+    if chave is None:
+        rel.p(f"\n**A chave `{M.CHAVE_VOLUME_CLIENTE_ITENS}` ficaria FORA do payload; nenhuma outra mudaria.**")
+    else:
+        npv = sum(len(v) for v in chave["ROTAS"].values())
+        pares = sum(1 for v in chave["ROTAS"].values() for linha in v.values() for x in linha if x is not None)
+        rel.p(f"\n`{M.CHAVE_VOLUME_CLIENTE_ITENS}`: {len(chave['ROTAS'])} rotas, {npv} clientes, {pares} pares "
+              f"[Meta NEG, Vol Real] ({pares / npv:.2f} por cliente), {len(chave['IND_VOL'])} itens na "
+              f"`IND_VOL` · **{len(saida.serializar(chave)) / 1000:.1f} KB** (limite de atenção do payload: 8 MB).")
+    on_chave = {r: {str(pv): {k: round(v, 4) for k, v in ks.items()} for pv, ks in por_pv.items()}
+                for r, por_pv in vol_cli.items() if por_pv}
+    rel.p(f"\n`{M.CHAVE_ITENS_ONLINE}.volumeCliente`: {len(on_chave)} rotas, "
+          f"{sum(len(v) for v in on_chave.values())} clientes · "
+          f"**{len(saida.serializar(on_chave)) / 1000:.1f} KB**.")
+    rel.anexos[ARQ_E20] = {
+        "hoje": hoje.isoformat(), "hora": calmod.agora().strftime("%H:%M"), "mes": anomes,
+        "anomes_hoje": anomes_hoje, "corte": corte.isoformat() if corte else None,
+        "segmentacao": dict(por_valor), "segmentadas": rotas_q, "planilha": sorted(plan_seg),
+        "tempos": {"segmentacao_s": round(t_seg, 1), "por_cliente_s": round(t_vci, 1),
+                   "online_s": round(t_on, 1)},
+        "linhas": {"por_cliente": len(linhas_vci), "online": len(linhas_on)},
+        "por_rota_item": {f"{r}|{k}": [round(v[0], 1), round(v[1], 1), v[2]] for (r, k), v in somas.items()},
+        "real_fonte": {f"{r}|{k}": round(v, 1) for r in rotas_q
+                       for k, v in (real_rota.get(r) or {}).items()},
+        "meta_rota": {f"{r}|{k}": round(v, 1) for r in rotas_q
+                      for k, v in (meta_rota.get(r) or {}).items()},
+        "online_por_rota_item": {f"{r}|{k}": round(v, 4) for r in rotas_q
+                                 for k, v in (vol_on.get(r) or {}).items()},
+        "tamanho_kb": None if chave is None else round(len(saida.serializar(chave)) / 1000, 1),
+        "tamanho_online_kb": round(len(saida.serializar(on_chave)) / 1000, 1),
+    }
+
+
+def secao_volume_cliente_itens_payload(rel: Relatorio, payload: dict | None, online: dict | None = None,
+                                       ref: dict | None = None, tempo: float | None = None) -> None:
+    """Seção E20 (arquivos gerados): a chave `VOLUME_CLIENTE_ITENS` do payload e o `volumeCliente` do online.json
+    contra a consulta direta da E20b/E20c (ARQ_E20) e contra a `CADERNO_ITENS`. Sem rede; só totais e rotas."""
+    if payload is None:
+        rel.p("payload.json não gerado: E20 (arquivos) sem dados.")
+        return
+    d = payload.get(M.CHAVE_VOLUME_CLIENTE_ITENS)
+    itens = payload.get(M.CHAVE_CADERNO_ITENS)
+    gc_rota = {r: gc for gc, svs in (payload.get("DATA") or {}).items()
+               for rotas in svs.values() for r in rotas}
+    roster = payload.get("CLIENT_ROSTER") or {}
+    if d is None:
+        rel.p(f"payload sem a chave `{M.CHAVE_VOLUME_CLIENTE_ITENS}` (a carga por cliente falhou, passou do "
+              "limite, ou nenhuma rota segmentada tem cliente com dado): a gaveta dos itens das rotas "
+              "segmentadas fica sem clientes e **nenhuma outra chave muda**.")
+    else:
+        rel.h3(f"E20 (arquivos) · a chave `{M.CHAVE_VOLUME_CLIENTE_ITENS}` x a consulta direta")
+        ind = d.get("IND_VOL") or []
+        ind_ci = (itens or {}).get("IND_VOL") or []
+        rel.p(f"`IND_VOL` com {len(ind)} itens"
+              + (" (a MESMA tabela da `CADERNO_ITENS`)" if ind == ind_ci else
+                 f" **diferente da `IND_VOL` da CADERNO_ITENS ({len(ind_ci)} itens)**")
+              + f" · {len(d.get('ROTAS') or {})} rotas · "
+              f"{sum(len(v) for v in (d.get('ROTAS') or {}).values())} clientes.")
+        somas: dict = defaultdict(lambda: [0.0, 0.0, 0])
+        fora_roster = {}
+        for r, por_pv in (d.get("ROTAS") or {}).items():
+            no_roster = {str(c[0]) for c in (roster.get(r) or [])}
+            fora = [pv for pv in por_pv if pv not in no_roster]
+            if fora:
+                fora_roster[r] = len(fora)
+            for linha in por_pv.values():
+                for i, par in enumerate(linha):
+                    if par is None or i >= len(ind):
+                        continue
+                    a = somas[(r, ind[i])]
+                    a[0] += par[0]
+                    a[1] += par[1]
+                    a[2] += 1
+        linhas, difs = [], []
+        tot = [0.0, 0.0, 0.0, 0]
+        for r in sorted(d.get("ROTAS") or {}):
+            vals = ((itens or {}).get("ROTAS") or {}).get(r) or {}
+            v = vals.get("v") or []
+            ks = [k for k in ind if (r, k) in somas]
+            cli = sum(somas[(r, k)][1] for k in ks)
+            real = sum(((v[ind_ci.index(k)] or [None, 0])[1] or 0.0) if k in ind_ci and
+                       len(v) > ind_ci.index(k) and v[ind_ci.index(k)] else 0.0 for k in ks)
+            meta = sum(somas[(r, k)][0] for k in ks)
+            npv = len((d.get("ROTAS") or {}).get(r) or {})
+            tot = [tot[0] + cli, tot[1] + real, tot[2] + meta, tot[3] + npv]
+            direto = ((ref or {}).get("por_rota_item") or {})
+            cli_ref = sum((direto.get(f"{r}|{k}") or [0, 0, 0])[1] for k in ks) if direto else None
+            linhas.append([r, gc_rota.get(r) or "—", len(ks), npv, _n(cli), _n(real),
+                           _sinal(cli - real, 1), _n(meta),
+                           None if cli_ref is None else _sinal(cli - cli_ref, 1)])
+            for k in ks:
+                i = ind_ci.index(k) if k in ind_ci else None
+                bloco = v[i] if i is not None and len(v) > i else None
+                rl = (bloco or [None, 0.0])[1] or 0.0
+                if abs(somas[(r, k)][1] - rl) > TOL_E20:
+                    difs.append(f"{r}/{M.rotulo_item_caderno(k)} ({_n(somas[(r, k)][1])} x {_n(rl)})")
+        cli_ref_tot = sum(v[1] for v in ((ref or {}).get("por_rota_item") or {}).values()) or None
+        linhas.append(["**total**", None, None, tot[3], _n(tot[0]), _n(tot[1]), _sinal(tot[0] - tot[1], 1),
+                       _n(tot[2]), None if cli_ref_tot is None else _sinal(tot[0] - cli_ref_tot, 1)])
+        rel.tabela(["rota", "gerência", "itens", "clientes", "Σ Real dos clientes",
+                    "Real do item na CADERNO_ITENS", "resíduo", "Σ Meta NEG", "x consulta direta (E20b)"],
+                   linhas)
+        rel.p(f"\nRotas x item com resíduo acima de {_n(TOL_E20)} cx contra a `{M.CHAVE_CADERNO_ITENS}`: "
+              f"**{len(difs)}**"
+              + ((" — " + ", ".join(sorted(difs)[:E20_MAX_ROTAS])) if difs
+                 else " (a soma dos clientes bate com o Real do item em todas as rotas)") + ".")
+        if ref and ref.get("segmentadas"):
+            faltam = sorted(r for r in ref["segmentadas"]
+                            if r in gc_rota and r not in (d.get("ROTAS") or {}))
+            sobram = sorted(r for r in (d.get("ROTAS") or {}) if r not in ref["segmentadas"])
+            rel.p(f"\nRotas segmentadas da E20a que ficaram FORA da chave (sem cliente com Meta NEG nem venda "
+                  f"em item nenhum): **{len(faltam)}**"
+                  + ((" — " + ", ".join(faltam[:E20_MAX_ROTAS])) if faltam else "")
+                  + f" · rotas na chave que a E20a não classificou como segmentada: **{len(sobram)}**"
+                  + ((" — " + ", ".join(sobram[:E20_MAX_ROTAS])) if sobram else "") + ".")
+        if fora_roster:
+            rel.p(f"\nRotas com cliente fora do `CLIENT_ROSTER` (transferido ou desativado com venda no mês; o "
+                  f"dado é real e entra): {len(fora_roster)} — "
+                  + ", ".join(f"{r} ({n})" for r, n in sorted(fora_roster.items())[:E20_MAX_ROTAS]) + ".")
+    # ---- o online por cliente
+    dio = (online or {}).get(M.CHAVE_ITENS_ONLINE) or {}
+    vc = dio.get("volumeCliente")
+    rel.h3(f"E20 (arquivos) · `{M.CHAVE_ITENS_ONLINE}.volumeCliente` do online.json")
+    if online is None:
+        rel.p("online.json não gerado: sem a conferência do online por cliente.")
+    elif vc is None:
+        rel.p("online.json sem a sub-chave `volumeCliente` (nenhuma rota segmentada com pedido online hoje, ou "
+              "a segmentação não carregou): o `volume` por rota continua inteiro e nada mais muda.")
+    else:
+        difs, linhas = [], []
+        tot_cli = tot_rota = 0.0
+        for r in sorted(vc):
+            por_pv = vc.get(r) or {}
+            rota_vals = (dio.get("volume") or {}).get(r) or {}
+            ks = sorted({k for ks_ in por_pv.values() for k in ks_} | set(rota_vals))
+            cli = sum(float(v) for ks_ in por_pv.values() for v in ks_.values())
+            soma_rota = sum(float(rota_vals.get(k) or 0.0) for k in ks)
+            tot_cli += cli
+            tot_rota += soma_rota
+            linhas.append([r, gc_rota.get(r) or "—", len(ks), len(por_pv), _n(cli, 4), _n(soma_rota, 4),
+                           _sinal(cli - soma_rota, 4)])
+            for k in ks:
+                c = sum(float(ks_.get(k) or 0.0) for ks_ in por_pv.values())
+                v = float(rota_vals.get(k) or 0.0)
+                if abs(c - v) > TOL_E19:
+                    difs.append(f"{r}/{M.rotulo_item_caderno(k)} ({_n(c, 4)} x {_n(v, 4)})")
+        linhas.append(["**total**", None, None, None, _n(tot_cli, 4), _n(tot_rota, 4),
+                       _sinal(tot_cli - tot_rota, 4)])
+        rel.tabela(["rota", "gerência", "itens", "clientes", "Σ online por cliente",
+                    "volume da rota (mesma chave)", "resíduo"], linhas)
+        rel.p(f"\nRotas x item com resíduo acima de {_n(TOL_E19)} cx: **{len(difs)}**"
+              + ((" — " + ", ".join(sorted(difs)[:E20_MAX_ROTAS])) if difs
+                 else " (as duas somas saem da MESMA agregação)") + ".")
+    # ---- peso e tempo
+    rel.h3("E20 (arquivos) · peso e tempo")
+    linhas = []
+    com = len(saida.serializar(payload))
+    sem = len(saida.serializar({k: v for k, v in payload.items()
+                                if k != M.CHAVE_VOLUME_CLIENTE_ITENS}))
+    linhas.append([f"payload.json / `{M.CHAVE_VOLUME_CLIENTE_ITENS}`", f"{com / 1e6:.2f} MB",
+                   f"{(com - sem) / 1000:.1f} KB",
+                   f"E20d: {(ref or {}).get('tamanho_kb', '—')} KB · limite de atenção 8 MB"])
+    if online is not None:
+        com_o = len(saida.serializar(online))
+        sem_o = len(saida.serializar(
+            {k: ({kk: vv for kk, vv in v.items() if kk != "volumeCliente"}
+                 if k == M.CHAVE_ITENS_ONLINE and isinstance(v, dict) else v)
+             for k, v in online.items()}))
+        linhas.append([f"online.json / `{M.CHAVE_ITENS_ONLINE}.volumeCliente`", f"{com_o / 1e6:.2f} MB",
+                       f"{(com_o - sem_o) / 1000:.1f} KB",
+                       f"E20d: {(ref or {}).get('tamanho_online_kb', '—')} KB"])
+    rel.tabela(["arquivo / chave", "tamanho", "a chave acrescenta", "nota"], linhas)
+    if ref:
+        t = (ref.get("tempos") or {})
+        rel.p(f"\nConsultas da E20: segmentação {t.get('segmentacao_s')} s, por cliente "
+              f"{t.get('por_cliente_s')} s, online dos itens {t.get('online_s')} s (linhas: "
+              f"{ref.get('linhas')}).")
+    if tempo is not None:
+        rel.p(f"\nNo gerar.py a consulta por cliente levou **{tempo:.1f} s**, em paralelo com as do mês "
+              "(`volume_cliente_itens_s`).")
+
+
+def main_e20(caminho: Path, pasta: Path, tempo: float | None) -> int:
+    """Acrescenta a seção E20 ao relatório da pasta, antes da seção 9 (se houver)."""
+    payload = json.loads(caminho.read_text(encoding="utf-8")) if caminho.exists() else None
+    arq_online = caminho.parent / "online.json"
+    online = json.loads(arq_online.read_text(encoding="utf-8")) if arq_online.exists() else None
+    arq = pasta / ARQ_E20
+    ref = json.loads(arq.read_text(encoding="utf-8")) if arq.exists() else None
+    rel = Relatorio()
+    rel.h(f"E20 (arquivos). `{M.CHAVE_VOLUME_CLIENTE_ITENS}` do payload e `volumeCliente` do online.json")
+    secao_volume_cliente_itens_payload(rel, payload, online, ref, tempo)
     pasta.mkdir(parents=True, exist_ok=True)
     destino = pasta / "relatorio_tendencia.md"
     novo = "\n".join(rel.linhas) + "\n"
@@ -5719,6 +6149,11 @@ def conferir(cons: Consulta, hoje: date, rotas_extra: list[str] | None = None,
     rel.h(f"E19. Online de hoje dos itens da planilha (chave `{M.CHAVE_ITENS_ONLINE}`)")
     etapa("E19 online dos itens", lambda: itens_online_conferencia(rel, cons, estado, anomes_hoje, hoje))
 
+    # E20. volume por CLIENTE dos itens nas rotas SEGMENTADAS (chave VOLUME_CLIENTE_ITENS; Etapa A de 10/12) ----
+    rel.h(f"E20. Volume por cliente dos itens nas rotas segmentadas (chave `{M.CHAVE_VOLUME_CLIENTE_ITENS}`)")
+    etapa("E20 volume por cliente dos itens",
+          lambda: volume_cliente_itens_conferencia(rel, cons, estado, anomes, anomes_hoje, hoje))
+
     # 9. tempos --------------------------------------------------------------------------
     total = time.monotonic() - inicio
     rel.h("9. Tempo das consultas")
@@ -5788,8 +6223,15 @@ def main() -> int:
                          "payload")
     ap.add_argument("--e19-tempo", type=float,
                     help="segundos das consultas do online dos itens no gerar.py (itens_online_s)")
+    ap.add_argument("--e20", type=Path, metavar="PAYLOAD",
+                    help=f"a seção E20 (`{M.CHAVE_VOLUME_CLIENTE_ITENS}` deste payload.json e o `volumeCliente` "
+                         "do online.json ao lado), inserida no relatório antes da seção 9 (sem rede; usa o "
+                         f"{ARQ_E20} da pasta do relatório). Com --e11 e sem --e20, roda sobre o mesmo payload")
+    ap.add_argument("--e20-tempo", type=float,
+                    help="segundos da consulta por cliente dos itens no gerar.py (volume_cliente_itens_s)")
     args = ap.parse_args()
-    if args.e9 or args.e11 or args.e12 or args.e13 or args.e15 or args.e16 or args.e18 or args.e19:
+    if (args.e9 or args.e11 or args.e12 or args.e13 or args.e15 or args.e16 or args.e18 or args.e19
+            or args.e20):
         if args.e9:
             main_e9(args.e9, args.saida, args.e9_duracao)
         if args.e11:
@@ -5808,6 +6250,8 @@ def main() -> int:
             main_e18(arq18, args.saida, arq18.parent / "payload.json", pasta_logs=PASTA_SAIDA / "logs")
         if args.e19 or args.e11:
             main_e19(args.e19 or args.e11, args.saida, args.e19_tempo)
+        if args.e20 or args.e11:
+            main_e20(args.e20 or args.e11, args.saida, args.e20_tempo)
         return 0
     configurar_log("conferir")
     cfg = carregar_config()
