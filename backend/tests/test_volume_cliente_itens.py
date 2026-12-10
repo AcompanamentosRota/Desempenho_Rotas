@@ -203,12 +203,15 @@ class TestFormaDaChave(unittest.TestCase):
         self.assertEqual(d["IND_VOL"], M.INDICADORES_CADERNO_ITENS_VOL)
 
     def test_null_por_item_e_cliente_sem_nada_fora(self):
-        d, avisos = VCI.chave(VCI.Dados(clientes={SEG: {1: {PWD: (8.04, 10.06)}, 2: {}}}, rotas={SEG}), [SEG])
+        d, avisos = VCI.chave(VCI.Dados(clientes={SEG: {1: {PWD: (8.041, 10.067)}, 2: {}}}, rotas={SEG}), [SEG])
         self.assertEqual(avisos, [])
         i = M.INDICADORES_CADERNO_ITENS_VOL.index(PWD)
         linha = d["ROTAS"][SEG]["1"]
         self.assertEqual(len(linha), len(M.INDICADORES_CADERNO_ITENS_VOL))
-        self.assertEqual(linha[i], [8.0, 10.1])                       # 1 casa, como o VOLUME_CLIENTE
+        # 2 casas (VCI.CASAS), não a 1 casa do VOLUME_CLIENTE: os itens de valor pequeno (Artd Ko, Sol,
+        # Eisenbahn Estilos) vêm em frações de caixa e 1 casa zerava o cliente e tirava a Σ da rota do lugar
+        self.assertEqual(VCI.CASAS, 2)
+        self.assertEqual(linha[i], [8.04, 10.07])
         self.assertTrue(all(x is None for j, x in enumerate(linha) if j != i))
         self.assertNotIn("2", d["ROTAS"][SEG])                        # cliente sem nada em item nenhum
 

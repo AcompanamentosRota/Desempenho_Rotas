@@ -82,6 +82,7 @@ log = logging.getLogger(__name__)
 CM = M.ColMeta
 B = M.ColBase
 VOL = M.INDICADORES_CADERNO_ITENS_VOL      # itens de volume da planilha, na ordem do payload
+CASAS = 2                                  # casas do par [Meta NEG, Vol Real] (ver `chave`)
 CHAVE = M.CHAVE_VOLUME_CLIENTE_ITENS
 
 
@@ -290,7 +291,11 @@ def chave(d: Dados | None, rotas_ord: list[str]) -> tuple[dict | None, list[str]
 
     `rotas_ord` = as rotas do payload na ordem dele: a chave segue a MESMA ordem (como a `MES_ANTERIOR` e a
     `CADERNO_ITENS`) e nunca traz rota que não esteja no payload. Cliente com `null` em todos os itens não
-    entra; Meta NEG e Vol Real com 1 casa, como o `VOLUME_CLIENTE`.
+    entra; Meta NEG e Vol Real com **2 casas** (`CASAS`), não com a 1 casa do `VOLUME_CLIENTE` dos macros: medido
+    com dado real em 10/12/2026, 1 casa zerava o Real de 122 clientes (e a Meta de 362) nos itens de valor
+    pequeno — Artd Ko, Sol, Eisenbahn Estilos vêm em frações de caixa — e deixava a Σ dos clientes 0,58 cx abaixo
+    do Real do item na rota, acima da tolerância do próprio aviso da validação (0,5 cx). Com 2 casas o resíduo
+    máximo caiu para 0,08 cx e a chave subiu 11,3 KB (108,4 -> 119,7 KB).
     """
     if d is None:
         return None, []
@@ -305,7 +310,7 @@ def chave(d: Dados | None, rotas_ord: list[str]) -> tuple[dict | None, list[str]
             continue
         por_pv = {}
         for pv, ks in sorted(d.clientes.get(r, {}).items()):
-            linha = [[round(ks[k][0], 1), round(ks[k][1], 1)] if k in ks else None for k in VOL]
+            linha = [[round(ks[k][0], CASAS), round(ks[k][1], CASAS)] if k in ks else None for k in VOL]
             if any(x is not None for x in linha):
                 por_pv[str(pv)] = linha
         if por_pv:
