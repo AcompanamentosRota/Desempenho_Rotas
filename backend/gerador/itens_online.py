@@ -28,11 +28,17 @@ termo `(FONTE ne 'WF Online' or DATA gt X)` se reduz a `DATA gt X`): a regra mor
 nulo = sem corte, como no painel. A data só no $filter, NUNCA no groupby.
 
     volume        Σ `FX_VOL_PADRAO_WF_ONLINE` POR ROTA, como o `volume` de hoje — sem exigir `Cob Online`
-                  (R-VOL-06). **Sem o volume por cliente** (decisão da Karen, 09/12/2026): ele pesava 189,2 KB
-                  dos 258,6 KB da chave no dado real (1.760 clientes), e num arquivo recarregado a cada 10 min
-                  isso não se paga — a caixa Online do card usa o volume por ROTA e a lista de clientes da
-                  aba sai da cobertura (`clientes`). A consulta continua por cliente porque a cobertura precisa
-                  de clientes DISTINTOS; o que não entra é a sub-chave.
+                  (R-VOL-06). Em TODAS as rotas o volume por cliente continua FORA (decisão da Karen,
+                  09/12/2026): ele pesava 189,2 KB dos 258,6 KB da chave no dado real (1.760 clientes), e num
+                  arquivo recarregado a cada 10 min isso não se paga — a caixa Online do card usa o volume por
+                  ROTA. A consulta é por cliente porque a cobertura precisa de clientes DISTINTOS.
+    volumeCliente nas rotas **SEGMENTADAS** (e só nelas), o mesmo volume por CLIENTE x item: a sub-chave nova
+                  de 10/12/2026 (`volume_cliente_itens.py`, que também monta a VOLUME_CLIENTE_ITENS do
+                  payload), para as gavetas dos itens de volume dessas rotas abrirem com os clientes. **Nenhuma
+                  consulta nova**: é o dado que a `consulta_itens` já traz e que era descartado na agregação;
+                  as rotas vêm do campo "Segmentação Atual" da base (`M.rota_segmentada`), num objeto
+                  `Segmentacao` compartilhado — 19 rotas e 598 clientes em 10/12/2026. Sem a segmentação
+                  (consulta falhou), só esta sub-chave fica fora, com aviso, e o resto da chave continua.
     cobertura     clientes DISTINTOS com `FX_COBERTURA_WF_ONLINE` > 0 na rota da venda (R-COB-03).
     B2B           a mesma cobertura, mas por `ORIGEM_Pedido` eq 'B2B' e SEM agrupador no groupby (com
                   agrupador a mesma venda se repete nos ~750 agrupadores sobrepostos e o faturamento sairia
@@ -50,7 +56,8 @@ Forma (esparsa, como as chaves de hoje: só o que tem pedido):
     "itensCaderno": {"IND_VOL": [...], "IND_COB": [...], "IND_FAT": ["B2B"],
                      "volume":        {rota: {item: volume}},
                      "clientes":      {rota: {item: [PVs]}},      # cobertura, com o B2B entre eles
-                     "faturamento":   {rota: R$}}                 # B2B; pode ser negativo (devolução)
+                     "faturamento":   {rota: R$},                 # B2B; pode ser negativo (devolução)
+                     "volumeCliente": {rota: {pv: {item: volume}}}}   # só nas rotas SEGMENTADAS (a ÚLTIMA)
 
 Rota ou item ausente = sem pedido online (0 / lista vazia). A distinção "a rota não tem o item" (`null`) vive
 na CADERNO_ITENS do payload, que é quem sabe a disponibilidade: gravar os zeros aqui custaria peso sem
@@ -133,22 +140,29 @@ class Dados:
     volume: dict = field(default_factory=dict)          # rota -> item -> volume online de hoje
     clientes: dict = field(default_factory=dict)        # rota -> item de cobertura (com o B2B) -> PVs
     faturamento: dict = field(default_factory=dict)     # rota -> faturamento online do B2B (R$)
+    # rota SEGMENTADA -> pv -> item de volume -> volume online de hoje (sub-chave `volumeCliente`, 10/12/2026)
+    volume_cliente: dict = field(default_factory=dict)
     com_faturamento: bool = True    # False = FX_VL_FATURAMENTO_WF_ONLINE fora do $metadata: a sub-chave sai
     com_b2b: bool = True            # False = ORIGEM_Pedido fora do $metadata: o B2B não entra em `clientes`
+    # False = a segmentação das rotas não veio (consulta falhou): só o `volumeCliente` fica fora, com aviso
+    com_segmentacao: bool = True
 
     @property
     def rotas(self) -> set[str]:
         return set(self.volume) | set(self.clientes) | set(self.faturamento)
 
 
-def agregar(linhas: list[dict]) -> tuple[dict, dict]:
-    """({rota: {item: volume}}, {rota: {item: PVs}}) dos itens com agrupador.
+def agregar(linhas: list[dict], segmentadas: set[str] | None = None) -> tuple[dict, dict, dict]:
+    """({rota: {item: volume}}, {rota: {item: PVs}}, {rota segmentada: {pv: {item: volume}}}).
 
     O volume sai POR ROTA: a consulta tem CD_CLIENTE no groupby porque a cobertura precisa de clientes
-    DISTINTOS, mas o volume por cliente não entra na chave (decisão da Karen, 09/12/2026).
+    DISTINTOS, e o volume por cliente só entra na chave nas rotas SEGMENTADAS (`segmentadas`; decisões da
+    Karen de 09 e 10/12/2026). `segmentadas` None ou vazio = nenhum volume por cliente, como antes.
     """
     vol: dict = defaultdict(dict)
     cob: dict = defaultdict(lambda: defaultdict(set))
+    vol_cli: dict = defaultdict(lambda: defaultdict(dict))
+    segm = segmentadas or set()
     for l in linhas:
         r, pv = fontes._rota(l.get(CM.ROTA)), inteiro(l.get(CM.CLIENTE))
         if not r or pv is None:
@@ -158,10 +172,14 @@ def agregar(linhas: list[dict]) -> tuple[dict, dict]:
         k_vol = M.item_caderno_volume(ag)
         if k_vol and v:
             vol[r][k_vol] = vol[r].get(k_vol, 0.0) + v
+            if r in segm:
+                por_cli = vol_cli[r][pv]
+                por_cli[k_vol] = por_cli.get(k_vol, 0.0) + v
         k_cob = M.item_caderno_cobertura(ag)
         if k_cob and numero(l.get(CM.COB_ONLINE)) > 0:
             cob[r][k_cob].add(pv)
-    return dict(vol), {r: dict(v) for r, v in cob.items()}
+    return (dict(vol), {r: dict(v) for r, v in cob.items()},
+            {r: {pv: dict(ks) for pv, ks in sorted(por_pv.items())} for r, por_pv in vol_cli.items()})
 
 
 def agregar_b2b(linhas: list[dict], com_fat: bool) -> tuple[dict, dict]:
@@ -184,8 +202,9 @@ class Carga:
     """As duas consultas do online dos itens numa thread daemon; `resultado()` espera até o limite."""
 
     def __init__(self, cons: Consulta, anomes: str, data_ontem: date | None, gcs: list[str],
-                 rota: str | None, limite_s: float | None = None):
+                 rota: str | None, limite_s: float | None = None, seg: object | None = None):
         self.limite_s = M.ITENS_ONLINE_LIMITE_S if limite_s is None else limite_s
+        self.seg = seg
         self.inicio = time.monotonic()
         self.fim: float | None = None
         self._res: Dados | None = None
@@ -201,6 +220,18 @@ class Carga:
             self._erro = erro
         finally:
             self.fim = time.monotonic()
+
+    def _segmentadas(self) -> tuple[set[str], bool]:
+        """(rotas segmentadas, veio a segmentação). Sem o objeto `Segmentacao` (chamada antiga) ou com a
+        consulta dele falhando, só o `volumeCliente` fica fora: o resto da chave sai como sempre."""
+        if self.seg is None:
+            return set(), False
+        try:
+            return self.seg.segmentadas(), True
+        except BaseException as erro:  # noqa: BLE001
+            log.warning("%s: a segmentação das rotas não veio (%s: %s): o volume por cliente dos itens fica "
+                        "fora do online.json (o resto da chave continua).", CHAVE, type(erro).__name__, erro)
+            return set(), False
 
     def _carregar(self, cons: Consulta, anomes: str, data_ontem: date | None, gcs: list[str],
                   rota: str | None) -> Dados:
@@ -227,14 +258,17 @@ class Carga:
         from .mes_anterior import _paralelo
         r = _paralelo(tarefas)
 
-        d = Dados(com_faturamento=com_fat, com_b2b=com_b2b)
-        d.volume, d.clientes = agregar(r["itens"])
+        segmentadas, com_seg = self._segmentadas()
+        d = Dados(com_faturamento=com_fat, com_b2b=com_b2b, com_segmentacao=com_seg)
+        d.volume, d.clientes, d.volume_cliente = agregar(r["itens"], segmentadas)
         if com_b2b:
             cob_b2b, d.faturamento = agregar_b2b(r["b2b"], com_fat)
             for rota_b2b, pvs in cob_b2b.items():
                 d.clientes.setdefault(rota_b2b, {})[B2B] = pvs
-        log.info("%s: online de hoje em %d rotas (%d com volume de item, %d com cobertura).", CHAVE,
-                 len(d.rotas), len(d.volume), len(d.clientes))
+        log.info("%s: online de hoje em %d rotas (%d com volume de item, %d com cobertura); volume por "
+                 "cliente em %d rota(s) segmentada(s) de %d, %d cliente(s).", CHAVE, len(d.rotas),
+                 len(d.volume), len(d.clientes), len(d.volume_cliente), len(segmentadas),
+                 sum(len(v) for v in d.volume_cliente.values()))
         return d
 
     @property
@@ -254,12 +288,15 @@ class Carga:
 
 
 def iniciar(cons: Consulta, anomes: str, data_ontem: date | None, gcs: list[str], rota: str | None = None,
-            limite_s: float | None = None) -> Carga:
+            limite_s: float | None = None, seg: object | None = None) -> Carga:
     """Dispara as consultas do online dos itens. `anomes` é sempre o de HOJE (no fechamento o online também é
-    o de hoje) e `data_ontem` é o mesmo corte do painel (None = sem corte, com aviso de lá)."""
+    o de hoje) e `data_ontem` é o mesmo corte do painel (None = sem corte, com aviso de lá).
+
+    `seg` = o objeto `volume_cliente_itens.Segmentacao` compartilhado (None = sem o `volumeCliente`): as rotas
+    segmentadas saem dele, dentro desta thread, e a consulta da segmentação roda uma vez por rodada."""
     log.info("%s: online de hoje de %d itens de volume, %d de cobertura e %d de faturamento (%s).", CHAVE,
              len(VOL), len(COB), len(FAT), anomes)
-    return Carga(cons, anomes, data_ontem, gcs, rota, limite_s)
+    return Carga(cons, anomes, data_ontem, gcs, rota, limite_s, seg)
 
 
 # ------------------------------------------------------------------ a chave do online.json
@@ -278,6 +315,8 @@ def chave(d: Dados | None) -> tuple[dict | None, list[str]]:
     ruins = [f"{r}/{M.rotulo_item_caderno(k)}" for r, ks in d.volume.items() for k, v in ks.items()
              if not _finito(v) or v < 0]
     ruins += [f"{r}/{M.rotulo_item_caderno(B2B)}" for r, v in d.faturamento.items() if not _finito(v)]
+    ruins += [f"{r}/{M.rotulo_item_caderno(k)}" for r, por_pv in d.volume_cliente.items()
+              for ks in por_pv.values() for k, v in ks.items() if not _finito(v) or v < 0]
     if ruins:
         return None, [f"{CHAVE} fora do online.json: valor inválido em {len(ruins)} rota x item "
                       f"({', '.join(sorted(set(ruins))[:20])})"]
@@ -289,4 +328,17 @@ def chave(d: Dados | None) -> tuple[dict | None, list[str]]:
            "volume": volume, "clientes": clientes}
     if d.com_faturamento:
         out["faturamento"] = {r: round(v, 2) for r, v in sorted(d.faturamento.items()) if round(v, 2)}
+    # volume por cliente dos itens nas rotas SEGMENTADAS (a ÚLTIMA sub-chave, 10/12/2026): esparsa como as de
+    # cima e com as mesmas 4 casas do `volume`. Sem rota segmentada com pedido hoje, a sub-chave não aparece.
+    por_cliente = {}
+    for r, por_pv in sorted(d.volume_cliente.items()):
+        clientes_r = {}
+        for pv, ks in sorted(por_pv.items()):
+            v = {k: round(ks[k], 4) for k in VOL if round(ks.get(k, 0.0), 4)}
+            if v:
+                clientes_r[str(pv)] = v
+        if clientes_r:
+            por_cliente[r] = clientes_r
+    if por_cliente:
+        out["volumeCliente"] = por_cliente
     return out, []

@@ -90,6 +90,10 @@ class ColBase:
     REDE = "OM01_KEYACCNUM"
     REDE_NOME = "OM01_KEYACCNUM_T"
     STATUS = "STATUS_CLIENTE"
+    # Segmentação da ROTA ("Segmentação Atual" na tela; conferida no $metadata em 10/12/2026). Valores vistos na
+    # base naquele dia, um único por rota nas 256: 'Mista' (182), 'Eventual' (23), 'Cokenet' (12), 'Neutraliza'
+    # (11), 'Segmentada Mod' (10), 'Segmentada Mini' (9), 'Virtual' (9). A DS_SEGMENTACAO_ANTERIOR é a de antes.
+    SEGMENTACAO = "DS_SEGMENTACAO_ATUAL"
     QUANTIDADE = "QUANTIDADE"   # medida (o modo analítico exige ao menos uma)
 
 
@@ -448,6 +452,23 @@ ITENS_ONLINE_LIMITE_S = 45
 ITENS_CADERNO_COBERTOS = [k for k in INDICADORES_CADERNO_ITENS_COB if k in ("SPRITE INDIVIDUAL", ITEM_CADERNO_B2B)]
 CHAVE_COBERTOS_CADERNO = "COBERTOS_CADERNO"
 
+# ---------------------------------------------------------------------------------------------------------------
+# Volume por CLIENTE dos itens de volume da planilha, nas rotas SEGMENTADAS (chave VOLUME_CLIENTE_ITENS do
+# payload e sub-chave `volumeCliente` do `itensCaderno` do online.json; gerador/volume_cliente_itens.py).
+# Etapa A de 10/12/2026: nas gavetas dos cards de incentivo das rotas segmentadas, os itens de VOLUME precisam
+# abrir com os CLIENTES (Meta, Real, Online e Dif), como a lista de clientes de volume dos macros. Hoje esses
+# itens só têm número por ROTA (CADERNO_ITENS e itensCaderno.volume).
+#
+# Só nas rotas SEGMENTADAS (as duas variantes do campo acima): em 10/12/2026 são 19 rotas e 598 clientes, contra
+# 231 rotas e ~29 mil clientes da base inteira. É esse recorte que mantém o peso pequeno (a carteira inteira dos
+# itens de volume por cliente ficaria na casa de 1,5-2,5 MB no payload, que hoje tem 7,44 MB e atenção em 8 MB).
+SEGMENTACOES_SEGMENTADAS = ("Segmentada Mini", "Segmentada Mod")
+_INDICE_SEGMENTADAS = {normalizar(v) for v in SEGMENTACOES_SEGMENTADAS}
+CHAVE_VOLUME_CLIENTE_ITENS = "VOLUME_CLIENTE_ITENS"
+# limite de tempo das consultas por cliente dos itens (próprio, como o CADERNO_ITENS_LIMITE_S). Passou ou falhou:
+# a chave fica fora do payload (e o `volumeCliente` fora do online.json), com aviso, e a rodada segue.
+VOLUME_CLIENTE_ITENS_LIMITE_S = 90
+
 # PRE_VENDA e MES_ANT_CHEIO: os itens com agrupador entram no FIM das duas tabelas de índice (o B2B não). As
 # POSIÇÕES ANTIGAS NÃO MUDAM. Os agrupadores das consultas de hoje (AGRUPADORES_CADERNO_VOL/COB) continuam os de
 # antes: os itens novos vão em consultas próprias (caderno_itens.py), para que nenhuma consulta existente mude.
@@ -640,6 +661,13 @@ def item_caderno_volume(agrupador: object) -> str | None:
 def item_caderno_cobertura(agrupador: object) -> str | None:
     """Agrupador -> item de cobertura da planilha ('Fini' -> 'FINI'); None fora deles."""
     return _INDICE_ITENS_CADERNO_COB.get(normalizar(agrupador))
+
+
+def rota_segmentada(valor: object) -> bool:
+    """O campo "Segmentação Atual" da rota é uma das variantes SEGMENTADAS ('Segmentada Mini' / 'Segmentada
+    Mod')? Comparação por `normalizar`, como todo casamento de texto da fonte. 'Mista', 'Cokenet', 'Neutraliza',
+    'Virtual', 'Eventual', vazio ou desconhecido = False."""
+    return normalizar(valor) in _INDICE_SEGMENTADAS
 
 
 def rotulo_item_caderno(k: str) -> str:

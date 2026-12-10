@@ -829,7 +829,7 @@ def _itens_online_so_painel(online: Online, do_painel) -> None:
     d = online.itens
     if d is None:
         return
-    for destino in (d.volume, d.clientes, d.faturamento):
+    for destino in (d.volume, d.clientes, d.faturamento, d.volume_cliente):
         for r in [r for r in destino if not do_painel(r)]:
             del destino[r]
 
@@ -849,8 +849,12 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
         # online de hoje dos itens da planilha (chave `itensCaderno`): também aqui, que é a rodada que
         # atualiza o online.json a cada 10 min. Thread daemon, limite próprio; falhou ou demorou = a chave
         # fica fora e o arquivo sai como sempre.
-        from . import itens_online
-        carga_io = itens_online.iniciar(cons, anomes_hoje, cal_local.data_ontem, list(M.GC_ORIGEM), rota)
+        from . import itens_online, volume_cliente_itens
+        # a segmentação das rotas (campo "Segmentação Atual" da base) também aqui: é dela que sai o
+        # `volumeCliente` dos itens, e a consulta roda dentro da thread do itens_online (uma por rodada)
+        seg = volume_cliente_itens.segmentacao(cons, rota)
+        carga_io = itens_online.iniciar(cons, anomes_hoje, cal_local.data_ontem, list(M.GC_ORIGEM), rota,
+                                        seg=seg)
         segmento = carregar_vendas(cons, anomes_hoje, list(M.GC_ORIGEM), rota, online,
                                    data_ontem=cal_local.data_ontem)[-1]
         avisos_io = _juntar_itens_online(online, carga_io)
@@ -891,8 +895,14 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
     # online de hoje dos itens da planilha (chave `itensCaderno` do online.json): consultas próprias, limite
     # próprio (M.ITENS_ONLINE_LIMITE_S). O ANOMES é sempre o de HOJE, como a consulta extra do online no
     # fechamento, e o corte de data é o mesmo do painel (cal.data_ontem, abaixo).
-    from . import itens_online
-    carga_io = itens_online.iniciar(cons, anomes_hoje, cal.data_ontem, gcs, rota)
+    from . import itens_online, volume_cliente_itens
+    # segmentação das rotas (campo "Segmentação Atual" da base): o MESMO objeto para as duas cargas abaixo, e
+    # a consulta roda uma vez por rodada, dentro da thread daemon de quem chegar primeiro
+    seg = volume_cliente_itens.segmentacao(cons, rota)
+    carga_io = itens_online.iniciar(cons, anomes_hoje, cal.data_ontem, gcs, rota, seg=seg)
+    # volume por CLIENTE dos itens de volume nas rotas SEGMENTADAS (chave VOLUME_CLIENTE_ITENS): consulta
+    # própria, limite próprio; falhou ou demorou = a chave fica fora e NENHUMA outra muda
+    carga_vci = volume_cliente_itens.iniciar(cons, anomes, seg, rota)
     if cal.fechamento:
         online.fechamento_mes = fechamento or cal.mes_label
         log.warning("Fechamento do mês: Venda Zero indisponível (o giro do comodato já é do mês novo).")
@@ -1023,6 +1033,11 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
     if carga_io:
         tempos["itens_online_s"] = round(carga_io.segundos, 1)
         tempos["itens_online_espera_s"] = round(time.monotonic() - espera, 1)
+    dados_vci, avisos_vci = carga_vci.resultado() if carga_vci else (None, [])
+    if carga_vci:
+        tempos["volume_cliente_itens_s"] = round(carga_vci.segundos, 1)
+        tempos["volume_cliente_itens_espera_s"] = round(time.monotonic() - espera, 1)
+        tempos["segmentacao_s"] = round(seg.segundos, 1)
     if neg_hoje_s is not None:
         tempos["neg_hoje_s"] = round(neg_hoje_s, 1)
     if com_neg_hoje and neg_hoje is None:
@@ -1033,6 +1048,10 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
     if carga_io:
         log.info("Online dos itens (%s): consultas em %.1f s; espera depois das do mês %.1f s.",
                  M.CHAVE_ITENS_ONLINE, tempos["itens_online_s"], tempos["itens_online_espera_s"])
+    if carga_vci:
+        log.info("Volume por cliente dos itens (%s): consulta em %.1f s (segmentação %.1f s); espera depois "
+                 "das do mês %.1f s.", M.CHAVE_VOLUME_CLIENTE_ITENS, tempos["volume_cliente_itens_s"],
+                 tempos["segmentacao_s"], tempos["volume_cliente_itens_espera_s"])
     if fonte_neg == ROTA_CLIENTE:
         avisos.append(f"META_NEG por {CM.META_ROTA} indisponível: Neg Restante escalonado pela curva da rota do cliente")
     elif casos[modelo.CURVA] and not cal.fechamento:
@@ -1055,7 +1074,7 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
                               f"'{M.AGRUPADORES_VOLUME_EXTRA[k]}' zeradas ou ausentes): o card não aparece")
     if aviso_ant:
         avisos.append(aviso_ant)
-    avisos += avisos_cad + avisos_itens + avisos_cli + avisos_io
+    avisos += avisos_cad + avisos_itens + avisos_cli + avisos_io + avisos_vci
     if carga_itens:
         log.info("Itens da planilha (%s): consultas em %.1f s.", M.CHAVE_CADERNO_ITENS,
                  tempos["caderno_itens_s"])
@@ -1092,4 +1111,4 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
                   vz_meta=vz_meta, comodato_ativos=so_painel(ativos), segmento_venda=segmento, avisos=avisos,
                   comodato_cliente=so_painel(comodato_cliente(por_cli_comodato, vm.real_gdm_cliente, virtuais)),
                   eventuais=eventuais, mes_anterior=dados_ant, caderno=dados_cad, caderno_itens=dados_itens,
-                  caderno_clientes=dados_cli, tempos=tempos)
+                  caderno_clientes=dados_cli, volume_cliente_itens=dados_vci, tempos=tempos)
