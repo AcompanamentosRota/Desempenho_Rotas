@@ -5087,8 +5087,10 @@ def volume_cliente_itens_conferencia(rel: Relatorio, cons: Consulta, estado: dic
                 [f"META_VOLUME dos itens por rota da meta (idem)", len(linhas_meta), f"{t_meta:.1f}"]])
     rel.p(f"\nΣ do Vol Real dos clientes **tem de ser** o Real daquele item na rota (as duas somas saem da mesma "
           f"medida `{CM.VOL_MES}` com os status de `M.STATUS_NF_REAL`, pela rota do cliente; tolerância "
-          f"{_n(TOL_E20)} cx). A Meta NEG dos clientes é a parte DISTRIBUÍDA da meta: ela tem de ficar **<=** a "
-          f"`{CM.META_VOLUME}` da rota (que é pela rota da META, então a comparação é por rota, não exata).")
+          f"{_n(TOL_E20)} cx) — é a invariante da seção. A Meta NEG ao lado é só **referência**: é a meta "
+          f"distribuída nos clientes, e a `{CM.META_VOLUME}` é a da rota da META, então as duas ficam perto mas "
+          "não são iguais, nos dois sentidos (nos macros o painel registra o que falta distribuir; por item, "
+          "pode sobrar). A lista abaixo é informativa, não é erro.")
     linhas, difs, acima = [], [], []
     tot = [0.0, 0.0, 0.0, 0.0, 0]
     for r in rotas_q:
@@ -5118,7 +5120,8 @@ def volume_cliente_itens_conferencia(rel: Relatorio, cons: Consulta, estado: dic
     rel.p(f"\nRotas x item com resíduo acima de {_n(TOL_E20)} cx: **{len(difs)}**"
           + ((" — " + ", ".join(sorted(difs)[:E20_MAX_ROTAS])) if difs
              else " (a soma dos clientes bate com o Real do item em todas)")
-          + f" · Meta NEG acima da META_VOLUME da rota: **{len(acima)}**"
+          + f" · rotas x item em que a Meta NEG distribuída passa a META_VOLUME da rota (referência, não erro): "
+            f"**{len(acima)}**"
           + ((" — " + ", ".join(sorted(acima)[:E20_MAX_ROTAS])) if acima else "") + ".")
     rel.p("\nPor item (BAND, só as rotas segmentadas):")
     linhas = []
@@ -5245,7 +5248,8 @@ def secao_volume_cliente_itens_payload(rel: Relatorio, payload: dict | None, onl
         somas: dict = defaultdict(lambda: [0.0, 0.0, 0])
         fora_roster = {}
         for r, por_pv in (d.get("ROTAS") or {}).items():
-            fora = [pv for pv in por_pv if pv not in (roster.get(r) or {})]
+            no_roster = {str(c[0]) for c in (roster.get(r) or [])}
+            fora = [pv for pv in por_pv if pv not in no_roster]
             if fora:
                 fora_roster[r] = len(fora)
             for linha in por_pv.values():
