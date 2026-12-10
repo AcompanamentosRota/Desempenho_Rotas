@@ -10,6 +10,12 @@
      supervisões, sem nenhum o da gerência); cada item soma só as rotas cuja SUPERVISÃO (sem segmento: a gerência) é do
      segmento do item; no escopo de uma rota, ela mesma;
    - Venda Zero e Imperdoáveis (fora da planilha) ficam no ICS GC como antes; ordem = GROUPS da aba e depois a planilha.
+   Ajuste do PR #93 (KO, 09/12/2026):
+   - seletor Mista | Segmentada: no escopo com os dois segmentos vale só o escolhido (padrão Mista);
+   - ICS GC da MISTA = a lista de hoje (GROUPS.ICS_GC, todas as rotas); ICS GC "Segmentada" num escopo com os dois =
+     os itens da segmentada somando só as rotas das gerências segmentadas;
+   - a linha EISENBAHN do Todos a Bordo é o INC EISENBAHN 600ML (equivalência; nada de 6º card);
+   - item da planilha que o escopo não tem (nenhuma rota com ele) não aparece; os itens da aba de antes (GROUPS) ficam.
    Nada aqui chama o front: as somas são feitas de novo, rota a rota. */
 'use strict';
 const fs = require('node:fs');
@@ -19,6 +25,7 @@ const vm = require('node:vm');
 const PROG = {ICS_GC: 'ICS GC', NOVOS_NEG: 'NOVOS NEGÓCIOS', INCENTIVO: 'TODOS A BORDO', PREMIA: 'PREMIA BAND'};
 const FONTES = {itv: ['IND_VOL', 'v'], itc: ['IND_COB', 'c'], itf: ['IND_FAT', 'f']};
 const TIPOS = ['COBERTURA', 'VOLUME', 'FATURAMENTO'];
+const EQUIV = {'TODOS A BORDO': {'EISENBAHN': 'INC EISENBAHN 600ML'}};
 
 // as duas planilhas, lidas dos arquivos (o mesmo texto que o navegador recebe)
 function lePlanilhas(dirJs){
@@ -54,20 +61,25 @@ function regras(P, {PL, CV}){
   const segRota = r => (ER[r] || {}).segmento || segSoma(r);
   const gcsDe = esc => esc.nivel === 'dir' ? Object.keys(P.DATA) : esc.nivel === 'rota' ? [ix[esc.rota].gc] : membros(esc.gc);
   const unicos = xs => { const s = [...new Set(xs.filter(Boolean))]; return s.length ? s : null; };
-  function segmentos(aba, esc){
+  function segmentosBrutos(aba, esc){
     const gcs = gcsDe(esc), deGc = unicos(gcs.map(g => E[g]));
     if(aba === 'ICS_GC') return deGc;
     if(esc.nivel === 'rota') return [segRota(esc.rota)];
     if(esc.nivel === 'sv') return [segSv(esc.gc, esc.sv)];
     return unicos(gcs.flatMap(g => Object.keys(P.DATA[g] || {}).map(s => E[s]))) || deGc;
   }
+  // o escopo tem o seletor: os dois segmentos decidem os itens da aba
+  const temSeletor = (aba, esc) => { const s = segmentosBrutos(aba, esc) || []; return s.includes('MISTA') && s.includes('SEGMENTADA'); };
+  // esc.seg = o botão escolhido (padrão MISTA)
+  const segmentos = (aba, esc) => temSeletor(aba, esc) ? [esc.seg || 'MISTA'] : segmentosBrutos(aba, esc);
   // os itens do programa: um por par fonte+chave, com os segmentos; a ordem é a das linhas (consultor e depois GC/SV)
   function itensDoPrograma(prog){
     const m = new Map();
     for(const l of [...CV.itens, ...PL.itens]){
       if(l.programa !== prog || !TIPOS.includes(l.tipo) || !(l.fonte === 'ind' || FONTES[l.fonte])) continue;
-      const key = l.fonte === 'ind' ? l.chave : `PB ${l.fonte} ${l.chave}`;
-      if(!m.has(key)) m.set(key, {key, fonte: l.fonte, chave: l.chave, tipo: l.tipo, segs: new Set()});
+      const chave = l.fonte === 'ind' ? ((EQUIV[prog] || {})[l.chave] || l.chave) : l.chave;
+      const key = l.fonte === 'ind' ? chave : `PB ${l.fonte} ${chave}`;
+      if(!m.has(key)) m.set(key, {key, fonte: l.fonte, chave, tipo: l.tipo, segs: new Set()});
       m.get(key).segs.add(l.segmento);
     }
     return [...m.values()];
@@ -75,11 +87,18 @@ function regras(P, {PL, CV}){
   function itens(aba, esc){
     const segs = segmentos(aba, esc), todos = itensDoPrograma(PROG[aba]);
     const G = aba === 'PREMIA' ? [] : (P.GROUPS[aba] || []), doProg = new Set(todos.map(d => d.key));
+    // ICS GC da mista: a lista de hoje (GROUPS, fora o Imperdoáveis sem fonte e a regra da Venda Zero)
+    if(aba === 'ICS_GC' && segs.length === 1 && segs[0] === 'MISTA')
+      return G.map(k => ({key: k, fonte: 'ind', chave: k, tipo: 'COBERTURA', segs: null, fora: !COV(k)}));
     const fora = G.filter(k => !doProg.has(k)).map(k => ({key: k, fonte: 'ind', chave: k, tipo: 'COBERTURA', segs: null, fora: true}));
     const pos = d => G.includes(d.key) ? G.indexOf(d.key) : G.length;
+    const rotas = rotasEscopo(P, esc);
     return [...todos.filter(d => segs.some(s => d.segs.has(s))), ...fora].map((d, i) => ({d, i}))
-      .sort((a, b) => pos(a.d) - pos(b.d) || a.i - b.i).map(x => x.d);
+      .sort((a, b) => pos(a.d) - pos(b.d) || a.i - b.i).map(x => x.d)
+      // item da planilha sem nenhuma rota com ele no escopo: não aparece (os da aba de antes ficam)
+      .filter(d => G.includes(d.key) || rotasItem(aba, esc, d, rotas).length);
   }
+  const COV = k => (P.COV_GRUPO.ICS_GC || []).includes(k);
   // a rota tem o item: indicador do painel disponível; da chave CADERNO_ITENS, o par não nulo
   function par(it, r){
     if(it.fonte === 'ind') { const b = ((ix[r] || {}).no || {indicators: {}}).indicators[it.chave];
@@ -89,14 +108,16 @@ function regras(P, {PL, CV}){
     return p == null ? null : {meta: p[0], real: p[1]};
   }
   // rotas que somam no item: as do escopo com o item e, nos incentivos (fora do escopo de uma rota), só as do segmento
+  // ICS GC "Segmentada" no seletor: só as rotas das gerências segmentadas
+  const icsSeg = (aba, esc) => aba === 'ICS_GC' && temSeletor(aba, esc) && (esc.seg || 'MISTA') === 'SEGMENTADA';
+  const noSeg = (aba, esc, it, r) => icsSeg(aba, esc) ? E[(ix[r] || {}).gc] === 'SEGMENTADA'
+    : (aba === 'ICS_GC' || esc.nivel === 'rota' || !it.segs || !segSoma(r) || it.segs.has(segSoma(r)));
   function rotasItem(aba, esc, it, rotas){
-    return rotas.filter(r => par(it, r) && (aba === 'ICS_GC' || esc.nivel === 'rota' || !it.segs || !segSoma(r) ||
-      it.segs.has(segSoma(r))));
+    return rotas.filter(r => par(it, r) && noSeg(aba, esc, it, r));
   }
   // só o filtro do segmento (sem exigir o item na rota): o op.rotasItem do premia_invariantes.esperado
-  const soSegmento = (aba, esc) => (it, rotas) => rotas.filter(r => aba === 'ICS_GC' || esc.nivel === 'rota' || !it.segs ||
-    !segSoma(r) || it.segs.has(segSoma(r)));
-  return {segmentos, itens, rotasItem, par, segSoma, segRota, soSegmento};
+  const soSegmento = (aba, esc) => (it, rotas) => rotas.filter(r => noSeg(aba, esc, it, r));
+  return {segmentos, segmentosBrutos, temSeletor, itens, rotasItem, par, segSoma, segRota, soSegmento};
 }
 
 // o esperado de uma aba num escopo: itens na ordem e, de cada um, Meta e Real somados rota a rota (null = card "off")
@@ -165,8 +186,11 @@ function puxaEsperado(P, pls, aba, esc){
       .map(({g, s}) => { const nome = String((P.NOME_SUPERVISOR || {})[s] || '').trim();
         return {rot: s, nome, esc: {nivel: 'sv', gc: g, sv: s}}; });
   if(unidades.length < 2) return '';
+  // com o seletor no escopo: só as unidades do segmento escolhido (esc.seg, padrão MISTA)
+  const sel = R.temSeletor(aba, esc) ? (esc.seg || 'MISTA') : null;
   let pior = null;
   for(const u of unidades){
+    if(sel && !(R.segmentosBrutos(aba, u.esc) || []).includes(sel)) continue;
     const rotas = rotasEscopo(P, u.esc);
     const disp = R.itens(aba, u.esc).filter(it => !it.fora && it.fonte === 'ind' && P.COV_GRUPO[aba].includes(it.key)).map(it => {
       const rs = R.rotasItem(aba, u.esc, it, rotas);

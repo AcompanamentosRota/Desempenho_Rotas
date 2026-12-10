@@ -2228,3 +2228,17 @@ body.cadSelAberto{overflow:hidden}
 .card.stBateu{box-shadow:inset 5px 0 0 var(--verde), var(--sombra-card)}
 .card.stBateu .st .stMarca{background:var(--verde);color:#fff;font-weight:800;padding:1px 6px;border-radius:5px;letter-spacing:.04em}
 /* fim da Prêmia Band e do selo BATEU! */
+
+/* Seletor Mista | Segmentada das abas (ajuste do PR #93, KO 09/12/2026): dois botões colados no começo da faixa do
+   filtro rápido (#abFil), só nos escopos com os dois segmentos; o traço separa do filtro. Só .sg* */
+.sgBox{display:inline-flex;flex:none}
+.sgB{flex:none;font:inherit;font-size:var(--fs-legenda);line-height:1.3;padding:6px 12px;cursor:pointer;margin:0;
+  border:1px solid var(--linha);background:var(--branco);color:var(--preto);border-radius:0}
+.sgB+.sgB{margin-left:-1px}
+.sgB:first-child{border-radius:999px 0 0 999px}
+.sgB:last-child{border-radius:0 999px 999px 0}
+.sgB.on{background:var(--vermelho);color:#fff;border-color:var(--vermelho);position:relative;z-index:1}
+.sgB:focus-visible{outline:2px solid var(--preto);outline-offset:2px;position:relative;z-index:2}
+.sgTraco{flex:none;width:1px;align-self:stretch;margin:4px 2px;background:var(--linha)}
+@media (min-width:1000px){ .wrap .sgB{padding:var(--chip-pad)} }
+/* fim do seletor Mista | Segmentada */

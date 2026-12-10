@@ -525,17 +525,21 @@ function piorSv(){
      segmento dele). Regra geral (KO, 09/12/2026): unidade sem NENHUM item de cobertura com meta (> 0) fica fora do
      ranking — a AT (Atacados, segmentada) não tem item de cobertura no ICS GC e não pode ser apontada. A aba Volume
      não muda. */
-  const cob = aba==='ICS_GC' || aba==='NOVOS_NEG', seg = cob && !!itensAba();
+  /* Com o seletor Mista | Segmentada no escopo (ajuste do #93), só as unidades do segmento escolhido entram no ranking. */
+  const cob = aba==='ICS_GC' || aba==='NOVOS_NEG', esc = cob ? segEscolhido() : null;
+  const doSeg = u => !esc || (segsUnidBruto(aba, u) || []).includes(esc);
   const blocos = (rotas, u) => {
-    if(!seg){ const a = agrega(rotas).ind; return grupo.filter(k=>a[k] && !a[k].unavailable).map(k=>a[k]); }
+    const its = cob ? itensAba(aba, u) : null;
+    if(!its){ const a = agrega(rotas).ind; return grupo.filter(k=>a[k] && !a[k].unavailable).map(k=>a[k]); }
     let todas = null;
-    return itensAba(aba, u).filter(d=>!d.fora && d.fonte==='ind' && grupo.includes(d.key)).map(d=>{
+    return its.filter(d=>!d.fora && d.fonte==='ind' && grupo.includes(d.key)).map(d=>{
       const rs = rotasSegItem(d, rotas);
       return rs.length===rotas.length ? (todas = todas || agrega(rotas).ind)[d.key] : rs.length ? agrega(rs).ind[d.key] : null;
     }).filter(b=>b && !b.unavailable);
   };
   // a unidade no ranking: {rotulo, ok, tot, razao} ou null (sem indicador; nas coberturas, sem item com meta)
   const avalia = (rotas, u, rotulo) => {
+    if(!doSeg(u)) return null;
     const disp = blocos(rotas, u);
     if(!disp.length || (cob && !disp.some(b=>b.meta > 0))) return null;
     const ok = disp.filter(b=>b.onPace).length;
@@ -592,13 +596,37 @@ function filtraCards(){
   const n = {todos:cards.length, ritmo:com.filter(c=>c.classList.contains('ok')).length};
   n.abaixo = com.length - n.ritmo;
   if(!n[filtroCards]) filtroCards = 'todos';
-  $('abFil').innerHTML = FILTROS_CARDS.map(([v, rot]) =>
+  $('abFil').innerHTML = segBHtml() + FILTROS_CARDS.map(([v, rot]) =>
     `<button type="button" class="fchip${v===filtroCards?' on':''}" data-f="${v}" aria-pressed="${v===filtroCards}"`+
     `${n[v] || v==='todos' ? '' : ' disabled'}>${rot} <span class="fN">${n[v]}</span></button>`).join('');
   cards.forEach(c=>c.classList.toggle('filtrado', filtroCards!=='todos' &&
     (c.classList.contains('off') || c.classList.contains('ok')!==(filtroCards==='ritmo'))));
 }
+/* Seletor Mista | Segmentada (ajuste do #93): dois botões colados no começo da faixa do filtro rápido, só quando a aba
+   tem os dois segmentos no escopo (temSegB). Clique, Enter/Espaço ou as setas trocam; o foco fica no botão escolhido. */
+function segBHtml(){
+  if(!temSegB()) return '';
+  const e = escSegB(aba);
+  return `<span class="sgBox" role="group" aria-label="Segmento dos cards">`+
+    SEGB_OPC.map(([v, rot])=>`<button type="button" class="sgB${v===e?' on':''}" data-seg="${v}" aria-pressed="${v===e}"`+
+      ` title="Cards da ${rot.toLowerCase()}">${rot}</button>`).join('')+`</span><span class="sgTraco" aria-hidden="true"></span>`;
+}
+function trocaSegB(v){
+  if(!temSegB() || escSegB(aba)===v) return;
+  SEGB.esc[aba] = v;
+  render();
+  const b = $('abFil').querySelector(`.sgB[data-seg="${v}"]`);
+  if(b) b.focus();
+}
+$('abFil').onkeydown = e => {
+  const b = e.target.closest('.sgB');
+  if(!b || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+  e.preventDefault();
+  trocaSegB(e.key==='ArrowLeft' || e.key==='Home' ? SEGB_OPC[0][0] : SEGB_OPC[1][0]);
+};
 $('abFil').onclick = e => {
+  const sg = e.target.closest('.sgB');
+  if(sg) return trocaSegB(sg.dataset.seg);
   const b = e.target.closest('.fchip');
   if(!b || b.disabled || b.dataset.f===filtroCards) return;
   filtroCards = b.dataset.f;
@@ -2928,6 +2956,9 @@ let _pbP = null, _pbNos = null;
    Sem a planilha (ou escopo fora dela): itensAba() = null e a aba fica como antes. */
 const PROG_ABA = {ICS_GC:'ICS GC', NOVOS_NEG:'NOVOS NEGÓCIOS', INCENTIVO:'TODOS A BORDO', PREMIA:'PREMIA BAND'};
 const TIPOS_SEG = ['COBERTURA', 'VOLUME', 'FATURAMENTO'];
+/* equivalências da planilha por programa (só fonte 'ind'): a linha EISENBAHN do bloco Todos a Bordo é o Eisenbahn 600ml
+   (decisão da Karen, 09/12/2026), o card INC EISENBAHN 600ML que a aba já tem: nada de 6º card */
+const EQUIV_PROG = {'TODOS A BORDO': {'EISENBAHN':'INC EISENBAHN 600ML'}};
 const plSeg = () => typeof CAD_PLANILHA!=='undefined' && CAD_PLANILHA && CAD_PLANILHA.escopos && Array.isArray(CAD_PLANILHA.itens)
   ? CAD_PLANILHA : null;
 const plSegCv = () => typeof CAD_PLANILHA_CV!=='undefined' && CAD_PLANILHA_CV && Array.isArray(CAD_PLANILHA_CV.itens) ? CAD_PLANILHA_CV : null;
@@ -2948,8 +2979,9 @@ function itensProg(prog){
   const m = new Map();
   for(const l of [...((plSegCv() || {}).itens || []), ...((plSeg() || {}).itens || [])]){
     if(l.programa!==prog || !TIPOS_SEG.includes(l.tipo) || !(l.fonte==='ind' || PB_FONTES[l.fonte])) continue;
-    const key = l.fonte==='ind' ? l.chave : `PB ${l.fonte} ${l.chave}`;
-    if(!m.has(key)) m.set(key, {key, fonte:l.fonte, chave:l.chave, tipo:l.tipo, item:l.item, segs:new Set()});
+    const chave = l.fonte==='ind' ? ((EQUIV_PROG[prog] || {})[l.chave] || l.chave) : l.chave;
+    const key = l.fonte==='ind' ? chave : `PB ${l.fonte} ${chave}`;
+    if(!m.has(key)) m.set(key, {key, fonte:l.fonte, chave, tipo:l.tipo, item:l.item, segs:new Set()});
     m.get(key).segs.add(l.segmento);
   }
   return (_segIt[prog] = [...m.values()]);
@@ -2961,11 +2993,11 @@ function rotItemSeg(d){
 }
 // unidade do escopo atual do painel: {gcs, sv, rota} (a mesma escolha do rotasAtuais, fora o nível acima da Executiva)
 function unidAtual(){
-  if(sel.modo==='dir') return {gcs:(sel.dgc ? membrosGc(sel.dgc) : gcsComDados()).filter(g=>DATA[g]), sv:'', rota:''};
-  return {gcs:membrosGc(sel.gc).filter(g=>DATA[g]), sv:sel.sv || '', rota:sel.rota || ''};
+  if(sel.modo==='dir') return {gcs:(sel.dgc ? membrosGc(sel.dgc) : gcsComDados()).filter(g=>DATA[g]), sv:'', rota:'', atual:true};
+  return {gcs:membrosGc(sel.gc).filter(g=>DATA[g]), sv:sel.sv || '', rota:sel.rota || '', atual:true};
 }
-// segmentos que decidem os itens da aba na unidade (null = sem planilha ou unidade fora dela)
-function segsUnid(a, u){
+// segmentos que decidem os itens da aba na unidade (null = sem planilha ou unidade fora dela), sem o seletor
+function segsUnidBruto(a, u){
   if(!plSeg() || !PROG_ABA[a]) return null;
   const lista = xs => { const s = [...new Set(xs.filter(Boolean))]; return s.length ? s : null; };
   const deGc = lista(u.gcs.map(segEsc));
@@ -2975,26 +3007,77 @@ function segsUnid(a, u){
   if(u.sv===SV_NEUTRA) return deGc;
   return lista(u.gcs.flatMap(g => svsDe(g).map(segEsc))) || deGc;
 }
+/* Seletor Mista | Segmentada (ajuste do PR #93, KO 09/12/2026): no escopo ATUAL com os dois segmentos (Diretoria "Todas",
+   as gerências/grupos com supervisões dos dois), as quatro abas mostram os itens de UM segmento por vez, o escolhido no
+   seletor (padrão Mista). A escolha vale por aba enquanto o escopo (perfil + filtro) não muda; outro escopo ou outra
+   entrada voltam para Mista. As unidades de baixo (o "puxa a média") nunca usam o seletor: cada uma tem o seu segmento. */
+const SEGB_OPC = [['MISTA', 'Mista'], ['SEGMENTADA', 'Segmentada']];
+let SEGB = {chave:null, esc:{}};
+const chaveSegB = () => [ACESSO ? ACESSO.perfil : '', sel.modo, sel.dgc || '', sel.gc || '', sel.sv || '', sel.rota || ''].join('|');
+function escSegB(a){
+  const c = chaveSegB();
+  if(SEGB.chave!==c) SEGB = {chave:c, esc:{}};
+  return SEGB.esc[a] || 'MISTA';
+}
+// a aba tem o seletor no escopo atual: os dois segmentos decidem os itens dela
+function temSegB(a = aba){
+  if(!PROG_ABA[a] || !P || aba===EXEC) return false;
+  const s = segsUnidBruto(a, unidAtual()) || [];
+  return s.includes('MISTA') && s.includes('SEGMENTADA');
+}
+// segmento escolhido no seletor da aba (null = a aba não tem o seletor no escopo atual)
+const segEscolhido = (a = aba) => temSegB(a) ? escSegB(a) : null;
+function segsUnid(a, u){
+  const s = segsUnidBruto(a, u);
+  if(u && u.atual && s && s.includes('MISTA') && s.includes('SEGMENTADA')) return [escSegB(a)];
+  return s;
+}
 // os itens da aba na unidade (padrão: a aba e o escopo atuais), na ordem dos cards; null = a lista de antes
+let _itA = {p:null, m:new Map()};
 function itensAba(a = aba, u = unidAtual()){
+  if(_itA.p!==P) _itA = {p:P, m:new Map()};
+  const ck = u.atual ? [a, chaveSegB(), escSegB(a)].join('#') : null;
+  if(ck && _itA.m.has(ck)) return _itA.m.get(ck);
+  const r = itensAbaCalc(a, u);
+  if(ck) _itA.m.set(ck, r);
+  return r;
+}
+function itensAbaCalc(a, u){
   const prog = PROG_ABA[a], segs = prog ? segsUnid(a, u) : null;
   if(!segs) return null;
+  // ICS GC da mista = os cards de HOJE (GROUPS.ICS_GC, todas as rotas, byte a byte a main): a lista de antes
+  if(a==='ICS_GC' && segs.length===1 && segs[0]==='MISTA') return null;
   const todos = itensProg(prog);
   if(!todos.length) return null;
   const G = a==='PREMIA' ? [] : ((GROUPS || {})[a] || []), doProg = new Set(todos.map(d=>d.key));
   // fora da planilha (Venda Zero e Imperdoáveis do ICS GC): ficam como hoje, na posição deles
   const fora = G.filter(k=>!doProg.has(k)).map(k=>({key:k, fonte:'ind', chave:k, tipo:'COBERTURA', segs:null, fora:true}));
   const pos = d => { const i = G.indexOf(d.key); return i < 0 ? G.length : i; };
-  const lista = [...todos.filter(d=>segs.some(s=>temSegItem(d, s))), ...fora].map((d, i)=>({d, i}))
-    .sort((x, y)=>pos(x.d) - pos(y.d) || x.i - y.i).map(x=>({...x.d, u}));
+  // esc = o segmento do seletor (no escopo atual com os dois segmentos); nas unidades de baixo, null
+  const esc = u.atual && temSegB(a) ? segs[0] : null;
+  let lista = [...todos.filter(d=>segs.some(s=>temSegItem(d, s))), ...fora].map((d, i)=>({d, i}))
+    .sort((x, y)=>pos(x.d) - pos(y.d) || x.i - y.i).map(x=>({...x.d, u, esc}));
+  // item que o escopo não tem (nenhuma rota com ele disponível) não aparece; os da aba de antes (GROUPS) ficam como
+  // na main ("Exclusivo portfólio Full" / "Sem meta" do Todos a Bordo, Venda Zero e Imperdoáveis pela regra de sempre)
+  if(u.atual){ const R = rotasAtuais(); lista = lista.filter(d=>G.includes(d.key) || temRotaItem(d, R, a)); }
   const rots = lista.map(rotItemSeg), igual = (x, y) => semAcento(x).trim()===semAcento(y).trim();
   return lista.map((d, i)=>({...d, rot: d.tipo==='VOLUME' && rots.some((r, j)=>j!==i && igual(r, rots[i])) ? rots[i] + ' · volume' : rots[i]}));
+}
+// o item tem alguma rota disponível no escopo (o card dele não seria "Sem meta" / "Sem dado")
+function temRotaItem(d, R, a){
+  if(d.fonte!=='ind' || a===PREMIA){ const rs = rotasPb(d, R), b = rs.length ? bPb(d, rs) : null; return !!b && !b.unavailable; }
+  const rs = rotasSegItem(d, R, a);
+  if(a==='INCENTIVO') return rotasInc(d.key, rs).length > 0;
+  const b = rs.length ? agrega(rs).ind[d.key] : null;
+  return !!b && !b.unavailable;
 }
 // o item da aba atual pela chave do card (null fora das quatro abas ou sem a planilha)
 const itemAbaDe = k => (itensAba() || []).find(d=>d.key===k) || null;
 /* rotas do escopo que somam no item, pelo segmento: ICS GC = todas (R-COB-10); incentivos = só as das unidades do
    segmento do item (segSomaRota); escopo de uma rota = ela mesma; rota sem segmento na planilha soma sempre */
 function rotasSegItem(d, rotas, a = aba){
+  // ICS GC com "Segmentada" no seletor: as rotas das gerências segmentadas (com "Mista", a lista de antes: todas)
+  if(d && d.esc && a==='ICS_GC') return rotas.filter(r=>segEsc((ROTA_IDX[r] || [])[0])===d.esc);
   if(!d || !d.segs || a==='ICS_GC' || !PROG_ABA[a] || (d.u && d.u.rota) || !plSeg()) return rotas;
   return rotas.filter(r=>{ const s = segSomaRota(r); return !s || temSegItem(d, s); });
 }
@@ -3579,6 +3662,7 @@ function aplicaAcesso(a){
   evoAberto.ks.clear();      // Evolução contra o mês anterior: cada entrada começa com as categorias recolhidas
   abrirPor = 'nivel';        // "Abrir por" da Executiva: cada entrada começa no nível do filtro
   escopoAcima = false;       // escopo da Executiva: cada entrada começa no do acesso
+  SEGB = {chave:null, esc:{}}; // seletor Mista | Segmentada das abas: cada entrada começa na Mista
   limpaBuscaEx();
   RL.rota = '';             // tela da rota: cada entrada começa com Clientes de hoje aberto e os dias/itens no padrão
   sel = a.perfil==='dir' ? {...sel, modo:'dir', dgc:'', sv:'', rota:''} : {...sel, modo:'gc', gc:a.gc, sv:a.sv, rota:a.rota};

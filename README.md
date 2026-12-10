@@ -1157,14 +1157,32 @@ Karen: **online cujo dia de trabalho não é o de hoje é tratado como "sem onli
   segmento da unidade (`escopos` / `escoposRota`, `MISTA` | `SEGMENTADA`); fonte `ind` = o card do painel, fontes
   `itv`/`itc`/`itf` = o card da chave `CADERNO_ITENS` (a mesma máquina da Prêmia Band, pelo NOME).
   - **ICS GC = o segmento da GERÊNCIA**, em todos os níveis abaixo dela (a SV.AN.1, segmentada numa gerência mista, mostra
-    os itens da mista), e cada item soma **todas** as rotas do escopo (R-COB-10).
+    os itens da mista), e cada item soma **todas** as rotas do escopo (R-COB-10). **O ICS GC da MISTA é a lista de hoje**
+    (`GROUPS.ICS_GC`, byte a byte a main; ajuste de 09/12/2026: o "Sucos" de volume que a planilha dá ao ICS GC da mista
+    não entra); só a segmentada (AT) troca a lista pelos itens dela.
   - **Incentivos (Novos Negócios, Todos a Bordo, Prêmia Band) = o segmento da PRÓPRIA unidade**: rota = `escoposRota`
     (sem ele, o da supervisão; sem ele, o da gerência); supervisão = o dela (sem ele, o da gerência); gerência, grupo e
-    Diretoria = os das supervisões (sem nenhum, o da gerência). **Escopo com os dois segmentos mostra os itens dos dois**
-    e cada item soma **só as rotas das unidades do segmento dele** (`rotasSegItem`; PREMISSA: a supervisão da rota decide,
-    sem segmento a gerência; no escopo de uma rota, ela mesma). Rota sem segmento (Neutraliza, virtuais, Cokenet, EV*)
-    entra nos totais pelo segmento da supervisão/gerência e não decide itens.
-  - Item fora do segmento **não aparece** (nem "Sem meta"). Venda Zero e Imperdoáveis (fora da planilha) ficam no ICS GC
+    Diretoria = os das supervisões (sem nenhum, o da gerência). Cada item soma **só as rotas das unidades do segmento
+    dele** (`rotasSegItem`; PREMISSA: a supervisão da rota decide, sem segmento a gerência; item dos dois segmentos soma
+    todas; no escopo de uma rota, ela mesma). Rota sem segmento (Neutraliza, virtuais, Cokenet, EV*) entra nos totais
+    pelo segmento da supervisão/gerência e não decide itens.
+  - **Seletor Mista | Segmentada (ajuste do PR #93, decisão da Karen de 09/12/2026)**: no escopo com os DOIS segmentos
+    (Diretoria "Todas" e as gerências/grupos com supervisões dos dois — hoje AN, AP, G1 e G2), cada uma das quatro abas
+    em que o escopo tem os dois segmentos ganha dois botões colados, **"Mista"** e **"Segmentada"** (padrão Mista), no
+    começo da faixa do filtro rápido (`#abFil`, `span.sgBox[role=group]` > `button.sgB[data-seg][aria-pressed]`; clique,
+    Enter/Espaço e as setas; o foco fica no escolhido; a faixa rola dentro dela no celular, sem quebrar o cabeçalho).
+    Hoje: Diretoria nas quatro abas (o ICS GC por causa da AT); AN, AP, G1 e G2 em Novos Negócios, Todos a Bordo e
+    Prêmia Band (o ICS GC delas segue a gerência, mista: sem botão). "Mista" = só os itens da mista; "Segmentada" = só
+    os da segmentada. No ICS GC, "Mista" = os cards de hoje (todas as rotas, a main) e "Segmentada" = os itens da
+    segmentada somando só as rotas das gerências segmentadas (`rotasSegItem` com `d.esc`). A escolha vale **por aba**
+    enquanto o escopo (perfil + filtro) não muda (`SEGB`, `chaveSegB`); outro escopo, ou outra entrada, volta para
+    Mista. O "x / n itens na meta", o selo BATEU!, a cascata, o botão Clientes e o "puxa a média" (só as unidades do
+    segmento escolhido) seguem. Supervisões, rotas e gerências de um segmento só: sem botão.
+  - Item fora do segmento **não aparece**, e **item da planilha que o escopo não tem** (nenhuma rota com ele disponível)
+    também não; os itens que já eram da aba (`GROUPS`) ficam como na main ("Exclusivo portfólio Full" do Todos a Bordo
+    nas BARRACUDA, por exemplo). **Eisenbahn**: a linha `EISENBAHN` do bloco Todos a Bordo da planilha é o Eisenbahn
+    600ml (`EQUIV_PROG`, decisão da Karen de 09/12/2026): o Todos a Bordo da mista continua com os 5 itens de hoje.
+    Venda Zero e Imperdoáveis (fora da planilha) ficam no ICS GC
     como antes. Ordem: a do `GROUPS` da aba e depois a da planilha. Card de volume com o mesmo rótulo de um de cobertura
     ganha " · volume" (Eisenbahn, Cervejas). A cascata (`CASC.segf`), o botão Clientes, o selo "BATEU!", o "x / n itens
     na meta" e os quadrinhos da busca seguem os mesmos itens e rotas.
@@ -1173,14 +1191,12 @@ Karen: **online cujo dia de trabalho não é o de hoje é tratado como "sem onli
     "Puxando a média", abaixo), Prioridades, Back Office e Caderno. Consequência conhecida: nos escopos mistos, o total
     de um incentivo na Executiva e no Resumo (todas as rotas) fica diferente do card (só as rotas do segmento do item);
     a folha do Caderno da GC também soma todas as rotas da gerência e usa só o segmento da GC.
-  - **Dúvida em aberto (planilha)**: a linha `EISENBAHN` do bloco Todos a Bordo (mista) aponta para a cobertura do ICS GC,
-    então o card Eisenbahn aparece também no Todos a Bordo da mista (5 → 6 itens e o "x / n"); se ela deveria ser o
-    Eisenbahn 600ml, é a planilha que muda (o front segue a linha).
 - **"Puxa a média" só com cobertura que valha para a unidade (KO, 09/12/2026; regra geral)**: unidade **sem nenhum item
   de cobertura com meta** no escopo fica **fora do ranking** — no painel (`piorSv`, por aba: os itens de cobertura do
   painel que a aba mostra PARA a unidade, pela regra acima) e no **"Puxando a média" do Painel de Ritmo** (coluna sem
   cobertura com meta > 0 fora do ranking, a Venda Zero não conta; e a página de uma gerência cujo segmento não tem
-  cobertura do ICS GC na planilha não aponta ninguém, `icsDoGc` em ritmo.js). A **AT** (segmentada) nunca é apontada
+  cobertura do ICS GC na planilha não aponta ninguém, `icsDoGc` em ritmo.js). Com o seletor Mista | Segmentada no
+  escopo, só as unidades do segmento escolhido entram no ranking do painel. A **AT** (segmentada) nunca é apontada
   no ICS GC nem no Ritmo; em Novos Negócios ela tem itens de cobertura da segmentada com meta (Campari, Aperol, Dreher)
   e continua no ranking como as outras (hoje, no ritmo). As Prioridades de hoje não mudam.
 - **Del Valle Frut** (agrupador "Del Valle Frut"): card de volume só na G2 (inclusive por supervisor e rota), com

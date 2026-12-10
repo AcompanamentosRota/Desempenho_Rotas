@@ -17383,7 +17383,10 @@ describe('Parte PC — Prêmia Band: online, oportunidades, listas e BATEU! com 
    dois segmentos mostra os itens dos dois. Recontagem INDEPENDENTE em segmento_invariantes.js (só os JSONs e as duas
    planilhas) e, na Prêmia, a do premia_invariantes.js com o filtro do segmento. Variante 'seg' = o 'pb' com os itens da
    chave também nas unidades SEGMENTADAS (AT inteira e a SV.AN.1, segmentada numa gerência mista) e os da mista na SV.AN.2
-   (montaSegmento). Antes x depois contra a main de antes (REF_PRE_SEG): Volume, Executiva e Resumo iguais. */
+   (montaSegmento). Antes x depois contra a main de antes (REF_PRE_SEG): Volume, Executiva e Resumo iguais.
+   Ajuste do PR #93 (KO, 09/12/2026): escopo com os dois segmentos = seletor Mista | Segmentada (#abFil .sgB, padrão Mista;
+   volta para Mista ao trocar de escopo); ICS GC da mista = a lista de hoje (a main); a linha EISENBAHN do Todos a Bordo é
+   o INC EISENBAHN 600ML (5 itens na mista); item da planilha sem rota no escopo não aparece. */
 const SEG = require('./segmento_invariantes.js');
 const REF_PRE_SEG = 'b5ada6c';     // a main com a Prêmia Band (PR #92), de onde a branch saiu
 const gitShow = async ref => { try { return execSync(`git show ${ref}`, {cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore']}).toString(); }
@@ -17431,17 +17434,28 @@ describe('Parte SG — cards por segmento (mista x segmentada) e a AT fora do "p
       for(const a of ABAS){
         await filtra(page, {aba: a});
         const onde = `${JSON.stringify(entrar)} ${a}`;
+        // o seletor: só com os dois segmentos no escopo, padrão Mista
+        const sgs = await page.$$eval('#abFil .sgB', b => b.map(x => x.dataset.seg + ':' + x.getAttribute('aria-pressed')));
+        assert.deepEqual(sgs, SEG.regras(P, PLS).temSeletor(a, esc) ? ['MISTA:true', 'SEGMENTADA:false'] : [], onde);
+        for(const sg of sgs.length ? ['MISTA', 'SEGMENTADA'] : [null]){
+        const escS = sg ? {...esc, seg: sg} : esc, ondeS = sg ? `${onde} ${sg}` : onde;
+        if(sg){ await page.click(`#abFil .sgB[data-seg="${sg}"]`);
+          await page.waitForFunction(v => document.querySelector(`#abFil .sgB[data-seg="${v}"]`).getAttribute('aria-pressed') === 'true', sg); }
+        await (async (esc, onde) => {
         if(a === 'PREMIA'){
           const R = SEG.regras(P, PLS), ON = await page.evaluate(() => ONLINE), st = await page.evaluate(() => CONFIG.STATUS_INCLUI_ONLINE === true);
           const its = R.itens('PREMIA', esc);
           const e = PB_INV.esperado(P, ON, PB_INV.rotasEscopo(P, esc), its, {statusOnline: st, rotasItem: R.soSegmento('PREMIA', esc)});
           assert.deepEqual(PB_INV.compara(e, await lePb(page)), [], onde);
           tab.push(`${onde}: ${its.map(i => i.key).join(', ')}`);
-          continue;
+          return;
         }
         const e = SEG.esperado(P, PLS, a, esc), lido = await page.evaluate(eval(SEG.LE));
         assert.deepEqual(SEG.compara(P, e, lido, onde), [], onde);
         tab.push(`${onde}: ${e.map(x => x.key + (x.off ? '(off)' : '')).join(', ')}`);
+        })(escS, ondeS);
+        }
+        if(sgs.length) await page.click('#abFil .sgB[data-seg="MISTA"]');
       }
     }
     // ICS GC da AT (segmentada): nenhum item de cobertura do painel, só os de volume da planilha; o da AN (mista) tem os de
@@ -17450,10 +17464,16 @@ describe('Parte SG — cards por segmento (mista x segmentada) e a AT fora do "p
     assert.ok(!R.itens('ICS_GC', {nivel: 'gc', gc: 'AT'}).some(d => d.fonte === 'ind' && P.COV_GRUPO.ICS_GC.includes(d.key)));
     assert.deepEqual(R.itens('ICS_GC', {nivel: 'sv', gc: 'AN', sv: 'SV.AN.1'}).map(d => d.key),
                      R.itens('ICS_GC', {nivel: 'gc', gc: 'AN'}).map(d => d.key));
-    // Novos Negócios: a SV.AN.1 (segmentada) sem PERFETTI TT; a AN (os dois segmentos) com os itens dos dois
+    // Novos Negócios: a SV.AN.1 (segmentada) sem PERFETTI TT; a AN (os dois segmentos): Mista com PERFETTI TT e sem o
+    // ARTD 3 SKUS da segmentada, Segmentada ao contrário
     const nn = esc => R.itens('NOVOS_NEG', esc).map(d => d.key);
     assert.ok(!nn({nivel: 'sv', gc: 'AN', sv: 'SV.AN.1'}).includes('PERFETTI TT'));
-    assert.ok(nn({nivel: 'gc', gc: 'AN'}).includes('PERFETTI TT') && nn({nivel: 'gc', gc: 'AN'}).includes('PB itc ARTD 3 SKUS'));
+    assert.ok(nn({nivel: 'gc', gc: 'AN'}).includes('PERFETTI TT') && !nn({nivel: 'gc', gc: 'AN'}).includes('PB itc ARTD 3 SKUS'));
+    const nnS = nn({nivel: 'gc', gc: 'AN', seg: 'SEGMENTADA'});
+    assert.ok(!nnS.includes('PERFETTI TT') && nnS.includes('PB itc ARTD 3 SKUS'), nnS.join(','));
+    // ICS GC da mista = a lista de hoje (GROUPS.ICS_GC); Todos a Bordo da mista = os 5 de hoje (EISENBAHN = INC EISENBAHN 600ML)
+    assert.deepEqual(R.itens('ICS_GC', {nivel: 'gc', gc: 'G1'}).map(d => d.key), P.GROUPS.ICS_GC);
+    assert.deepEqual(R.itens('INCENTIVO', {nivel: 'gc', gc: 'G1'}).map(d => d.key), P.GROUPS.INCENTIVO);
     console.log('# itens por escopo e aba (só chaves):\n# ' + tab.join('\n# '));
     assert.deepEqual(erros, []);
     await ctx.close();
@@ -17551,16 +17571,94 @@ describe('Parte SG — cards por segmento (mista x segmentada) e a AT fora do "p
         await ctx.close(); return h; };
       assert.equal(await ver({}), await ver({...atual, '/js/app.js': () => ref}), a);
     }
+    // COM os segmentos: o ICS GC com "Mista" (padrão) = o da main na Diretoria (que tem o seletor), na AN e na G1
+    for(const entrar of ['dir', {perfil: 'gc', gc: 'AN'}, {perfil: 'gc', gc: 'G1'}]){
+      const ver = async troca => { const {page, ctx} = await abre('seg', {entrar, ...(troca ? {troca} : {})});
+        await filtra(page, {aba: 'ICS_GC'}); const h = await page.evaluate(() => document.getElementById('lista').innerHTML.replace(/ style="[^"]*"/g, ''));
+        await ctx.close(); return h; };
+      assert.equal(await ver(null), await ver({...atual, '/js/app.js': () => ref}), `ICS GC Mista ${JSON.stringify(entrar)}`);
+    }
   });
 
-  test('360/390/1000/1440 px: sem rolagem lateral nem erro no console nas quatro abas (AT, AN e SV.AN.1)', async () => {
+  test('seletor Mista | Segmentada: só com os dois segmentos, padrão Mista, teclado, volta para Mista ao trocar de escopo; "x / n", Clientes e "puxa" seguem', async () => {
+    const P = P_('seg'), R = SEG.regras(P, PLS);
+    const {page, ctx, erros} = await abre('seg', {entrar: 'dir'});
+    const sg = () => page.$$eval('#abFil .sgB', b => b.map(x => x.dataset.seg + ':' + x.getAttribute('aria-pressed')).join(','));
+    const ks = () => page.$$eval('#lista .ind', e => e.map(c => c.dataset.k || c.dataset.incOff || c.dataset.pbOff || 'off'));
+    // Diretoria: o ICS GC tem o seletor (por causa da AT); Volume e Executiva não
+    await filtra(page, {aba: 'VOLUME'});
+    assert.equal(await sg(), '');
+    await filtra(page, {aba: 'ICS_GC'});
+    assert.equal(await sg(), 'MISTA:true,SEGMENTADA:false');
+    const mista = await ks();
+    assert.deepEqual(mista.filter(k => k !== 'off'), R.itens('ICS_GC', {nivel: 'dir'}).filter(d => !d.fora || d.key === 'VENDAZERO').map(d => d.key));
+    // teclado: seta para a direita = Segmentada (o foco fica no botão escolhido); Home = Mista
+    await page.focus('#abFil .sgB[data-seg="MISTA"]');
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => document.querySelector('#abFil .sgB[data-seg="SEGMENTADA"]').getAttribute('aria-pressed') === 'true');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.seg), 'SEGMENTADA');
+    const segm = await ks();
+    assert.deepEqual(segm, SEG.esperado(P, PLS, 'ICS_GC', {nivel: 'dir', seg: 'SEGMENTADA'}).map(x => x.key));
+    assert.ok(segm.every(k => !P.COV_GRUPO.ICS_GC.includes(k)), segm.join(','));
+    // "puxa a média" segue o segmento: na Segmentada só a AT, sem item de cobertura: ninguém
+    assert.equal(await puxaTxt(page), '');
+    // a escolha vale por aba: o Novos Negócios continua na Mista; voltar ao ICS GC encontra a Segmentada
+    await filtra(page, {aba: 'NOVOS_NEG'});
+    assert.equal(await sg(), 'MISTA:true,SEGMENTADA:false');
+    await filtra(page, {aba: 'ICS_GC'});
+    assert.equal(await sg(), 'MISTA:false,SEGMENTADA:true');
+    await page.keyboard.press('Home').catch(() => {});
+    await page.click('#abFil .sgB[data-seg="MISTA"]');
+    assert.deepEqual(await ks(), mista);
+    // Novos Negócios na AN (os dois segmentos): Segmentada = os itens da segmentada; "x / n" e Clientes seguem
+    await vaiPara(page, {perfil: 'gc', gc: 'AN'});
+    await filtra(page, {aba: 'NOVOS_NEG'});
+    await page.click('#abFil .sgB[data-seg="SEGMENTADA"]');
+    await page.waitForFunction(() => document.querySelector('#abFil .sgB[data-seg="SEGMENTADA"]').getAttribute('aria-pressed') === 'true');
+    const eS = SEG.esperado(P, PLS, 'NOVOS_NEG', {nivel: 'gc', gc: 'AN', seg: 'SEGMENTADA'});
+    assert.deepEqual(await ks(), eS.map(x => x.key));
+    const kS = await ks();
+    await page.click('#btnClientes');
+    const cli = await page.$$eval('#cliKs [data-k]', b => b.map(x => x.dataset.k));
+    assert.ok(cli.length && cli.every(k => kS.includes(k)) && !cli.includes('PERFETTI TT'), cli.join(','));
+    await page.keyboard.press('Escape');
+    // cascata do CAMPARI (dos dois segmentos) continua com as duas supervisões; Todos a Bordo Segmentada: o "x / n" conta os itens
+    await filtra(page, {aba: 'INCENTIVO'});
+    await page.click('#abFil .sgB[data-seg="SEGMENTADA"]');
+    await page.waitForFunction(() => document.querySelector('#abFil .sgB[data-seg="SEGMENTADA"]').getAttribute('aria-pressed') === 'true');
+    const eT = SEG.esperado(P, PLS, 'INCENTIVO', {nivel: 'gc', gc: 'AN', seg: 'SEGMENTADA'});
+    assert.deepEqual(await ks(), eT.map(x => x.key));
+    assert.equal(Number((await page.textContent('#nRitmo')).split('/')[1]), eT.filter(x => !x.off && x.meta > 0).length);
+    // trocar de escopo volta para Mista (e voltar também)
+    await vaiPara(page, {perfil: 'gc', gc: 'G1'});
+    await filtra(page, {aba: 'INCENTIVO'});
+    assert.equal(await sg(), '', 'G1 do sintético: só mista');
+    assert.deepEqual(await ks(), P.GROUPS.INCENTIVO, 'Todos a Bordo da mista: os 5 de hoje');
+    await vaiPara(page, {perfil: 'gc', gc: 'AN'});
+    await filtra(page, {aba: 'INCENTIVO'});
+    assert.equal(await sg(), 'MISTA:true,SEGMENTADA:false');
+    // supervisões e rotas: sem seletor
+    await vaiPara(page, {perfil: 'sv', gc: 'AN', sv: 'SV.AN.1'});
+    for(const a of ABAS){ await filtra(page, {aba: a}); assert.equal(await sg(), '', a); }
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('360/390/1000/1440 px: sem rolagem lateral nem erro no console nas quatro abas (Diretoria, AT, AN e SV.AN.1; Mista e Segmentada)', async () => {
     for(const largura of [360, 390, 1000, 1440]){
-      const {page, ctx, erros} = await abre('seg', {entrar: {perfil: 'gc', gc: 'AT'}, largura});
-      for(const entrar of [null, {perfil: 'gc', gc: 'AN'}, {perfil: 'sv', gc: 'AN', sv: 'SV.AN.1'}]){
+      const {page, ctx, erros} = await abre('seg', {entrar: 'dir', largura});
+      for(const entrar of [null, {perfil: 'gc', gc: 'AT'}, {perfil: 'gc', gc: 'AN'}, {perfil: 'sv', gc: 'AN', sv: 'SV.AN.1'}]){
         if(entrar) await vaiPara(page, entrar);
         for(const a of ABAS){
           await page.click(`.tab[data-g="${a}"]`);
-          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${largura} ${a} ${JSON.stringify(entrar)}`);
+          for(const sg of await page.$$eval('#abFil .sgB', b => b.map(x => x.dataset.seg)).then(x => x.length ? x : [null])){
+            if(sg) await page.click(`#abFil .sgB[data-seg="${sg}"]`);
+            const onde = `${largura} ${a} ${sg} ${JSON.stringify(entrar)}`;
+            assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), onde);
+            // a faixa do seletor e do filtro rápido numa linha só (rola dentro dela, nunca quebra o cabeçalho)
+            assert.ok(await page.evaluate(() => { const f = document.getElementById('abFil'), b = [...f.querySelectorAll('button')];
+              return b.every(x => Math.abs(x.getBoundingClientRect().top - b[0].getBoundingClientRect().top) < 2); }), onde);
+          }
         }
       }
       assert.deepEqual(erros, []);
