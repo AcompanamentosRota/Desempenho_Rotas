@@ -6233,7 +6233,13 @@ describe('Parte R — Painel de Ritmo no navegador', {skip: pular}, () => {
         const a = await htmlPaginas(atual.page, e), v = await htmlPaginas(velho.page, e);
         assert.ok(a.html.length > 0 && a.html.includes('rt-pag'), `${dados}/${e.nome}: sem páginas`);
         assert.equal(a.nome, v.nome);
-        assert.equal(a.html, v.html, `${dados}/${e.nome}: o HTML das páginas mudou`);
+        /* cards por segmento (PR #93): só a linha "Puxando a média" pode mudar (coluna sem cobertura com meta fora do
+           ranking; página de gerência sem cobertura do ICS GC na planilha sem ninguém); o resto da página, byte a byte */
+        const semPuxa = h => h.replace(/<div class="rt-puxa"[^]*?<\/div>/g, '').replace(/\n[ \t]*(?=\n)/g, '');
+        assert.equal(semPuxa(a.html), semPuxa(v.html), `${dados}/${e.nome}: o HTML das páginas mudou fora do "Puxando a média"`);
+        const px = h => h.split('<!--pág-->').map(pg => ((pg.match(/<div class="rt-puxa"[^]*?<\/div>/) || [''])[0]).replace(/<[^>]+>/g, ''));
+        const pa = px(a.html), pv = px(v.html), muda = pa.map((x, i) => x !== pv[i] ? `${pv[i] || '(nada)'} -> ${x || '(nada)'}` : null).filter(Boolean);
+        if(muda.length) console.log(`# ${dados}/${e.nome} "Puxando a média": ${muda.join(' | ')}`);
       }
       assert.deepEqual([atual.erros, velho.erros], [[], []]);
       await atual.ctx.close(); await velho.ctx.close();
@@ -6965,6 +6971,7 @@ const DIA_CLI = () => Object.fromEntries(Object.entries(CLIENT_ROSTER).flatMap((
   {dias: (DIAS[c[3]] || '').split(' - '), hoje: c[4] === 1}])));
 
 describe('Parte X — gavetas com barra de dias (Etapa 6)', {skip: pular}, () => {
+  comTrocaPadrao(SEM_SEG);     // antes x depois com fronts antigos / a mecânica de antes, sem os segmentos (o segmento é a Parte SG)
   test('padrões: Volume em "Todos"; Base e Sem compra em "Hoje" pelos cards e pelos KPIs da Executiva; títulos por chip', async () => {
     const {page, ctx, erros} = await abre('dias', {entrar: 'dir', aba: null});
     assert.equal(await page.evaluate(() => aba), 'EXEC');
@@ -7322,6 +7329,7 @@ const dicaAberta = page => page.evaluate(() => { const d = document.getElementBy
 const legendaEvo = page => page.evaluate(() => [...document.querySelectorAll('#exEvLeg > span')].map(s => s.textContent));
 
 describe('Parte Z — Evolução contra o mês anterior em barras pareadas', {skip: pular}, () => {
+  comTrocaPadrao(SEM_SEG);     // antes x depois com fronts antigos / a mecânica de antes, sem os segmentos (o segmento é a Parte SG)
   const {confereEvolucao, ABRE_TODAS, textoD} = require('./evolucao_invariantes.js');
 
   test('oculto sem MES_ANTERIOR e com CONFIG.EVOLUCAO_ATIVA = false; visível nos perfis com Executiva, depois de "Coberturas"; a Rota não tem', async () => {
@@ -7786,6 +7794,7 @@ function montaVolume5(p){
 const {semNaN, comNomeNovo} = ROT;
 
 describe('Parte AA — rótulo "Novos Negócios" do volume, aba por perfil e notas menores', {skip: pular}, () => {
+  comTrocaPadrao(SEM_SEG);     // antes x depois com fronts antigos / a mecânica de antes, sem os segmentos (o segmento é a Parte SG)
   for(const largura of [1440, 390]){
     test(`card de Volume "${ROT.NOVOS}" com a 2ª linha "${ROT.SUB}" (menor, mais clara, AA) em todos os perfis; os outros 4 sem ela (${largura} px)`, async () => {
       const {page, ctx, erros} = await abre('vol5', {entrar: 'dir', largura, aba: 'VOLUME'});
@@ -8285,6 +8294,7 @@ const CROMO = props => ['#drw', '.drwCab', '#dTit', '#dSub', '#dX', '#dCorpo'].m
   return [s, Object.fromEntries(props.map(p => [p, cs.getPropertyValue(p)]))]; });
 
 describe('Parte AC — gaveta "Categoria por unidade" na Executiva', {skip: pular}, () => {
+  comTrocaPadrao(SEM_SEG);     // antes x depois com fronts antigos / a mecânica de antes, sem os segmentos (o segmento é a Parte SG)
   test('Diretoria: tocar em Refrigerantes abre "Refrigerantes por gerência": tabela com o total no topo + uma linha por gerência com meta, do maior para o menor % real; totais = card de Volume; cores pela regra; as 5 categorias', async () => {
     const {page, ctx, erros} = await abre('vol5', {entrar: 'dir', aba: null, largura: 1440});
     await variaCat(page);
@@ -10090,6 +10100,7 @@ const LE_CAB_EX = () => {
 };
 
 describe('Parte AI — Executiva: cabeçalho fixo, "Abrir por" e busca', {skip: pular}, () => {
+  comTrocaPadrao(SEM_SEG);     // antes x depois com fronts antigos / a mecânica de antes, sem os segmentos (o segmento é a Parte SG)
   for(const largura of [1440, 1000, 390, 360]){
     test(`${largura} px: cabeçalho fixo visível depois de rolar (PC no alto; celular abaixo da barra), sem conteúdo por trás`, async () => {
       const {page, ctx, erros} = await abre('dim', {entrar: 'dir', largura, altura: 800, aba: null});
@@ -10629,6 +10640,7 @@ const ESTILOS_PAGINA = props => [...document.querySelectorAll('body *')].filter(
     return [el.id || el.className && String(el.className) || el.tagName, props.map(p => cs.getPropertyValue(p)).join('|')]; });
 
 describe('Parte AK — PC mais compacto e cabeçalho das abas travado (Etapa 7 do pacote v3)', {skip: pular}, () => {
+  comTrocaPadrao(SEM_SEG);     // antes x depois com fronts antigos / a mecânica de antes, sem os segmentos (o segmento é a Parte SG)
   test('painel lateral sem rolagem em 1920x1080, 1440x900, 1366x768 e 1280x720 (aberto e recolhido), todos os itens à vista', async () => {
     for(const [largura, altura] of [[1920, 1080], [1440, 900], [1366, 768], [1280, 720]]){
       for(const [dados, entrar] of [['inc', 'dir'], ['grupo', {perfil: 'gc', gc: 'IT+MO'}], ['inc', {perfil: 'sv', gc: 'G2', sv: '1'}],
@@ -11112,6 +11124,7 @@ const somaAN = (page, k) => page.evaluate(k => rotasAtuais().reduce((a, r) => { 
 const ENTRADAS_AN = ['dir', {perfil: 'gc', gc: 'G1'}, {perfil: 'gc', gc: 'IT+MO'}, {perfil: 'sv', gc: 'G2', sv: '1'}];
 
 describe('Parte AN — medidor com Real + Online e coluna "Real + Online" na gaveta da categoria', {skip: pular}, () => {
+  comTrocaPadrao(SEM_SEG);     // antes x depois com fronts antigos / a mecânica de antes, sem os segmentos (o segmento é a Parte SG)
   // (a)-(e) em dia útil (com online), dia não útil e fechamento, em quatro escopos
   for(const [dados, caso] of [['vol5', 'dia útil'], ['sab', 'dia não útil'], ['vol5fech', 'fechamento']])
   test(`(a)-(e) ${caso}: % = pctBR(data-pct x 100, 1); data-pct = (Real + online) / Meta (sem online, Real / Meta); rótulo; arco; Meta | Real | Online`, async () => {
@@ -11580,6 +11593,7 @@ const LIB_XLSX = (() => {
 })();
 
 describe('Parte AP — Back Office (Frente 1)', {skip: pular}, () => {
+  comTrocaPadrao(SEM_SEG);     // antes x depois com fronts antigos / a mecânica de antes, sem os segmentos (o segmento é a Parte SG)
   // uma categoria de cada painel (a 4ª, CERVEJAS no Todos a Bordo, é a mesma chave do ICS GC com outra conta)
   const CATS = [['VOLUME', 'VOL REFRIGERANTES'], ['ICS_GC', 'CCTM 2L PET'], ['NOVOS_NEG', 'CAMPARI'],
                 ['INCENTIVO', 'CERVEJAS']];
@@ -15019,6 +15033,7 @@ const FRONT_PRE_BOS = (() => {
   } catch(e) { return null; }
 })();
 describe('Parte AT — Back Office para staff', {skip: pular}, () => {
+  comTrocaPadrao(SEM_SEG);     // antes x depois com fronts antigos / a mecânica de antes, sem os segmentos (o segmento é a Parte SG)
   const abreBo = (nome, op = {}) => abre(nome, {entrar: {perfil: 'bo', gc: op.gc || '', tela: null}, aba: null,
     largura: op.largura || 1440, altura: op.altura || 900, ...(op.troca ? {troca: op.troca} : {})});
   const payload = page => page.evaluate(() => P);
