@@ -1489,8 +1489,9 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `premia_invariantes.esperado` ganhou `op.rotasItem`.
 - **Incentivos: marca C / V nos cards e o cliente numa linha só (KO, 10/12/2026; README, "Marca C / V e o cliente numa
   linha só"; só front, `app.js` + bloco do `app.css` entre `/* Incentivos: marca C / V` e `/* fim da marca C / V`)**:
-  (1) `marcaCv(html, d)`: nas abas `ABAS_CV` (Novos Negócios, Todos a Bordo, Prêmia Band) e SÓ com `temSegB()` (os escopos
-  do seletor Mista | Segmentada), nos dois modos, o card ganha `span.cvM[data-cv][role=img][title][aria-label]` logo
+  (1) `marcaCv(html, d)`: nas abas `ABAS_CV` (Novos Negócios, Todos a Bordo, Prêmia Band), em TODO escopo (Diretoria,
+  gerências, grupos, supervisões e rotas; ajuste do mesmo dia, pedido da Karen: até então só com `temSegB()`), nos dois
+  modos do seletor e também sem a planilha (os ramos `itensInc()`/`cardsDaAba` passam `{key, fonte:'ind'}`), o card ganha `span.cvM[data-cv][role=img][title][aria-label]` logo
   depois do nome no `.tit` (antes do `.pbRotas`): **C** cobertura, **V** volume, **R$** faturamento (B2B R$; PREMISSA),
   por `tipoCv` (fonte `itc`/`itv`/`itf`; `ind` por `ehVolume`) — bate com o TIPO da planilha (conferido). Aplicada em
   `cardsSegAba` (só faz algo nas `ABAS_CV`: o ICS GC passa por ali e fica igual), no Todos a Bordo e na Prêmia Band; card
