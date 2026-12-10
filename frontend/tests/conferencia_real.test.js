@@ -3797,7 +3797,7 @@ describe('Agenda de hoje no desenho do Mapa com dado real', {skip: pular}, () =>
   test('(c) antes x depois: #exec fora da Agenda, Prioridades sem o link novo, cards, cascata, gavetas e Resumo iguais', {skip: !FRONT_PRE && `sem o commit ${REF}`}, async () => {
     let n = 0;
     const prio = p => p.evaluate(() => { const c = document.getElementById('exPrio'); if(!c) return '';
-      const x = c.cloneNode(true); x.querySelectorAll('.prAg').forEach(b => b.remove()); return x.innerHTML; });
+      const x = c.cloneNode(true); x.querySelectorAll('.prAg, .prCx[data-prio="estrutura"]').forEach(b => b.remove()); return x.innerHTML; });
     for(const [ent, f] of [[{perfil: 'dir'}, {}], [{perfil: 'dir'}, {dgc: 'G2'}], [{perfil: 'gc', gc: 'IT+MO'}, {}],
                            [{perfil: 'gc', gc: 'IT+MO'}, {gc: 'IT', sv: primeiraSv('IT'), rota: ''}]]){
       const onde = `${JSON.stringify(ent)} ${JSON.stringify(f)}`;

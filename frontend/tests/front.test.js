@@ -16150,7 +16150,8 @@ describe('Parte AY — Agenda de hoje no desenho do Mapa (Executiva)', {skip: pu
     {skip: !FRONT_PRE_AG && `sem o commit ${REF_PRE_AG}`}, async () => {
     let n = 0;
     const prio = p => p.evaluate(() => { const c = document.getElementById('exPrio'); if(!c) return '';
-      const x = c.cloneNode(true); x.querySelectorAll('.prAg').forEach(b => b.remove()); return x.innerHTML; });
+      // a caixa ESTRUTURA saiu da Executiva (KO, 10/12/2026; Parte DA): fora dos dois lados (ela é sempre a última)
+      const x = c.cloneNode(true); x.querySelectorAll('.prAg, .prCx[data-prio="estrutura"]').forEach(b => b.remove()); return x.innerHTML; });
     for(const [dados, entrar] of [...ESC_AY.map(x => [x[0], x[1]]), ['sab', {perfil: 'gc', gc: 'G1'}], ['vol5fech', {perfil: 'gc', gc: 'G1'}],
                                   ['vol5', {perfil: 'rota', gc: 'G2', rota: 'G211'}]]){
       const onde = `${dados} ${JSON.stringify(entrar)}`;
@@ -16478,7 +16479,9 @@ describe('Parte BA — Online de outro dia não entra nos números', {skip: pula
   // o que tem número: cards da aba, Executiva (os medidores e tudo o mais) e a cascata do 1º card
   async function numeros(page){
     const out = {};
-    await vaiAba(page, 'EXEC'); out.exec = await page.$eval('#exec', e => e.innerHTML);
+    // a caixa ESTRUTURA saiu da Executiva (KO, 10/12/2026; Parte DA): fora dos dois lados nos antes x depois
+    await vaiAba(page, 'EXEC'); out.exec = await page.$eval('#exec', e => { const c = e.cloneNode(true);
+      c.querySelectorAll('.prCx[data-prio="estrutura"]').forEach(x => x.remove()); return c.innerHTML; });
     for(const a of ['VOLUME', 'ICS_GC', 'NOVOS_NEG']){
       await vaiAbaAd(page, a); out[a] = await page.$eval('#lista', e => e.innerHTML);
       await page.evaluate(() => abreIndicador(document.querySelector('#lista .ind[data-k]').dataset.k));
@@ -17055,7 +17058,7 @@ describe('Parte PB — aba Prêmia Band e o selo BATEU! (KO, 09/12/2026)', {skip
     assert.deepEqual(PB_INV.cargosPb(PL), ['SUPERVISOR']);
     const P = P_('pb');
     const {page, ctx, erros} = await abre('pb', {entrar: 'dir'});
-    assert.deepEqual(await page.$$eval('.tab', ts => ts.map(t => t.dataset.g).slice(-2)), ['INCENTIVO', 'PREMIA']);
+    assert.deepEqual(await page.$$eval('.tab', ts => ts.map(t => t.dataset.g).filter(g => g !== 'ANALISES').slice(-2)), ['INCENTIVO', 'PREMIA']);   // Análises (só Diretoria) vem depois
     assert.equal(await page.getAttribute('.tab[data-g="PREMIA"]', 'aria-label'), 'Prêmia Band');
     for(const [entrar, esc] of ESCOPOS){
       if(entrar !== 'dir') await vaiPara(page, entrar);
@@ -18021,7 +18024,7 @@ describe('Parte CV — incentivos: marca C / V nos cards e o cliente numa linha 
         }
       }
       for(const x of [novo, velho]) await filtra(x.page, {aba: 'EXEC'});
-      assert.equal(await html(novo.page, '#exec'), await html(velho.page, '#exec'), `${JSON.stringify(entrar)}: Executiva`);
+      assert.equal(await execHtml(novo.page), await execHtml(velho.page), `${JSON.stringify(entrar)}: Executiva`);
     }
     console.log(`# antes x depois contra ${REF_PRE_MARCA}: ${n} telas e ${listas} listas do botão Clientes`);
     assert.deepEqual([...novo.erros, ...velho.erros], []);
