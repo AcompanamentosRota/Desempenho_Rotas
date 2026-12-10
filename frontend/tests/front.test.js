@@ -62,6 +62,9 @@ const MOLDE_PRE_MAPA = (() => { try {
 } catch(e) { return null; } })();
 const comMoldePreMapa = t => t['/js/app.js'] && !t['/index.html'] && MOLDE_PRE_MAPA
   ? {'/index.html': MOLDE_PRE_MAPA['/index.html'], ...(t['/css/app.css'] ? {} : {'/css/app.css': MOLDE_PRE_MAPA['/css/app.css']}), ...t} : t;
+/* cliente numa linha só nas listas das abas de incentivo (KO, 10/12/2026): nos "antes x depois" de gaveta contra fronts de
+   antes, a linha .item.l1 do lado novo volta à de sempre (cascata_invariantes.desfazL1; sem .item.l1, nada muda) */
+const desfazL1 = h => require('./cascata_invariantes.js').desfazL1(h);
 const FRONT = path.join(RAIZ, 'frontend');
 // pasta dos js do front: a conferência do Caderno lê daí o `caderno_planilha.js` (R-BO-08), o mesmo arquivo que o navegador lê
 const DIR_JS = path.join(FRONT, 'js');
@@ -3499,7 +3502,7 @@ describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
         const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
         if(k){
           for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
-          assert.equal(await novo.page.innerHTML('#drw'), await velho.page.innerHTML('#drw'), `${onde} ${aba} ${k}: cascata`);
+          assert.equal(desfazL1(await novo.page.innerHTML('#drw')), await velho.page.innerHTML('#drw'), `${onde} ${aba} ${k}: cascata`);
           for(const {page} of [novo, velho]) await page.keyboard.press('Escape');
         }
         vistos.push(`${onde} ${aba}`);
@@ -7743,7 +7746,7 @@ describe('Parte Z — Evolução contra o mês anterior em barras pareadas', {sk
         for(const k of ks){
           for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
           for(let nivel = 0; nivel < 5; nivel++){
-            assert.equal(require('./cascata_invariantes.js').desfazCasc(await novo.page.innerHTML('#drw')), await velho.page.innerHTML('#drw'), `${onde} ${aba} ${k}: cascata nível ${nivel}`);
+            assert.equal(require('./cascata_invariantes.js').desfazCasc(desfazL1(await novo.page.innerHTML('#drw'))), await velho.page.innerHTML('#drw'), `${onde} ${aba} ${k}: cascata nível ${nivel}`);
             if(entrar === 'dir' || !(await novo.page.$('#dCorpo .cLin[data-i]'))) break;  // Diretoria: GC > Clientes (Etapa 3 do pacote v3)
             for(const {page} of [novo, velho]) await page.click('#dCorpo .cLin[data-i]');
           }
@@ -8706,7 +8709,7 @@ describe('Parte AC — gaveta "Categoria por unidade" na Executiva', {skip: pula
           for(const k of ks){
             for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
             for(let nivel = 0; nivel < 5; nivel++){
-              assert.equal(require('./cascata_invariantes.js').desfazCasc(await novo.page.innerHTML('#drw')), await velho.page.innerHTML('#drw'), `${onde} ${ab} ${k}: cascata nível ${nivel}`);
+              assert.equal(require('./cascata_invariantes.js').desfazCasc(desfazL1(await novo.page.innerHTML('#drw'))), await velho.page.innerHTML('#drw'), `${onde} ${ab} ${k}: cascata nível ${nivel}`);
               if(c.perfil === 'dir' || !(await novo.page.$('#dCorpo .cLin[data-i]'))) break;  // Diretoria: GC > Clientes (Etapa 3 do pacote v3)
               for(const {page} of [novo, velho]) await page.click('#dCorpo .cLin[data-i]');
             }
@@ -9584,7 +9587,7 @@ describe('Parte AG — cascata com Dif (Real + Online), selo e cards com Diferen
         for(const k of (await novo.page.$$eval('#lista .ind[data-k]', els => els.map(e => e.dataset.k)))){
           for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
           for(let nivel = 0; nivel < 5; nivel++){
-            const [hn, hv] = [await novo.page.innerHTML('#drw'), await velho.page.innerHTML('#drw')];
+            const [hn, hv] = [desfazL1(await novo.page.innerHTML('#drw')), await velho.page.innerHTML('#drw')];
             if(k === 'VENDAZERO') assert.equal(hn, hv, `${quem} Venda Zero nível ${nivel}`);
             else assert.equal(CASC_INV.desfazCasc(hn), hv, `${quem} ${k}: cascata nível ${nivel}`);
             if(entrar === 'dir' || !(await novo.page.$('#dCorpo .cLin[data-i]'))) break;
@@ -9725,7 +9728,7 @@ describe('Parte AG — cascata com Dif (Real + Online), selo e cards com Diferen
         for(const k of await novo.page.$$eval('#lista .ind[data-k]', els => els.map(e => e.dataset.k))){
           for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
           for(let nivel = 0; nivel < 5; nivel++){
-            const [hn, hv] = [await novo.page.innerHTML('#drw'), await velho.page.innerHTML('#drw')];
+            const [hn, hv] = [desfazL1(await novo.page.innerHTML('#drw')), await velho.page.innerHTML('#drw')];
             // Venda Zero: byte a byte (não passa pela linhaCascata). As outras: só a coluna nova e o rótulo "Dif"
             if(k === 'VENDAZERO') assert.equal(hn, hv, `${quem} Venda Zero nível ${nivel}`);
             else assert.equal(CASC_INV.desfazRo(hn), hv, `${quem} ${aba} ${k}: cascata nível ${nivel}`);
@@ -9739,7 +9742,7 @@ describe('Parte AG — cascata com Dif (Real + Online), selo e cards com Diferen
       for(const sel of ['cBase', 'cSem', 'btnClientes']){
         if(!(await novo.page.$(`#${sel}`))) continue;
         for(const {page} of [novo, velho]) await abreCardTopo(page, sel);
-        assert.equal(await novo.page.innerHTML('#drw'), await velho.page.innerHTML('#drw'), `${quem} #${sel}: gaveta`);
+        assert.equal(desfazL1(await novo.page.innerHTML('#drw')), await velho.page.innerHTML('#drw'), `${quem} #${sel}: gaveta`);
         for(const {page} of [novo, velho]) await page.keyboard.press('Escape');
       }
       if(await novo.page.$('#btnResumo:not([hidden])')){
@@ -11254,7 +11257,7 @@ describe('Parte AN — medidor com Real + Online e coluna "Real + Online" na gav
       for(const k of await novo.page.$$eval('#exGauges .gCard[role="button"]', gs => gs.map(g => g.dataset.k))){
         for(const {page} of [novo, velho]) await abreDrw(page, p => abreCat(p, k));
         await mesmaGaveta(novo.page, velho.page, `${quem} ${k}: gaveta da categoria`);
-        assert.equal(desfazMed(await novo.page.innerHTML('#drw')), await velho.page.innerHTML('#drw'), `${quem} ${k}: gaveta da categoria`);
+        assert.equal(desfazMed(desfazL1(await novo.page.innerHTML('#drw'))), await velho.page.innerHTML('#drw'), `${quem} ${k}: gaveta da categoria`);
         for(const {page} of [novo, velho]) await fechaDrw(page);
       }
       // Evolução com as categorias abertas: idêntica
@@ -11266,7 +11269,7 @@ describe('Parte AN — medidor com Real + Online e coluna "Real + Online" na gav
       for(const id of ['exBase', 'exSem']){
         for(const {page} of [novo, velho]) await abreDrw(page, p => abreCardTopo(p, id));
         await mesmaGaveta(novo.page, velho.page, `${quem} #${id}: gaveta`);
-        assert.equal(await novo.page.innerHTML('#drw'), await velho.page.innerHTML('#drw'), `${quem} #${id}: gaveta`);
+        assert.equal(desfazL1(await novo.page.innerHTML('#drw')), await velho.page.innerHTML('#drw'), `${quem} #${id}: gaveta`);
         for(const {page} of [novo, velho]) await fechaDrw(page);
       }
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
@@ -11278,7 +11281,7 @@ describe('Parte AN — medidor com Real + Online e coluna "Real + Online" na gav
           for(const {page} of [novo, velho]) await abreDrw(page, p => p.click(`#lista .ind[data-k="${k}"]`));
           for(let nivel = 0; nivel < 5; nivel++){
             await mesmaGaveta(novo.page, velho.page, `${quem} ${aba} ${k}: cascata nível ${nivel}`);
-            assert.equal(await novo.page.innerHTML('#drw'), await velho.page.innerHTML('#drw'), `${quem} ${aba} ${k}: cascata nível ${nivel}`);
+            assert.equal(desfazL1(await novo.page.innerHTML('#drw')), await velho.page.innerHTML('#drw'), `${quem} ${aba} ${k}: cascata nível ${nivel}`);
             if(entrar === 'dir' || !(await novo.page.$('#dCorpo .cLin[data-i]'))) break;
             for(const {page} of [novo, velho]) await desceCasc(page);
           }
@@ -11288,7 +11291,7 @@ describe('Parte AN — medidor com Real + Online e coluna "Real + Online" na gav
           if(!(await novo.page.$(`#${id}`)) || (id === 'btnClientes' && await novo.page.isHidden('#btnClientes'))) continue;
           for(const {page} of [novo, velho]) await abreDrw(page, p => abreCardTopo(p, id));
           await mesmaGaveta(novo.page, velho.page, `${quem} ${aba} #${id}: gaveta`);
-          assert.equal(await novo.page.innerHTML('#drw'), await velho.page.innerHTML('#drw'), `${quem} ${aba} #${id}: gaveta`);
+          assert.equal(desfazL1(await novo.page.innerHTML('#drw')), await velho.page.innerHTML('#drw'), `${quem} ${aba} #${id}: gaveta`);
           for(const {page} of [novo, velho]) await fechaDrw(page);
         }
       }
@@ -11462,7 +11465,7 @@ describe('Parte AN — medidor com Real + Online e coluna "Real + Online" na gav
       for(const k of await novo.page.$$eval('#exGauges .gCard[role="button"]', gs => gs.map(g => g.dataset.k))){
         for(const {page} of [novo, velho]) await abreDrw(page, p => abreCat(p, k));
         await mesmaGaveta(novo.page, velho.page, `${quem} ${k}: gaveta da categoria`);
-        assert.equal(await novo.page.innerHTML('#drw'), await velho.page.innerHTML('#drw'), `${quem} ${k}: gaveta da categoria`);
+        assert.equal(desfazL1(await novo.page.innerHTML('#drw')), await velho.page.innerHTML('#drw'), `${quem} ${k}: gaveta da categoria`);
         for(const {page} of [novo, velho]) await fechaDrw(page);
       }
       if(await novo.page.$('#exEvo:not([hidden])')){
@@ -11472,7 +11475,7 @@ describe('Parte AN — medidor com Real + Online e coluna "Real + Online" na gav
       for(const id of ['exBase', 'exSem']){
         for(const {page} of [novo, velho]) await abreDrw(page, p => abreCardTopo(p, id));
         await mesmaGaveta(novo.page, velho.page, `${quem} #${id}: gaveta`);
-        assert.equal(await novo.page.innerHTML('#drw'), await velho.page.innerHTML('#drw'), `${quem} #${id}: gaveta`);
+        assert.equal(desfazL1(await novo.page.innerHTML('#drw')), await velho.page.innerHTML('#drw'), `${quem} #${id}: gaveta`);
         for(const {page} of [novo, velho]) await fechaDrw(page);
       }
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
@@ -11484,7 +11487,7 @@ describe('Parte AN — medidor com Real + Online e coluna "Real + Online" na gav
           for(const {page} of [novo, velho]) await abreDrw(page, p => p.click(`#lista .ind[data-k="${k}"]`));
           for(let nivel = 0; nivel < 5; nivel++){
             await mesmaGaveta(novo.page, velho.page, `${quem} ${aba} ${k}: cascata nível ${nivel}`);
-            assert.equal(await novo.page.innerHTML('#drw'), await velho.page.innerHTML('#drw'), `${quem} ${aba} ${k}: cascata nível ${nivel}`);
+            assert.equal(desfazL1(await novo.page.innerHTML('#drw')), await velho.page.innerHTML('#drw'), `${quem} ${aba} ${k}: cascata nível ${nivel}`);
             if(entrar === 'dir' || !(await novo.page.$('#dCorpo .cLin[data-i]'))) break;
             for(const {page} of [novo, velho]) await desceCasc(page);
           }
@@ -11494,7 +11497,7 @@ describe('Parte AN — medidor com Real + Online e coluna "Real + Online" na gav
           if(!(await novo.page.$(`#${id}`)) || (id === 'btnClientes' && await novo.page.isHidden('#btnClientes'))) continue;
           for(const {page} of [novo, velho]) await abreDrw(page, p => abreCardTopo(p, id));
           await mesmaGaveta(novo.page, velho.page, `${quem} ${aba} #${id}: gaveta`);
-          assert.equal(await novo.page.innerHTML('#drw'), await velho.page.innerHTML('#drw'), `${quem} ${aba} #${id}: gaveta`);
+          assert.equal(desfazL1(await novo.page.innerHTML('#drw')), await velho.page.innerHTML('#drw'), `${quem} ${aba} #${id}: gaveta`);
           for(const {page} of [novo, velho]) await fechaDrw(page);
         }
       }
@@ -12040,7 +12043,7 @@ describe('Parte AP — Back Office (Frente 1)', {skip: pular}, () => {
         assert.equal(desfazBateu(await novo.page.innerHTML('#lista')), comOnlineFech(await velho.page.innerHTML('#lista'), dados), `${quem} ${aba}: cards`);
         for(const k of await novo.page.$$eval('#lista .ind[data-k]', els => els.map(e => e.dataset.k))){
           for(const {page} of [novo, velho]){ await page.click(`#lista .ind[data-k="${k}"]`); await drwOn(page, true); }
-          assert.equal(await novo.page.innerHTML('#drw'), await velho.page.innerHTML('#drw'), `${quem} ${aba} ${k}: cascata`);
+          assert.equal(desfazL1(await novo.page.innerHTML('#drw')), await velho.page.innerHTML('#drw'), `${quem} ${aba} ${k}: cascata`);
           for(const {page} of [novo, velho]) await fechaDrw(page);
         }
       }
@@ -12494,7 +12497,7 @@ describe('Parte AQ — aba Executiva no escopo de uma rota (PN-60; tela da rota 
         const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
         if(k){
           for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
-          assert.equal(await novo.page.innerHTML('#drw'), await velho.page.innerHTML('#drw'), `${onde} ${aba} ${k}: cascata`);
+          assert.equal(desfazL1(await novo.page.innerHTML('#drw')), await velho.page.innerHTML('#drw'), `${onde} ${aba} ${k}: cascata`);
           for(const {page} of [novo, velho]) await page.keyboard.press('Escape');
         }
         vistos.push(`${onde} ${aba}`);
@@ -15801,7 +15804,7 @@ describe('Parte AX — Mapa por unidade e Coberturas por unidade (Executiva)', {
         const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
         if(k){
           for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
-          assert.equal(await novo.page.innerHTML('#drw'), await velho.page.innerHTML('#drw'), `${onde} ${aba} ${k}: cascata`);
+          assert.equal(desfazL1(await novo.page.innerHTML('#drw')), await velho.page.innerHTML('#drw'), `${onde} ${aba} ${k}: cascata`);
           for(const {page} of [novo, velho]) await page.keyboard.press('Escape');
         }
       }
@@ -16139,7 +16142,7 @@ describe('Parte AY — Agenda de hoje no desenho do Mapa (Executiva)', {skip: pu
         const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
         if(k){
           for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
-          assert.equal(await novo.page.innerHTML('#drw'), await velho.page.innerHTML('#drw'), `${onde} ${aba} ${k}: cascata`);
+          assert.equal(desfazL1(await novo.page.innerHTML('#drw')), await velho.page.innerHTML('#drw'), `${onde} ${aba} ${k}: cascata`);
           for(const {page} of [novo, velho]) await page.keyboard.press('Escape');
         }
       }
@@ -16365,7 +16368,7 @@ describe('Parte AZ — medidor: Dif da meta do dia e selo META BATIDA!', {skip: 
         const k = (await novo.page.$$eval('#lista .ind[data-k]', es => es.map(e => e.dataset.k)))[0];
         if(k){
           for(const {page} of [novo, velho]) await page.click(`#lista .ind[data-k="${k}"]`);
-          assert.equal(await novo.page.innerHTML('#drw'), await velho.page.innerHTML('#drw'), `${onde} ${aba} ${k}: cascata`);
+          assert.equal(desfazL1(await novo.page.innerHTML('#drw')), await velho.page.innerHTML('#drw'), `${onde} ${aba} ${k}: cascata`);
           for(const {page} of [novo, velho]) await page.keyboard.press('Escape');
         }
       }

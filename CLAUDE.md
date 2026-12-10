@@ -1501,7 +1501,9 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   PREMISSA), sem a 2ª linha e sem a rota. O nome cede primeiro (`flex-shrink` 1000, mínimo 2em, reticências); PV e
   segmento só cortariam com reticências se nem assim coubessem (0 casos com dado real a 360 px); os dias quebram na
   coluna da direita (até 25%). A rota sai do PV (não se repete entre rotas): `clientes_invariantes.js` e a Parte AH a
-  acham assim. NÃO mudam: Base, Sem compra, listas do ICS GC, do Volume e da Venda Zero, e a lista de VOLUME (`listaVolume`,
+  acham assim; a linha leva a rota só no `data-r` (fora do texto) e `cascata_invariantes.desfazL1` (dentro do `desfazCasc` e
+  no `desfazL1` do topo do front.test.js, aplicado ao `innerHTML('#drw')` do lado novo) a volta à de sempre nos antes x
+  depois contra fronts antigos. NÃO mudam: Base, Sem compra, listas do ICS GC, do Volume e da Venda Zero, e a lista de VOLUME (`listaVolume`,
   outro molde) mesmo quando aberta de um card de volume das abas de incentivo. **Parte N**: com `.item.l1` na gaveta, o
   novo ignora `.item.l1` e o antigo os `.item` (a mesma lista); o teste exige que isso só aconteça em NOVOS_NEG/INCENTIVO.
   Testes: Parte CV do front.test.js (variante 'seg'; marca pelo tipo da planilha, listas recontadas do roster, antes x
