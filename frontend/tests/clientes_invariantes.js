@@ -32,7 +32,11 @@ function CONFERE_CLIENTES(opts){
       return nm.querySelector('.tagOnline') ? t.replace(/ $/, '') : t; };
     // linhas da lista aberta: {html, rota, chave (ordem da lista), nome, pv}
     const coleta = k => [...document.querySelectorAll('#dLista > .cCli, #dLista > .item')].map(el => {
-      const rota = (el.querySelector('.sb').textContent.match(/· rota (\S+)/) || [])[1];
+      // cliente numa linha só (abas de incentivo, 10/12/2026): sem a rota na linha; ela sai do PV (.l1Id), que não se
+      // repete entre rotas
+      const pvL1 = el.classList.contains('l1') ? (el.querySelector('.l1Id').textContent.match(/PV (\S+)/) || [])[1] : null;
+      const rota = pvL1 != null ? rotasListas().find(r => (CLIENT_ROSTER[r] || []).some(c => String(c[0]) === pvL1))
+        : (el.querySelector('.sb').textContent.match(/· rota (\S+)/) || [])[1];
       const nome = nomeLinha(el);
       let chave, pv = null;
       if(el.classList.contains('cCli')){
@@ -45,7 +49,7 @@ function CONFERE_CLIENTES(opts){
       } else if(vz(k)){
         chave = -parseInt(el.querySelector('.bd').textContent, 10);
         const e = (VENDAZERO_CLIENTES[rota] || []).find(e => e.nome === nome); pv = e ? e.pv : null;
-      } else { chave = nome; pv = Number(el.querySelector('.bd').textContent.replace(/^PV /, '')); }
+      } else { chave = nome; pv = Number(pvL1 != null ? pvL1 : el.querySelector('.bd').textContent.replace(/^PV /, '')); }
       return {html: el.outerHTML, rota, chave, nome, pv};
     });
     const cmp = (a, b) => (typeof a.chave === 'string' ? a.chave.localeCompare(b.chave) : a.chave - b.chave)

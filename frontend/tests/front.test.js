@@ -4136,7 +4136,7 @@ const CENARIOS_CASCATA = [
 describe('Parte N — cascata como antes do ajuste visual, só com a Inter', {skip: pular || (!FRONT_ANTIGO && `sem o commit ${REF_CASCATA}`)}, () => {
   for(const largura of [1280, 390]){
     test(`${largura} px: todos os níveis da cascata com o estilo do ${REF_CASCATA} (só a família muda), sem texto cortado nem invadindo`, async () => {
-      const vistos = new Set(), cortes = new Set(), espelhos = new Set(), caixas = new Set();
+      const vistos = new Set(), cortes = new Set(), espelhos = new Set(), caixas = new Set(), listasL1 = new Set();
       for(const c of CENARIOS_CASCATA){
         for(const tema of ['preta', 'branca']){
           if(tema === 'branca' && c.nome !== 'Gerência') continue;     // o fundo da entrada não muda a gaveta: um cenário basta
@@ -4166,7 +4166,12 @@ describe('Parte N — cascata como antes do ajuste visual, só com a Inter', {sk
             const espelho = await semBarraAntes();
             // Etapa 3 do pacote v3: o conteúdo novo (.v3) fica fora; no front de antes, as linhas e a lista que ele substitui
             const v3 = !!(await novo.page.$('#dCorpo .v3'));
-            const foraNovo = '.v3', foraVelho = v3 ? '.v3, .cLin:not(.off), .cCab, .cCli' : '.v3';
+            // marca C / V (KO, 10/12/2026; autorizado só nas listas das abas Novos Negócios, Todos a Bordo e Prêmia Band): o
+            // cliente numa linha só (.item.l1) fica fora; no front de antes, os .item que ele substitui (a mesma lista)
+            const l1 = !!(await novo.page.$('#dCorpo .item.l1'));
+            const foraNovo = l1 ? '.v3, .item.l1' : '.v3';
+            const foraVelho = (v3 ? '.v3, .cLin:not(.off), .cCab, .cCli' : '.v3') + (l1 ? ', .item' : '');
+            if(l1) listasL1.add(onde.split(' nível')[0].split(' chip')[0]);
             const casc = largura >= 1000 && !!(await novo.page.$('#drw[data-casc]'));
             if(v3) await confereCaixaV3(onde);
             let [a, b] = await Promise.all([novo.page.evaluate(ASSINA_GAVETA, {props: PROPS_CASCATA, fora: foraNovo}),
@@ -4267,6 +4272,11 @@ describe('Parte N — cascata como antes do ajuste visual, só com a Inter', {sk
       // a barra de dias nova (Etapa 6) foi conferida contra o CSS do 0a59eb4 nas três listas e nos estados de cada gaveta
       for(const t of ['volume', 'Visitas de hoje', 'Clientes da base', 'Sem compra hoje', 'Sem compra'])
         assert.ok(espelhos.has(t), `barra de dias de "${t}" não conferida`);
+      // o cliente numa linha só (.item.l1) saiu da comparação SÓ nas listas das abas de incentivo (Novos Negócios e Todos a
+      // Bordo neste cenário; a Prêmia Band é a Parte PC): as do ICS GC, do Volume, da Venda Zero, Base e Sem compra continuam
+      const fora = [...listasL1];
+      assert.ok(fora.some(o => / NOVOS_NEG /.test(o)) && fora.some(o => / INCENTIVO /.test(o)), `listas .l1: ${fora.join(' | ')}`);
+      assert.deepEqual(fora.filter(o => !/ (NOVOS_NEG|INCENTIVO) /.test(o)), [], 'lista .l1 fora das abas de incentivo');
       if(cortes.size) console.log(`# ${largura} px: células com reticências (como antes): ${[...cortes].join(' | ')}`);
     });
   }
@@ -9881,7 +9891,11 @@ describe('Parte AH — botão "Clientes" por agrupador, com busca', {skip: pular
     await page.click('#btnClientes');
     const rotasDe = k => page.evaluate(k => { const b = document.querySelector(`#cliKs .dchip[data-k="${k}"]`); if(!b) return null; b.click();
       document.querySelector('#dLista .dchip[data-d="Todos"]').click();
-      return [...new Set([...document.querySelectorAll('#dLista > .item .sb')].map(s => s.textContent.match(/· rota (\S+)/)[1]))]; }, k);
+      // desde a marca C / V (10/12/2026) a linha do cliente das abas de incentivo não tem a rota: ela sai do PV (.l1Id)
+      const ls = [...document.querySelectorAll('#dLista > .item')];
+      if(!ls.length || !ls.every(el => el.classList.contains('l1'))) return ['sem linha .item.l1'];
+      return [...new Set(ls.map(el => { const pv = el.querySelector('.l1Id').textContent.match(/PV (\S+)/)[1];
+        return rotasListas().find(r => (CLIENT_ROSTER[r] || []).some(c => String(c[0]) === pv)); }))]; }, k);
     const esp = await page.evaluate(() => Object.fromEntries(itensInc().map(k => [k, rotasListas().filter(r => temMetaInc(k, r))])));
     assert.deepEqual(esp['INC HEINEKEN'], ['G211']);
     for(const [k, rs] of Object.entries(esp)){
@@ -17763,6 +17777,254 @@ describe('Parte SG — cards por segmento (mista x segmentada) e a AT fora do "p
         }
       }
       assert.deepEqual(erros, []);
+      await ctx.close();
+    }
+  });
+});
+
+/* ---------- Parte CV — incentivos: marca C / V nos cards e o cliente numa linha só (KO, 10/12/2026) ----------
+   (1) Nas abas Novos Negócios, Todos a Bordo e Prêmia Band, nos escopos com os dois segmentos (os do seletor Mista |
+   Segmentada), cada card tem a marca .cvM ao lado do título: C (cobertura), V (volume), R$ (faturamento), pelo TIPO do item
+   na planilha (recontado aqui pelo segmento_invariantes, sem o front), com title/aria-label; nos outros escopos, nas outras
+   abas e na Executiva, nenhuma. (2) As listas de clientes que abrem dessas três abas (cascata até o cliente e botão
+   Clientes): uma linha por cliente (.item.l1: nome · PV · segmento, sem a rota; os dias na coluna da direita), PV e
+   segmento recontados do CLIENT_ROSTER/SEGS; as listas das outras abas e as gavetas Base/Sem compra com o HTML de sempre.
+   (3) Antes x depois contra a main REF_PRE_MARCA (o mesmo payload): #lista sem a marca, #exec e as outras listas byte a byte;
+   nas listas dos incentivos, os mesmos clientes (PV), na mesma ordem, e os mesmos riscados. (4) 360/390/1000/1440 px. */
+const REF_PRE_MARCA = '60b2966';     // a main de onde a branch saiu (já com o #93)
+const FRONT_PRE_MARCA = (() => { try {
+  const g = a => execSync(`git show ${REF_PRE_MARCA}:frontend/${a}`, {cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore']}).toString();
+  const js = g('js/app.js'), css = g('css/app.css'), html = g('index.html');
+  return {'/index.html': () => html, '/js/app.js': () => js, '/css/app.css': () => css};
+} catch(e) { return null; } })();
+describe('Parte CV — incentivos: marca C / V nos cards e o cliente numa linha só (KO, 10/12/2026)', {skip: pular}, () => {
+  comTrocaPadrao({'/js/caderno_planilha_cv.js': cvSeg});
+  const PLS = SEG.lePlanilhas(DIR_JS, cvSeg);
+  const P_ = nome => JSON.parse(fs.readFileSync(path.join(DADOS[nome], 'payload.json'), 'utf-8'));
+  const INC = ['NOVOS_NEG', 'INCENTIVO', 'PREMIA'];
+  const LETRA = {COBERTURA: 'C', VOLUME: 'V', FATURAMENTO: 'R$'}, NOME = {C: 'Cobertura', V: 'Volume', 'R$': 'Faturamento'};
+  const ESCOPOS = [['dir', {nivel: 'dir'}], [{perfil: 'gc', gc: 'AN'}, {nivel: 'gc', gc: 'AN'}],
+    [{perfil: 'gc', gc: 'AT'}, {nivel: 'gc', gc: 'AT'}], [{perfil: 'gc', gc: 'G1'}, {nivel: 'gc', gc: 'G1'}],
+    [{perfil: 'gc', gc: 'IT+MO'}, {nivel: 'gc', gc: 'IT+MO'}],
+    [{perfil: 'sv', gc: 'AN', sv: 'SV.AN.1'}, {nivel: 'sv', gc: 'AN', sv: 'SV.AN.1'}],
+    [{perfil: 'sv', gc: 'AN', sv: 'SV.AN.2'}, {nivel: 'sv', gc: 'AN', sv: 'SV.AN.2'}],
+    [{perfil: 'rota', gc: 'AN', rota: 'AN11'}, {nivel: 'rota', rota: 'AN11'}]];
+  const leMarcas = page => page.$$eval('#lista .ind', cs => cs.map(c => { const m = c.querySelector('.tit .cvM');
+    return {k: c.dataset.k || c.dataset.incOff || c.dataset.pbOff || null, m: m ? m.dataset.cv : null, txt: m ? m.textContent : null,
+      title: m ? m.title : null, aria: m ? m.getAttribute('aria-label') : null, role: m ? m.getAttribute('role') : null,
+      // a marca fica logo depois do nome (1º nó de texto do título)
+      depois: m ? m.previousSibling && m.previousSibling.nodeType === 3 && m.previousSibling === m.parentNode.firstChild : null}; }));
+  const modos = page => page.$$eval('#abFil .sgB', b => b.map(x => x.dataset.seg));
+  const escolhe = async (page, sg) => { await page.click(`#abFil .sgB[data-seg="${sg}"]`);
+    await page.waitForFunction(v => document.querySelector(`#abFil .sgB[data-seg="${v}"]`).getAttribute('aria-pressed') === 'true', sg); };
+
+  test('(1) marca C / V / R$ nos cards dos incentivos só nos escopos com os dois segmentos, pelo tipo da planilha; nada nas outras abas', async () => {
+    const P = P_('seg'), R = SEG.regras(P, PLS);
+    const {page, ctx, erros} = await abre('seg', {entrar: 'dir'});
+    const tab = [];
+    for(const [entrar, esc] of ESCOPOS){
+      if(entrar !== 'dir') await vaiPara(page, entrar);
+      for(const a of [...INC, 'ICS_GC', 'VOLUME']){
+        await filtra(page, {aba: a});
+        const ms = await modos(page), seletor = INC.includes(a) && R.temSeletor(a, esc);
+        for(const sg of ms.length ? ms : [null]){
+          if(sg) await escolhe(page, sg);
+          const onde = `${JSON.stringify(entrar)} ${a}${sg ? ' ' + sg : ''}`, cs = await leMarcas(page);
+          if(!seletor){ assert.deepEqual(cs.filter(c => c.m), [], `${onde}: marca fora do escopo com os dois segmentos`); continue; }
+          // o esperado (sem o front): os itens do segmento escolhido, na ordem, e a letra pelo tipo deles na planilha
+          const escS = {...esc, seg: sg};
+          const tipos = new Map(R.itens(a, escS).map(d => [d.key, d.tipo]));
+          const e = a === 'PREMIA' ? R.itens('PREMIA', escS).map(d => d.key) : SEG.esperado(P, PLS, a, escS).map(x => x.key);
+          assert.equal(cs.length, e.length, `${onde}: cards`);
+          const n = {C: 0, V: 0, 'R$': 0};
+          cs.forEach((c, i) => {
+            const t = tipos.get(e[i]), L = LETRA[t];
+            assert.ok(L, `${onde} ${e[i]}: tipo ${t}`);
+            // a chave do painel concorda com o tipo da planilha (VOL ... = volume)
+            if(!/^PB /.test(e[i])) assert.equal(/^VOL /.test(e[i]), t === 'VOLUME', `${onde} ${e[i]}`);
+            assert.deepEqual([c.m, c.txt, c.title, c.aria, c.role, c.depois], [L, L, NOME[L], NOME[L], 'img', true], `${onde} ${e[i]}`);
+            n[L]++;
+          });
+          tab.push(`${onde}: ${cs.length} cards · C ${n.C} · V ${n.V} · R$ ${n['R$']}`);
+        }
+      }
+    }
+    await filtra(page, {aba: 'EXEC'});
+    assert.equal(await page.$('.cvM'), null, 'Executiva sem marca');
+    console.log('# marca C / V / R$ por escopo x aba x modo (sintético):\n# ' + tab.join('\n# '));
+    // a AN (os dois segmentos) tem as três letras nos incentivos; a AT (só segmentada) e a G1 (só mista), nenhuma
+    assert.ok(tab.some(t => /"AN"\} NOVOS_NEG SEGMENTADA: .* V [1-9]/.test(t)), 'Novos Negócios segmentado com um item de volume (V)');
+    assert.ok(tab.some(t => /PREMIA .* R\$ [1-9]/.test(t)), 'Prêmia Band com o B2B R$');
+    assert.ok(!tab.some(t => /"(AT|G1)"/.test(t)), 'AT e G1 sem marca');
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  // linhas da lista aberta: {cls, nm, id, bd, txt, umaLinha, rota (pelo .sb, nas linhas de sempre)}
+  const LE_LISTA = () => [...document.querySelectorAll('#dLista > .item')].map(el => {
+    const nm = el.querySelector('.nm'), id = el.querySelector('.l1Id'), l1n = el.querySelector('.l1N');
+    const lh = nm ? parseFloat(getComputedStyle(nm).lineHeight) || nm.getBoundingClientRect().height : 0;
+    return {l1: el.classList.contains('l1'), riscado: el.classList.contains('riscado'), sb: !!el.querySelector('.sb'),
+      nome: nm ? nm.firstChild.textContent.replace(/ $/, '') : '', id: id ? id.textContent : null, bd: el.querySelector('.bd').textContent,
+      online: !!el.querySelector('.tagOnline'), txt: el.textContent,
+      umaLinha: l1n ? l1n.getBoundingClientRect().height <= Math.max(lh, nm.getBoundingClientRect().height) * 1.3 : null,
+      pvAntes: (el.querySelector('.bd').textContent.match(/^PV (\S+)/) || [])[1] || null};
+  });
+  // abre o botão Clientes na aba e devolve, por agrupador, a lista no dia "Todos"
+  const listasDoBotao = async page => {
+    if(await page.$eval('#btnClientes', b => b.hidden)) return {};
+    await page.click('#btnClientes');
+    const ks = await page.$$eval('#cliKs .dchip', b => b.map(x => x.dataset.k)), out = {};
+    for(const k of ks){
+      await page.click(`#cliKs .dchip[data-k="${k}"]`);
+      const t = await page.$('#dLista .dchip[data-d="Todos"]');
+      if(t) await t.click();
+      out[k] = await page.evaluate(LE_LISTA);
+    }
+    await page.keyboard.press('Escape');
+    return out;
+  };
+  // desce a cascata do 1º card de cobertura até a 1ª lista de clientes e a devolve no dia "Todos"
+  const listaDaCascata = async page => {
+    const k = await page.evaluate(() => { const c = [...document.querySelectorAll('#lista .ind[data-k]')].find(c => !c.classList.contains('vol'));
+      return c ? c.dataset.k : null; });
+    if(!k) return null;
+    await page.click(`#lista .ind[data-k="${k}"]`);
+    for(let i = 0; i < 5 && !(await page.$('#dLista')); i++) await page.click('#dCorpo .cLin[data-i]');
+    const t = await page.$('#dLista .dchip[data-d="Todos"]');
+    if(t) await t.click();
+    const l = await page.evaluate(LE_LISTA);
+    await page.keyboard.press('Escape');
+    return {k, l};
+  };
+
+  test('(2) listas dos incentivos: uma linha por cliente (nome · PV · segmento, sem a rota; dias à direita), recontadas do roster; as outras listas de sempre', async () => {
+    const P = P_('seg');
+    const porPv = new Map();
+    for(const [r, cs] of Object.entries(P.CLIENT_ROSTER)) for(const c of cs) porPv.set(String(c[0]), {r, c});
+    const {page, ctx, erros} = await abre('seg', {entrar: {perfil: 'gc', gc: 'AN'}});
+    const tab = [];
+    const confere = (l, onde, incentivo) => {
+      for(const x of l){
+        if(!incentivo){ assert.ok(!x.l1, `${onde}: linha de sempre`); continue; }
+        assert.ok(x.l1 && !x.sb, `${onde}: .item.l1 sem a 2ª linha`);
+        const pv = (x.id.match(/^ · PV (\S+) · /) || [])[1], o = porPv.get(pv);
+        assert.ok(o, `${onde}: PV da linha no roster`);
+        assert.equal(x.id, ` · PV ${o.c[0]} · ${P.SEGS[o.c[2]] || '—'}`, `${onde}: PV e segmento`);
+        assert.equal(x.nome, o.c[1], `${onde}: nome`);
+        assert.equal(x.bd, P.DIAS[o.c[3]] || 'sem agenda', `${onde}: dias de visita à direita`);
+        assert.ok(!/\brota\b/i.test(x.txt), `${onde}: sem a rota no texto`);
+        assert.equal(x.umaLinha, true, `${onde}: uma linha`);
+      }
+    };
+    const CASOS = [[{perfil: 'gc', gc: 'AN'}, 'MISTA'], [{perfil: 'gc', gc: 'AN'}, 'SEGMENTADA'],
+      [{perfil: 'sv', gc: 'AN', sv: 'SV.AN.1'}, null], [{perfil: 'rota', gc: 'AN', rota: 'AN11'}, null]];
+    for(const [entrar, sg] of CASOS){
+      await vaiPara(page, entrar);
+      for(const a of [...INC, 'ICS_GC']){
+        await filtra(page, {aba: a});
+        if(sg && (await modos(page)).length) await escolhe(page, sg);
+        const onde = `${JSON.stringify(entrar)}${sg ? ' ' + sg : ''} ${a}`, inc = INC.includes(a);
+        const bot = await listasDoBotao(page);
+        let linhas = 0, risc = 0;
+        for(const [k, l] of Object.entries(bot)){ confere(l, `${onde} Clientes ${k}`, inc); linhas += l.length; risc += l.filter(x => x.riscado).length; }
+        const casc = await listaDaCascata(page);
+        if(casc) confere(casc.l, `${onde} cascata ${casc.k}`, inc);
+        if(inc) tab.push(`${onde}: ${Object.keys(bot).length} agrupadores, ${linhas} linhas (${risc} riscadas)`);
+      }
+    }
+    // gavetas Base e Sem compra: as de sempre (a 2ª linha com a rota)
+    await vaiPara(page, {perfil: 'sv', gc: 'AN', sv: 'SV.AN.1'});
+    await filtra(page, {aba: 'NOVOS_NEG'});
+    for(const id of ['cBase', 'cSem']){
+      await abreCardTopo(page, id);
+      const l = await page.evaluate(() => [...document.querySelectorAll('#dCorpo .item')].map(el => [el.classList.contains('l1'), !!el.querySelector('.sb')]));
+      // (o sintético compra tudo: a Sem compra pode vir vazia)
+      assert.ok((id === 'cSem' || l.length) && l.every(([l1, sb]) => !l1 && sb), `${id}: lista de sempre`);
+      await page.keyboard.press('Escape');
+    }
+    console.log('# listas dos incentivos (só contagens):\n# ' + tab.join('\n# '));
+    // a Mista tem lista nas três abas e o Novos Negócios em todo caso; Todos a Bordo e Prêmia Band da segmentada só têm
+    // itens de volume (sem lista de clientes: o botão some)
+    assert.equal(tab.length, 12);
+    assert.ok(tab.every(t => !/MISTA|NOVOS_NEG/.test(t) || !/: 0 agrupadores/.test(t)), tab.join(' | '));
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(3) antes x depois contra a main: fora da marca e das listas dos incentivos, byte a byte; nelas, os mesmos clientes e riscados', {skip: !FRONT_PRE_MARCA && `sem o commit ${REF_PRE_MARCA}`}, async () => {
+    const novo = await abre('seg', {entrar: 'dir'}), velho = await abre('seg', {entrar: 'dir', troca: FRONT_PRE_MARCA});
+    const semMarca = page => page.evaluate(() => { const l = document.getElementById('lista').cloneNode(true);
+      l.querySelectorAll('.cvM').forEach(m => m.remove()); return l.innerHTML; });
+    const html = (page, id) => page.$eval(id, el => el.innerHTML);
+    let n = 0, listas = 0;
+    for(const [entrar] of ESCOPOS){
+      for(const x of [novo, velho]) if(entrar !== 'dir') await vaiPara(x.page, entrar);
+      for(const a of [...INC, 'ICS_GC', 'VOLUME']){
+        for(const x of [novo, velho]) await filtra(x.page, {aba: a});
+        const ms = await modos(novo.page);
+        for(const sg of ms.length ? ms : [null]){
+          if(sg) for(const x of [novo, velho]) await escolhe(x.page, sg);
+          const onde = `${JSON.stringify(entrar)} ${a}${sg ? ' ' + sg : ''}`;
+          assert.equal(await semMarca(novo.page), await semMarca(velho.page), `${onde}: #lista sem a marca`);
+          assert.equal(await html(novo.page, '#abaTopo'), await html(velho.page, '#abaTopo'), `${onde}: cabeçalho da aba`);
+          n++;
+          // listas: incentivos = os mesmos clientes (PV, na ordem) e riscados; ICS GC e Volume = o HTML de antes
+          const [bn, bv] = [await listasDoBotao(novo.page), await listasDoBotao(velho.page)];
+          assert.deepEqual(Object.keys(bn), Object.keys(bv), `${onde}: agrupadores do botão`);
+          for(const k of Object.keys(bn)){
+            const pv = l => l.map(x => x.l1 ? x.id.match(/PV (\S+)/)[1] : x.pvAntes);
+            if(INC.includes(a)){
+              assert.deepEqual(pv(bn[k]), pv(bv[k]), `${onde} ${k}: mesmos clientes`);
+              assert.deepEqual(bn[k].map(x => x.riscado), bv[k].map(x => x.riscado), `${onde} ${k}: riscados`);
+              assert.deepEqual(bn[k].map(x => x.online), bv[k].map(x => x.online), `${onde} ${k}: Venda Online`);
+            } else assert.deepEqual(bn[k], bv[k], `${onde} ${k}: lista de sempre`);
+            listas++;
+          }
+        }
+      }
+      for(const x of [novo, velho]) await filtra(x.page, {aba: 'EXEC'});
+      assert.equal(await html(novo.page, '#exec'), await html(velho.page, '#exec'), `${JSON.stringify(entrar)}: Executiva`);
+    }
+    console.log(`# antes x depois contra ${REF_PRE_MARCA}: ${n} telas e ${listas} listas do botão Clientes`);
+    assert.deepEqual([...novo.erros, ...velho.erros], []);
+    await novo.ctx.close(); await velho.ctx.close();
+  });
+
+  test('(4) 360/390/1000/1440 px: nome longo cede (reticências), PV e segmento inteiros; marca sem rolagem lateral nem erro', async () => {
+    for(const largura of [360, 390, 1000, 1440]){
+      const {page, ctx, erros} = await abre('seg', {entrar: {perfil: 'gc', gc: 'AN'}, largura, altura: 800});
+      for(const a of INC){
+        await filtra(page, {aba: a});
+        for(const sg of await modos(page)){
+          await escolhe(page, sg);
+          const r = await page.evaluate(() => ({rola: document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth,
+            marcas: document.querySelectorAll('#lista .cvM').length,
+            fora: [...document.querySelectorAll('#lista .cvM')].filter(m => { const c = m.closest('.ind').getBoundingClientRect(), b = m.getBoundingClientRect();
+              return b.right > c.right + 0.5 || b.left < c.left - 0.5; }).length}));
+          assert.ok(r.rola <= 0 && r.marcas > 0 && !r.fora, `${largura} ${a} ${sg}: ${JSON.stringify(r)}`);
+        }
+      }
+      // um cliente com nome bem longo (fictício) na lista do botão Clientes do Novos Negócios
+      await filtra(page, {aba: 'NOVOS_NEG'});
+      await page.click('#btnClientes');
+      await page.click('#dLista .dchip[data-d="Todos"]');
+      const g = await page.evaluate(() => {
+        const pv = document.querySelector('#dLista .item.l1 .l1Id').textContent.match(/PV (\S+)/)[1];
+        for(const cs of Object.values(CLIENT_ROSTER)) for(const c of cs) if(String(c[0]) === pv) c[1] = 'CLIENTE DE TESTE COM UM NOME MUITO LONGO QUE NAO CABE NA LINHA DA GAVETA LTDA '.repeat(3).trim();
+        pintaClientes();
+        const el = [...document.querySelectorAll('#dLista .item.l1')].find(e => e.querySelector('.l1Id').textContent.includes(`PV ${pv} `));
+        const nm = el.querySelector('.nm'), id = el.querySelector('.l1Id'), l1 = el.querySelector('.l1N'), bd = el.querySelector('.bd');
+        const corpo = document.querySelector('#drw .corpo');
+        return {corta: nm.scrollWidth > nm.clientWidth && getComputedStyle(nm).textOverflow === 'ellipsis',
+          idInteiro: id.scrollWidth <= id.clientWidth + 1 && id.getBoundingClientRect().right <= l1.getBoundingClientRect().right + 1,
+          bdInteiro: bd.getBoundingClientRect().right <= el.getBoundingClientRect().right,
+          umaLinha: l1.getBoundingClientRect().height < 24, rolaGaveta: corpo.scrollWidth - corpo.clientWidth,
+          rola: document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth};
+      });
+      assert.deepEqual(g, {corta: true, idInteiro: true, bdInteiro: true, umaLinha: true, rolaGaveta: 0, rola: 0}, `${largura} px`);
+      await page.keyboard.press('Escape');
+      assert.deepEqual(erros, [], `${largura} px`);
       await ctx.close();
     }
   });
