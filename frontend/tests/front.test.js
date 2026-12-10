@@ -2994,7 +2994,7 @@ describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
     // desde a Etapa 5 a Executiva é a primeira aba da barra (Parte W); Todos a Bordo continua ao lado de Novos Negócios
     assert.deepEqual(await page.$$eval('.tab', ts => ts.map(t => [t.dataset.g, t.textContent])),
                      [['EXEC', 'Diretoria'], ['VOLUME', 'Volume'], ['ICS_GC', 'ICS GC'], ['NOVOS_NEG', 'Novos Negócios'],
-                      ['INCENTIVO', 'Todos a Bordo'], ['PREMIA', 'Prêmia Band']]);
+                      ['INCENTIVO', 'Todos a Bordo'], ['PREMIA', 'Prêmia Band'], ['ANALISES', 'Análises']]);   // Análises: só Diretoria (Parte DA)
     assert.equal(await page.getAttribute('.tab[data-g="INCENTIVO"]', 'aria-label'), 'Todos a Bordo');
     const ics = await page.evaluate(() => { document.querySelector('.tab[data-g="ICS_GC"]').click();
       return [...document.querySelectorAll('#lista .ind .tit')].map(t => t.textContent); });
@@ -15561,7 +15561,8 @@ describe('Parte AW — Prioridades de hoje em caixas (Back Office e Executiva)',
   };
   const confere = async (page, P, e, raiz, onde) => {
     const cx = await caixasDe(page, raiz);
-    const {dif, x} = PRIO_INV.compara(P, e, cx);
+    // a Executiva não desenha a caixa ESTRUTURA (KO, 10/12/2026); o Back Office continua com ela
+    const {dif, x} = PRIO_INV.compara(P, e, cx, {semEstrutura: raiz === '#exPrio'});
     assert.deepEqual(dif, [], `${onde}: ${dif.join(' | ')}`);
     return {cx, x};
   };
@@ -15604,11 +15605,13 @@ describe('Parte AW — Prioridades de hoje em caixas (Back Office e Executiva)',
     for(const g of gcs){
       await boEm(bo.page, {gc: g});
       const cx = (await confere(bo.page, P, {nivel: 'gc', gcs: [g]}, '#bosPrioridades', `BO GC.${g}`)).cx;
-      assert.deepEqual(tira(cx), tira(exec[g]), `GC.${g}: Back Office x Executiva`);
+      // o Back Office = a Executiva + a ESTRUTURA (que só ele mostra), na mesma ordem e com a mesma numeração
+      const semEst = c => tira(c.filter(x => x.id !== 'estrutura'));
+      assert.deepEqual(semEst(cx), tira(exec[g]), `GC.${g}: Back Office x Executiva`);
       const sv = Object.keys(exec).find(k => k.startsWith(`SV.${g}.`));
       await boEm(bo.page, {sv});
       const cs = (await confere(bo.page, P, {nivel: 'sv', gcs: [g], sv}, '#bosPrioridades', `BO ${sv}`)).cx;
-      assert.deepEqual(tira(cs), tira(exec[sv]), `${sv}: Back Office x Executiva`);
+      assert.deepEqual(semEst(cs), tira(exec[sv]), `${sv}: Back Office x Executiva`);
     }
     assert.deepEqual(erros, []); assert.deepEqual(bo.erros, []);
     await bo.ctx.close();
@@ -15665,7 +15668,8 @@ describe('Parte AW — Prioridades de hoje em caixas (Back Office e Executiva)',
     };
     for(const p of ps){
       const b = `#exPrio [data-prio="${p.id}"] .prIr`;
-      if(p.id === 'estrutura'){ assert.equal(await page.$(b), null, 'estrutura sem link'); continue; }
+      // a ESTRUTURA não aparece na Executiva (só no Back Office, KO 10/12/2026)
+      if(p.id === 'estrutura'){ assert.equal(await page.$('#exPrio [data-prio="estrutura"]'), null, 'Executiva sem a estrutura'); continue; }
       await page.click(b); await espera(p);
       await page.focus(b);
       assert.equal(await page.evaluate(() => document.activeElement.classList.contains('prIr')), true, `${p.id}: focável`);
@@ -18343,6 +18347,260 @@ describe('Parte VCI — gavetas dos itens de volume dos incentivos abrindo nos c
         uma: [...document.querySelectorAll('#dLista .cCli.vci .vciN')].every(e => e.getBoundingClientRect().height < 24)}));
       assert.ok(m.n > 0 && m.doc <= 0 && m.drw <= 0 && m.uma, `${largura} px: ${JSON.stringify(m)}`);
       assert.deepEqual(erros, [], `${largura} px`);
+      await ctx.close();
+    }
+  });
+});
+
+/* ---------- Parte DA — Diretoria: item "Análises" no menu e a prioridade ESTRUTURA só no Back Office (KO, 10/12/2026) ----------
+   (1) o item "Análises" só no perfil Diretoria (os 5 perfis); (2) cada uma das três telas (Análise sem compra, Fechamentos,
+   Estrutura comercial) = a mesma tela do Back Office para staff com a mesma gerência: HTML do #bosCorpo, a faixa de filtros
+   (fora o title da gerência, que diz onde ela se escolhe) e as abas do Excel; com supervisão e rota na faixa também;
+   (3) o Excel baixado = o do Back Office, célula a célula; (4) o fechamentos.json só é buscado ao abrir a tela Fechamentos,
+   a tela escolhida fica ao sair e voltar, a página sai do DOM ao trocar de aba; (5) "Todas as gerências": o seletor da barra
+   (as 16 na ordem do painel, padrão = a 1ª com dados) e, com uma gerência no filtro, a dela; (6) antes x depois contra a main
+   (b10bc9e): Executiva fora das prioridades, as caixas = as de antes sem a ESTRUTURA (numeração contínua), as abas, o painel
+   lateral fora do item novo e o Resumo do Back Office byte a byte; (7) 360/390/1000/1440 px sem rolagem lateral nem erro. */
+const REF_PRE_ANA = 'b10bc9e';
+const FRONT_PRE_ANA = (() => {
+  try {
+    const arq = f => execSync(`git show ${REF_PRE_ANA}:frontend/${f}`, {cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore']}).toString();
+    const fs_ = ['index.html', 'css/app.css', 'js/app.js', 'js/backoffice_staff.js'].map(f => [f, arq(f)]);
+    return Object.fromEntries(fs_.map(([f, t]) => ['/' + f, () => t]));
+  } catch(e) { return null; }
+})();
+const TELAS_ANA_T = ['semcompra', 'fechamentos', 'estrutura'];
+// o que as duas páginas têm de comparar: o corpo da tela e a faixa (sem o title do chip da gerência)
+const LE_TELA_ANA = () => ({corpo: document.getElementById('bosCorpo').innerHTML, tela: document.getElementById('bosCorpo').dataset.tela,
+  faixa: document.getElementById('bosFaixa').innerHTML.replace(/(<span class="bosFGc" title=")[^"]*"/, '$1"')});
+const prontaTela = (page, t) => page.waitForFunction(t => { const c = document.getElementById('bosCorpo');
+  return !!c && c.dataset.tela === t && (t !== 'fechamentos' || !!c.querySelector('.fchAbas, #fchAviso:not(.fchCarga)')); }, t);
+async function vaiAnalises(page, tela){
+  await page.click('.tab[data-g="ANALISES"]');
+  await page.waitForSelector('#ana .anaB');
+  if(tela && await page.getAttribute(`.anaB[data-ana="${tela}"]`, 'aria-pressed') !== 'true') await page.click(`.anaB[data-ana="${tela}"]`);
+  if(tela) await prontaTela(page, tela);
+}
+const dgcDir = (page, g) => page.evaluate(g => { sel = {...sel, dgc: g}; render(); }, g);
+async function boTela(page, {gc, tela, sv = ''}){
+  if(gc && await page.inputValue('#bosGcMenu') !== 'gc:' + gc){
+    await page.selectOption('#bosGcMenu', 'gc:' + gc); await page.waitForFunction(g => BOS.estado().gc === g, gc); }
+  await page.evaluate(t => BOS.vai(t), tela);
+  await prontaTela(page, tela);
+  if(await page.inputValue('#bosSv') !== sv){ await page.selectOption('#bosSv', sv); await page.waitForFunction(v => BOS.estado().sv === v, sv); }
+  await prontaTela(page, tela);
+}
+const xlsxNaPagina = async page => {
+  await page.unroute(/cdnjs\.cloudflare\.com/);
+  await page.route(/cdnjs\.cloudflare\.com\/.*exceljs/, r => r.fulfill({status: 200, contentType: 'text/javascript',
+    headers: {'access-control-allow-origin': '*'}, body: fs.readFileSync(LIB_XLSX.arq)}));
+};
+const celulasXlsx = async page => {
+  await page.waitForFunction(() => !document.getElementById('bosXlsx').disabled);
+  const [d] = await Promise.all([page.waitForEvent('download'), page.click('#bosXlsx')]);
+  const wb = new LIB_XLSX.mod.Workbook(); await wb.xlsx.load(fs.readFileSync(await d.path()));
+  return {arq: d.suggestedFilename(), abas: wb.worksheets.map(w => { const l = []; w.eachRow({includeEmpty: true}, r => l.push(r.values.slice(1)));
+    return [w.name, l]; })};
+};
+
+describe('Parte DA — Diretoria: item "Análises" e a prioridade ESTRUTURA só no Back Office', {skip: pular}, () => {
+  const abreBoDa = (gc, op = {}) => abre('prio', {entrar: {perfil: 'bo', gc, tela: null}, aba: null, largura: 1440, altura: 900, ...op});
+
+  test('(1) o item "Análises" só no perfil Diretoria (5 perfis), depois das abas de sempre, com ícone; no celular, na barra que rola', async () => {
+    const vis = page => page.evaluate(() => { const t = document.querySelector('.tab[data-g="ANALISES"]');
+      return !!t && !t.hidden && !!t.offsetParent; });
+    for(const [entrar, esperado] of [['dir', true], [{perfil: 'gc', gc: 'G2'}, false], [{perfil: 'gc', gc: 'IT+MO'}, false],
+        [{perfil: 'sv', gc: 'G2', sv: '1'}, false], [{perfil: 'rota', gc: 'G2', rota: 'G211'}, false], [{perfil: 'bo', gc: 'G2', tela: null}, false]]){
+      const {page, ctx, erros} = await abre('prio', {entrar, aba: null, largura: 1440, altura: 900});
+      assert.equal(await vis(page), esperado, JSON.stringify(entrar));
+      if(esperado){
+        const t = await page.evaluate(() => { const ts = [...document.querySelectorAll('.tab')].filter(t => !t.hidden);
+          const a = document.querySelector('.tab[data-g="ANALISES"]');
+          return {ultima: ts[ts.length - 1] === a, txt: a.textContent, ico: !!a.querySelector('svg.ico'), title: a.title,
+            role: a.getAttribute('role')}; });
+        assert.deepEqual(t, {ultima: true, txt: 'Análises', ico: true, title: 'Análises', role: 'tab'});
+      }
+      assert.deepEqual(erros, [], JSON.stringify(entrar));
+      await ctx.close();
+    }
+    // celular: a aba fica na faixa que rola de lado e, aberta, à vista
+    const {page, ctx, erros} = await abre('prio', {entrar: 'dir', aba: null, largura: 390, altura: 844});
+    await vaiAnalises(page, 'semcompra');
+    const g = await page.evaluate(() => { const t = document.querySelector('.tab.on'), b = t.parentNode.getBoundingClientRect(),
+      r = t.getBoundingClientRect(); return {g: t.dataset.g, dentro: r.left >= b.left - 1 && r.right <= b.right + 1,
+      sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth}; });
+    assert.deepEqual([g.g, g.dentro], ['ANALISES', true]);
+    assert.ok(g.sw <= g.cw, 'celular: rolagem lateral');
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(2) cada tela = a do Back Office com a mesma gerência (G2, AT, IT; filtro da Diretoria e o seletor de "Todas"): corpo, faixa e abas do Excel; também com uma supervisão', async () => {
+    const d = await abre('prio', {entrar: 'dir', aba: null, largura: 1440, altura: 900});
+    const bo = await abreBoDa('G2');
+    const gcs = ['G2', 'AT', 'IT'];
+    const P = await d.page.evaluate(() => P), tab = [];
+    for(const g of gcs){
+      assert.ok(P.DATA[g], `${g} no sintético`);
+      for(const modo of ['filtro', 'seletor']){
+        await dgcDir(d.page, modo === 'filtro' ? g : '');
+        await vaiAnalises(d.page);
+        if(modo === 'seletor'){ await d.page.selectOption('#anaGc', g); }
+        for(const tela of TELAS_ANA_T){
+          for(const sv of ['', Object.keys(P.DATA[g]).sort()[0]]){
+            await vaiAnalises(d.page, tela);
+            if(await d.page.inputValue('#bosSv') !== sv){ await d.page.selectOption('#bosSv', sv);
+              await d.page.waitForFunction(v => BOS.estadoDir().sv === v, sv); await prontaTela(d.page, tela); }
+            await boTela(bo.page, {gc: g, tela, sv});
+            const [a, b] = [await d.page.evaluate(LE_TELA_ANA), await bo.page.evaluate(LE_TELA_ANA)];
+            const onde = `${g} ${modo} ${tela} ${sv || 'GC'}`;
+            assert.equal(a.tela, tela, onde);
+            assert.equal(a.corpo, b.corpo, `${onde}: corpo`);
+            assert.equal(a.faixa, b.faixa, `${onde}: faixa`);
+            assert.deepEqual(await d.page.evaluate(() => BOS.abasDir()), await bo.page.evaluate(() => BOS.abasDe(false)), `${onde}: Excel`);
+            assert.equal(await d.page.evaluate(() => BOS.estadoDir().gc), g, `${onde}: gerência`);
+            tab.push(onde);
+          }
+        }
+      }
+    }
+    console.log(`# DA (2): ${tab.length} telas iguais às do Back Office`);
+    assert.deepEqual([...d.erros, ...bo.erros], []);
+    await d.ctx.close(); await bo.ctx.close();
+  });
+
+  test('(3) o Excel da tela, baixado: o mesmo arquivo do Back Office (nome, abas e células), nas três telas', {skip: !LIB_XLSX && 'sem exceljs'}, async () => {
+    const d = await abre('prio', {entrar: 'dir', aba: null, largura: 1440, altura: 900});
+    const bo = await abreBoDa('G2');
+    for(const pg of [d, bo]) await xlsxNaPagina(pg.page);
+    await dgcDir(d.page, 'G2');
+    for(const tela of TELAS_ANA_T){
+      await vaiAnalises(d.page, tela);
+      await boTela(bo.page, {gc: 'G2', tela});
+      const [a, b] = [await celulasXlsx(d.page), await celulasXlsx(bo.page)];
+      assert.equal(a.arq, b.arq, tela);
+      assert.deepEqual(a.abas, b.abas, `${tela}: abas e células`);
+      assert.ok(a.abas.length >= 2 && a.abas[a.abas.length - 1][0] === 'Metadados', tela);
+    }
+    assert.deepEqual([...d.erros, ...bo.erros], []);
+    await d.ctx.close(); await bo.ctx.close();
+  });
+
+  test('(4) só carrega ao clicar: o fechamentos.json na 1ª abertura da tela Fechamentos; a tela fica ao sair e voltar; a página sai do DOM', async () => {
+    const {page, ctx, erros} = await abre('prio', {entrar: 'dir', aba: null, largura: 1440, altura: 900});
+    let pedidos = 0;
+    page.on('request', r => { if(/\/data\/fechamentos\.json/.test(r.url())) pedidos++; });
+    const exec0 = await execHtml(page);
+    for(const a of ['VOLUME', 'ICS_GC', 'EXEC']) await vaiAba(page, a);
+    await vaiAnalises(page, 'semcompra');
+    await vaiAnalises(page, 'estrutura');
+    assert.equal(pedidos, 0, 'sem pedido antes da tela Fechamentos');
+    await vaiAnalises(page, 'fechamentos');
+    assert.equal(pedidos, 1, 'um pedido ao abrir Fechamentos');
+    // sair: a página sai, o painel volta como estava
+    await vaiAba(page, 'EXEC');
+    assert.equal(await page.$('#ana'), null, 'Análises fora do DOM');
+    assert.equal(await page.$('#bosCorpo'), null);
+    assert.equal(await page.isVisible('#abaTopo'), true);
+    assert.equal(await execHtml(page), exec0, 'Executiva igual depois de voltar');
+    // voltar: a tela escolhida continua a Fechamentos, sem novo pedido
+    await page.click('.tab[data-g="ANALISES"]');
+    await prontaTela(page, 'fechamentos');
+    assert.equal(await page.getAttribute('.anaB[data-ana="fechamentos"]', 'aria-pressed'), 'true');
+    assert.equal(pedidos, 1, 'o arquivo já carregado');
+    // a casa e a entrada de novo (Diretoria): o painel abre na Executiva, sem a página
+    await vaiPara(page, 'dir', null);
+    assert.equal(await page.evaluate(() => aba), 'EXEC');
+    assert.equal(await page.$('#ana'), null);
+    // a sessão guardada não mudou de forma (o item não é guardado)
+    const s = await page.evaluate(() => JSON.parse(localStorage.getItem('drotas_sessao')));
+    assert.equal(s.perfil, 'dir');
+    assert.ok(!Object.keys(s).some(k => /ana|tela/i.test(k)), Object.keys(s).join());
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(5) "Todas as gerências": seletor com as 16 na ordem do painel (sem dados = desabilitada), padrão a 1ª com dados; com uma gerência no filtro, sem seletor', async () => {
+    const {page, ctx, erros} = await abre('semdados', {entrar: 'dir', aba: null, largura: 1440, altura: 900});
+    await vaiAnalises(page, 'estrutura');
+    const r = await page.evaluate(() => ({vis: !document.getElementById('anaGcBox').hidden,
+      ops: [...document.querySelectorAll('#anaGc option')].map(o => [o.value, o.disabled]), v: document.getElementById('anaGc').value,
+      esp: todasGcs().map(g => [g, !DATA[g]]), pri: primeiraGc(), gc: BOS.estadoDir().gc}));
+    assert.equal(r.vis, true);
+    assert.deepEqual(r.ops, r.esp);
+    assert.ok(r.ops.some(o => o[1]), 'alguma desabilitada no "semdados"');
+    assert.deepEqual([r.v, r.gc], [r.pri, r.pri]);
+    const g = r.esp.filter(o => !o[1])[1][0];
+    await dgcDir(page, g);
+    await prontaTela(page, 'estrutura');
+    assert.equal(await page.isVisible('#anaGcBox'), false, 'com gerência no filtro, sem seletor');
+    assert.equal(await page.evaluate(() => BOS.estadoDir().gc), g);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(6) antes x depois (main b10bc9e): Executiva fora das prioridades, caixas sem a ESTRUTURA, abas, painel lateral e Back Office iguais', {skip: !FRONT_PRE_ANA && `sem o commit ${REF_PRE_ANA}`}, async () => {
+    const caixas = page => page.evaluate(() => [...document.querySelectorAll('#exPrio .prCx')].map(c => ({id: c.dataset.prio,
+      n: c.dataset.n, cat: c.dataset.cat, html: c.innerHTML.replace(/<span class="prN">\d+<\/span>/, '')})));
+    const lado = page => page.evaluate(() => { const c = document.querySelector('.lado').cloneNode(true);
+      const a = c.querySelector('.tab[data-g="ANALISES"]'); if(a) a.remove();
+      return c.innerHTML.replace(/\s*<!-- Análises[^>]*-->/, '').replace(/\n\s*\n/g, '\n'); });
+    let n = 0, comEst = 0;
+    for(const [nome, entrar] of [['prio', 'dir'], ['prio', {perfil: 'gc', gc: 'G2'}], ['grupo', {perfil: 'gc', gc: 'IT+MO'}],
+        ['prio', {perfil: 'sv', gc: 'G2', sv: '2'}], ['prio', {perfil: 'rota', gc: 'G2', rota: 'G211'}], ['priofech', 'dir'], ['priosab', {perfil: 'gc', gc: 'G2'}]]){
+      const [novo, velho] = [await abre(nome, {entrar, aba: 'EXEC', largura: 1440, altura: 900}),
+                             await abre(nome, {entrar, aba: 'EXEC', largura: 1440, altura: 900, troca: FRONT_PRE_ANA})];
+      const onde = `${nome} ${entrar.perfil || entrar}`;
+      const escs = entrar === 'dir' ? [''].concat(await novo.page.evaluate(() => gcsComDados())) : [null];
+      for(const g of escs){
+        if(g !== null) for(const {page} of [novo, velho]) await dgcDir(page, g);
+        const o = `${onde} ${g || ''}`;
+        assert.equal(await execHtml(novo.page), await execHtml(velho.page), `${o}: Executiva fora das prioridades`);
+        const [cn, cv] = [await caixas(novo.page), await caixas(velho.page)];
+        if(cv.some(c => c.id === 'estrutura')) comEst++;
+        const sem = cv.filter(c => c.id !== 'estrutura');
+        assert.deepEqual(cn.map(c => c.id), sem.map(c => c.id), `${o}: caixas`);
+        assert.deepEqual(cn.map(c => c.n), sem.map((c, i) => String(i + 1)), `${o}: numeração contínua`);
+        assert.deepEqual(cn.map(c => [c.cat, c.html]), sem.map(c => [c.cat, c.html]), `${o}: texto das caixas`);
+        n++;
+      }
+      assert.equal(await lado(novo.page), await lado(velho.page), `${onde}: painel lateral fora do item novo`);
+      for(const a of ['VOLUME', 'ICS_GC', 'NOVOS_NEG']){
+        for(const {page} of [novo, velho]) await vaiAba(page, a);
+        assert.equal(await novo.page.innerHTML('#lista'), await velho.page.innerHTML('#lista'), `${onde}: ${a}`);
+        assert.equal(await novo.page.innerHTML('#abaTopo'), await velho.page.innerHTML('#abaTopo'), `${onde}: ${a} cabeçalho`);
+      }
+      assert.deepEqual([...novo.erros, ...velho.erros], []);
+      await novo.ctx.close(); await velho.ctx.close();
+    }
+    assert.ok(comEst > 0, 'algum escopo com a ESTRUTURA na main');
+    // Back Office: o Resumo (com a ESTRUTURA) e as três telas byte a byte
+    const [novo, velho] = [await abreBoDa('G2'), await abreBoDa('G2', {troca: FRONT_PRE_ANA})];
+    for(const tela of ['resumo', ...TELAS_ANA_T]) for(const sv of ['', 'SV.G2.2']){
+      for(const {page} of [novo, velho]) await boTela(page, {gc: 'G2', tela, sv});
+      assert.equal(await novo.page.innerHTML('#bosCorpo'), await velho.page.innerHTML('#bosCorpo'), `BO ${tela} ${sv}`);
+      assert.equal(await novo.page.innerHTML('#bosFaixa'), await velho.page.innerHTML('#bosFaixa'), `BO ${tela} ${sv}: faixa`);
+    }
+    await boTela(novo.page, {gc: 'G2', tela: 'resumo', sv: 'SV.G2.2'});
+    assert.ok(await novo.page.$('#bosPrioridades [data-prio="estrutura"]'), 'BO SV.G2.2: a ESTRUTURA continua');
+    console.log(`# DA (6): ${n} Executivas iguais fora das prioridades; ${comEst} escopos tinham a ESTRUTURA na main`);
+    assert.deepEqual([...novo.erros, ...velho.erros], []);
+    await novo.ctx.close(); await velho.ctx.close();
+  });
+
+  test('(7) 360/390/1000/1440 px, painel aberto e recolhido: as três telas sem rolagem lateral nem erro no console', async () => {
+    for(const largura of [360, 390, 1000, 1440]) for(const rec of largura >= 1000 ? [false, true] : [false]){
+      const {page, ctx, erros} = await abre('prio', {entrar: 'dir', aba: null, largura, altura: 900});
+      if(rec) await page.click('#ladoMenu');
+      for(const tela of TELAS_ANA_T){
+        await vaiAnalises(page, tela);
+        const onde = `${largura}${rec ? ' recolhido' : ''} ${tela}`;
+        assert.ok(await semRolagemLateral(page), `${onde}: rolagem lateral`);
+        const b = await page.evaluate(() => { const r = document.getElementById('anaBarra').getBoundingClientRect();
+          return r.right <= document.documentElement.clientWidth + 1 && r.width > 0; });
+        assert.ok(b, `${onde}: barra à vista`);
+      }
+      assert.deepEqual(erros, [], `${largura}`);
       await ctx.close();
     }
   });

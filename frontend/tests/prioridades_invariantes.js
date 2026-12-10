@@ -18,6 +18,8 @@
        em dia não útil, do mês) e as 3 maiores; a Neutraliza à parte; o 1º item do ICS GC fora do ritmo e quanto falta;
        a unidade da atenção com "x de n"; as rotas sem vendedor da estrutura (na Diretoria, a contagem).
 
+   Na aba Executiva a caixa ESTRUTURA não aparece (KO, 10/12/2026): compara(..., {semEstrutura: true}).
+
    Nada daqui imprime nome ou código de cliente: só totais e códigos de gerência, supervisão e rota. */
 'use strict';
 
@@ -115,8 +117,11 @@ const LE_CAIXAS = raiz => {
 };
 
 /* comparação: lista de diferenças (vazia = tudo certo) */
-function compara(P, e, caixas){
-  const x = esperado(P, e), dif = [], ok = (c, m) => { if(!c) dif.push(m); };
+/* op.semEstrutura (aba Executiva, desde 10/12/2026, KO): a caixa ESTRUTURA fica só no Back Office; a Executiva mostra as
+   outras, na mesma ordem, renumeradas 1..n */
+function compara(P, e, caixas, op = {}){
+  const x = esperado(P, e).filter(p => !op.semEstrutura || p.id !== 'estrutura').map((p, i) => ({...p, ordem: i + 1}));
+  const dif = [], ok = (c, m) => { if(!c) dif.push(m); };
   if(!caixas){ dif.push('sem o bloco das prioridades'); return {dif, x}; }
   ok(caixas.map(c => c.id).join() === x.map(p => p.id).join(), `(1) prioridades ${caixas.map(c => c.id)} x ${x.map(p => p.id)}`);
   caixas.forEach((c, i) => { ok(c.n === i + 1, `(1) numeração ${c.id}`);

@@ -3504,7 +3504,8 @@ describe('Prioridades de hoje com dado real', {skip: pular}, () => {
     const linhas = [], vistos = {};
     const confere = async (page, e, raiz, onde) => {
       const cx = await caixas(page, raiz);
-      const {dif, x} = PRIO_INV.compara(P, e, cx);
+      // a Executiva não desenha a caixa ESTRUTURA (KO, 10/12/2026); o Back Office continua com ela
+      const {dif, x} = PRIO_INV.compara(P, e, cx, {semEstrutura: raiz === '#exPrio'});
       assert.deepEqual(dif, [], `${onde}: ${dif.join(' | ')}`);
       return {cx, x};
     };
@@ -3538,11 +3539,12 @@ describe('Prioridades de hoje com dado real', {skip: pular}, () => {
     for(const g of GCS){
       await naFaixa(bo.page, {gc: g});
       r = await confere(bo.page, {nivel: 'gc', gcs: [g]}, '#bosPrioridades', 'BO GC.' + g);
-      assert.deepEqual(tira(r.cx), tira(vistos['GC.' + g]), `GC.${g}: Back Office x Executiva`);
+      const semEst = c => tira(c.filter(x => x.id !== 'estrutura'));
+      assert.deepEqual(semEst(r.cx), tira(vistos['GC.' + g]), `GC.${g}: Back Office x Executiva`);
       const sv = primeiraSv(g);
       await naFaixa(bo.page, {sv});
       r = await confere(bo.page, {nivel: 'sv', gcs: [g], sv}, '#bosPrioridades', 'BO ' + sv);
-      assert.deepEqual(tira(r.cx), tira(vistos[sv]), `${sv}: Back Office x Executiva`);
+      assert.deepEqual(semEst(r.cx), tira(vistos[sv]), `${sv}: Back Office x Executiva`);
     }
     console.log(`# Prioridades de hoje, dado real (${P.FECHAMENTO ? 'fechamento ' + P.MES_LABEL : 'dia útil ' + P.DIA_HOJE + '/' +
       P.TOTAL_DIAS_UTEIS}${!P.FECHAMENTO && P.DIA_HOJE === P.DIA_ONTEM ? ', dia não útil' : ''}); Back Office = Executiva em ` +
@@ -4743,5 +4745,181 @@ describe('Caderno sem a coluna R. M.A com dado real (09/12/2026)', {skip: pular}
     console.log('# | rota do vendedor | papel | gc | segmento | folhas | clientes | células do placar |');
     console.log('# |---|---|---|---|---|---|---|');
     for(const l of linhasCv) console.log(`# | ${[l.rota, l.papel, l.gc, l.seg, l.folhas, l.clientes, l.celulas].join(' | ')} |`);
+  });
+});
+
+/* Análises da Diretoria e a prioridade ESTRUTURA só no Back Office, com dado real (KO, 10/12/2026; as mesmas checagens da
+   Parte DA do front.test.js):
+   (a) na Diretoria, G2, AT e IT (pelo filtro da Diretoria; a G2 também pelo seletor de "Todas"): cada uma das três telas
+       (Análise sem compra, Fechamentos, Estrutura comercial), na gerência e na 1ª supervisão, = a mesma tela do Back Office
+       com a mesma gerência (HTML do #bosCorpo, a faixa sem o title da gerência e as abas do Excel) e o Excel baixado igual
+       célula a célula (com o exceljs); nenhuma das três sabe mostrar a BAND (são por gerência no Back Office);
+   (b) prioridades da Executiva: na Diretoria, cada gerência, IT+MO e a 1ª supervisão de cada gerência, as caixas = as da
+       main sem a ESTRUTURA (texto e ordem, numeração contínua); o Back Office continua com ela; tabela de onde ela aparecia;
+   (c) antes x depois contra a main (b10bc9e): Executiva fora das prioridades, painel lateral fora do item novo; painel lateral
+       da Diretoria sem rolagem em 1920x1080/1440x900/1366x768/1280x720 aberto e recolhido; as três telas em 360/390/1000/1440
+       px sem rolagem lateral nem erro no console. Só códigos e contagens. */
+describe('Análises da Diretoria e a ESTRUTURA só no Back Office, com dado real (KO, 10/12/2026)', {skip: pular}, () => {
+  const P = JSON.parse(fs.readFileSync(PAYLOAD, 'utf-8'));
+  const GCS = (P.GC_ATIVAS || []).filter(g => P.DATA[g]);
+  const REF = 'b10bc9e';
+  const FRONT_PRE = (() => { try {
+    const arq = f => execSync(`git show ${REF}:frontend/${f}`, {cwd: path.resolve(FRONT, '..'), stdio: ['ignore', 'pipe', 'ignore']}).toString();
+    return Object.fromEntries(['index.html', 'css/app.css', 'js/app.js', 'js/backoffice_staff.js'].map(f => { const t = arq(f); return ['/' + f, () => t]; }));
+  } catch(e) { return null; } })();
+  const TELAS = ['semcompra', 'fechamentos', 'estrutura'];
+  const primeiraSv = g => Object.keys(P.DATA[g]).filter(sv => Object.keys(P.DATA[g][sv]).some(r =>
+    !(P.NEUTRALIZA_ROTAS || []).includes(r) && !(P.VIRTUAIS_ROTAS || []).includes(r) && !(P.EVENTUAIS_ROTAS || []).includes(r)))
+    .sort((a, b) => a.localeCompare(b, 'pt-BR', {numeric: true}))[0];
+  const LE = () => ({corpo: document.getElementById('bosCorpo').innerHTML, tela: document.getElementById('bosCorpo').dataset.tela,
+    faixa: document.getElementById('bosFaixa').innerHTML.replace(/(<span class="bosFGc" title=")[^"]*"/, '$1"')});
+  const pronta = (page, t) => page.waitForFunction(t => { const c = document.getElementById('bosCorpo');
+    return !!c && c.dataset.tela === t && (t !== 'fechamentos' || !!c.querySelector('.fchAbas, #fchAviso:not(.fchCarga)')); }, t, {timeout: 60000});
+  const ana = async (page, tela) => {
+    await page.click('.tab[data-g="ANALISES"]'); await page.waitForSelector('#ana .anaB');
+    if(await page.getAttribute(`.anaB[data-ana="${tela}"]`, 'aria-pressed') !== 'true') await page.click(`.anaB[data-ana="${tela}"]`);
+    await pronta(page, tela);
+  };
+  const svAna = async (page, tela, sv) => { if(await page.inputValue('#bosSv') !== sv){ await page.selectOption('#bosSv', sv);
+    await page.waitForFunction(v => BOS.estadoDir().sv === v, sv); await pronta(page, tela); } };
+  const boTela = async (page, gc, tela, sv) => {
+    if(await page.inputValue('#bosGcMenu') !== 'gc:' + gc){ await page.selectOption('#bosGcMenu', 'gc:' + gc);
+      await page.waitForFunction(g => BOS.estado().gc === g, gc); }
+    await page.evaluate(t => BOS.vai(t), tela); await pronta(page, tela);
+    if(await page.inputValue('#bosSv') !== sv){ await page.selectOption('#bosSv', sv); await page.waitForFunction(v => BOS.estado().sv === v, sv); }
+    await pronta(page, tela);
+  };
+  const dgc = (page, g) => page.evaluate(g => { sel = {...sel, dgc: g}; render(); }, g);
+  const xlsx = async page => {
+    await page.unroute(/cdnjs\.cloudflare\.com/);
+    await page.route(/cdnjs\.cloudflare\.com\/.*exceljs/, r => r.fulfill({status: 200, contentType: 'text/javascript',
+      body: fs.readFileSync(LIB_XLSX_REAL.arq), headers: {'access-control-allow-origin': '*'}}));
+  };
+  const celulas = async page => {
+    await page.waitForFunction(() => !document.getElementById('bosXlsx').disabled);
+    const [d] = await Promise.all([page.waitForEvent('download', {timeout: 120000}), page.click('#bosXlsx')]);
+    const wb = new LIB_XLSX_REAL.mod.Workbook(); await wb.xlsx.load(fs.readFileSync(await d.path()));
+    return {arq: d.suggestedFilename(), abas: wb.worksheets.map(w => { const l = []; w.eachRow({includeEmpty: true}, r => l.push(r.values.slice(1)));
+      return [w.name, l]; })};
+  };
+
+  test('(a) G2, AT e IT: as três telas das Análises = as do Back Office (corpo, faixa, abas do Excel e o arquivo baixado)', async () => {
+    const d = await abre(1440), bo = await abre(1440);
+    await entra(d.page, {perfil: 'dir'});
+    await entra(bo.page, {perfil: 'bo', gc: 'G2', tela: null});
+    if(LIB_XLSX_REAL) for(const pg of [d, bo]) await xlsx(pg.page);
+    const tab = [];
+    for(const [g, modo] of [['G2', 'filtro'], ['AT', 'filtro'], ['IT', 'filtro'], ['G2', 'seletor']]){
+      await dgc(d.page, modo === 'filtro' ? g : '');
+      await d.page.click('.tab[data-g="ANALISES"]'); await d.page.waitForSelector('#ana .anaB');
+      if(modo === 'seletor') await d.page.selectOption('#anaGc', g);
+      for(const tela of TELAS) for(const sv of ['', primeiraSv(g)]){
+        await ana(d.page, tela); await svAna(d.page, tela, sv);
+        await boTela(bo.page, g, tela, sv);
+        const [a, b] = [await d.page.evaluate(LE), await bo.page.evaluate(LE)];
+        const onde = `${g} ${modo} ${tela} ${sv || 'GC'}`;
+        assert.equal(a.corpo, b.corpo, `${onde}: corpo`);
+        assert.equal(a.faixa, b.faixa, `${onde}: faixa`);
+        const [xa, xb] = [await d.page.evaluate(() => BOS.abasDir()), await bo.page.evaluate(() => BOS.abasDe(false))];
+        assert.deepEqual(xa, xb, `${onde}: abas do Excel`);
+        let cel = '';
+        if(LIB_XLSX_REAL && !sv && modo === 'filtro'){
+          const [ca, cb] = [await celulas(d.page), await celulas(bo.page)];
+          assert.equal(ca.arq, cb.arq, `${onde}: nome do arquivo`);
+          assert.deepEqual(ca.abas, cb.abas, `${onde}: células`);
+          cel = ` · Excel ${ca.abas.length} abas, ${ca.abas.reduce((s, x) => s + x[1].length, 0)} linhas iguais`;
+        }
+        tab.push(`${onde.padEnd(32)} | ${xa.map(x => `${x.nome} ${x.linhas.length}`).join(' · ')}${cel}`);
+      }
+    }
+    console.log(`# Análises x Back Office (dado real, ${P.FECHAMENTO ? 'fechamento' : 'dia útil ' + P.DIA_HOJE + '/' + P.TOTAL_DIAS_UTEIS}):\n` +
+      tab.map(l => '#   ' + l).join('\n'));
+    assert.deepEqual([...d.erros, ...bo.erros], []);
+    await d.ctx.close(); await bo.ctx.close();
+  });
+
+  test('(b) prioridades: a Executiva sem a ESTRUTURA (as outras, renumeradas) e o Back Office com ela; onde ela aparecia', async () => {
+    const caixas = page => page.evaluate(PRIO_INV.LE_CAIXAS, '#exPrio');
+    const exec = async (page, f) => { await page.evaluate(f => { Object.assign(sel, f); document.querySelector('.tab[data-g="EXEC"]').click(); render(); }, f); };
+    const linhas = []; let com = 0, n = 0;
+    const confere = async (page, e, onde) => {
+      const cx = await caixas(page), {dif} = PRIO_INV.compara(P, e, cx, {semEstrutura: true});
+      assert.deepEqual(dif, [], `${onde}: ${dif.join(' | ')}`);
+      const monta = await page.evaluate(e => PRIO.monta(P, e), e), tem = monta.some(p => p.id === 'estrutura');
+      assert.ok(!cx.some(c => c.id === 'estrutura'), `${onde}: ESTRUTURA na Executiva`);
+      assert.deepEqual(cx.map(c => c.id), monta.filter(p => p.id !== 'estrutura').map(p => p.id), `${onde}: ordem`);
+      assert.deepEqual(cx.map(c => c.n), cx.map((c, i) => i + 1), `${onde}: numeração`);
+      n++; if(tem){ com++; linhas.push(`${onde.padEnd(9)} | ${(monta.find(p => p.id === 'estrutura') || {}).tit}`); }
+    };
+    const d = await abre(1440);
+    await entra(d.page, {perfil: 'dir'});
+    await exec(d.page, {dgc: ''}); await confere(d.page, {nivel: 'dir', gcs: GCS}, 'BAND');
+    for(const g of GCS){ await exec(d.page, {dgc: g}); await confere(d.page, {nivel: 'gc', gcs: [g]}, 'GC.' + g); }
+    await d.ctx.close();
+    const gr = await abre(1440);
+    await entra(gr.page, {perfil: 'gc', gc: 'IT+MO'});
+    await exec(gr.page, {}); await confere(gr.page, {nivel: 'gc', gcs: ['IT', 'MO']}, 'IT+MO');
+    for(const g of GCS){ const sv = primeiraSv(g); await exec(gr.page, {gc: g, sv, rota: ''}); await confere(gr.page, {nivel: 'sv', gcs: [g], sv}, sv); }
+    await gr.ctx.close();
+    // Back Office: a ESTRUTURA continua onde a regra a dá
+    const bo = await abre(1440); let noBo = 0;
+    await entra(bo.page, {perfil: 'bo', gc: GCS[0], tela: null});
+    for(const g of GCS){
+      await bo.page.selectOption('#bosGcMenu', 'gc:' + g); await bo.page.waitForFunction(x => BOS.estado().gc === x, g);
+      await bo.page.waitForSelector('#bosPrioridades');
+      const [tem, cx] = [await bo.page.evaluate(() => BOS.prioridades().some(p => p.id === 'estrutura')),
+        await bo.page.evaluate(PRIO_INV.LE_CAIXAS, '#bosPrioridades')];
+      assert.equal(cx.some(c => c.id === 'estrutura'), tem, `BO GC.${g}`);
+      if(tem) noBo++;
+    }
+    // só códigos e contagens: o título da caixa traz códigos de rota/supervisão/gerência (nunca nome de pessoa)
+    console.log(`# ESTRUTURA (dado real): aparecia na Executiva em ${com} de ${n} escopos (Diretoria, ${GCS.length} gerências, IT+MO e ` +
+      `${GCS.length} supervisões); continua no Back Office em ${noBo} de ${GCS.length} gerências:\n` + linhas.map(l => '#   ' + l).join('\n'));
+    assert.deepEqual([...gr.erros, ...bo.erros], []);
+    await bo.ctx.close();
+  });
+
+  test('(c) antes x depois contra a main; painel lateral da Diretoria sem rolagem; as três telas em 360/390/1000/1440 px', async (t) => {
+    if(FRONT_PRE){
+      const lado = page => page.evaluate(() => { const c = document.querySelector('.lado').cloneNode(true);
+        const a = c.querySelector('.tab[data-g="ANALISES"]'); if(a) a.remove();
+        return c.innerHTML.replace(/\s*<!-- Análises[^>]*-->/, '').replace(/\n\s*\n/g, '\n'); });
+      const novo = await abre(1440), velho = await abre(1440, undefined, FRONT_PRE);
+      for(const pg of [novo, velho]) await entra(pg.page, {perfil: 'dir'});
+      for(const g of ['', ...GCS]){
+        for(const {page} of [novo, velho]) await page.evaluate(g => { sel = {...sel, dgc: g}; document.querySelector('.tab[data-g="EXEC"]').click(); render(); }, g);
+        assert.equal(await execHtml(novo.page), await execHtml(velho.page), `Executiva ${g || 'BAND'}`);
+      }
+      assert.equal(await lado(novo.page), await lado(velho.page), 'painel lateral');
+      assert.deepEqual([...novo.erros, ...velho.erros], []);
+      await novo.ctx.close(); await velho.ctx.close();
+    } else t.diagnostic('sem o commit ' + REF);
+    const LADO = () => { const l = document.querySelector('aside.lado'), a = document.querySelector('.tab[data-g="ANALISES"]').getBoundingClientRect();
+      return {sh: l.scrollHeight, ch: l.clientHeight, ok: a.bottom <= innerHeight + .5 && a.top >= 0, fim: Math.round(a.bottom)}; };
+    const tab = [];
+    for(const [w, h] of [[1920, 1080], [1440, 900], [1366, 768], [1280, 720]]) for(const rec of [false, true]){
+      const {page, ctx: c2, erros} = await abre(w);
+      await page.setViewportSize({width: w, height: h});
+      await entra(page, {perfil: 'dir'});
+      if(rec) await page.click('#ladoMenu');
+      await page.waitForTimeout(50);
+      const r = await page.evaluate(LADO);
+      assert.equal(r.sh, r.ch, `${w}x${h}${rec ? ' recolhido' : ''}: painel rola (${r.sh} > ${r.ch})`);
+      assert.ok(r.ok, `${w}x${h}: item Análises à vista`);
+      tab.push(`${w}x${h}${rec ? ' recolhido' : ''}: sem rolagem (painel ${r.ch} px; item Análises termina em ${r.fim} px)`);
+      assert.deepEqual(erros, []); await c2.close();
+    }
+    for(const largura of [360, 390, 1000, 1440]){
+      const {page, ctx, erros} = await abre(largura);
+      await entra(page, {perfil: 'dir'});
+      await dgc(page, 'G2');
+      for(const tela of TELAS){
+        await ana(page, tela);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${largura} ${tela}: rolagem lateral`);
+      }
+      assert.deepEqual(erros, [], `${largura}`);
+      await ctx.close();
+    }
+    console.log('# Análises (dado real), painel lateral da Diretoria:\n' + tab.map(l => '#   ' + l).join('\n'));
   });
 });

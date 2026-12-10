@@ -1096,6 +1096,30 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   Na Parte AK (estilos computados contra o CSS do `b83a341`), o CSS de antes recebe, além do `QUADRO_MED_CSS`, o trecho do
   app.css entre `/* Prioridades de hoje em caixas` e `/* fim das Prioridades de hoje em caixas */` (`PRIO_CSS`; não tirar
   esses dois comentários): sem ele a caixa sai sem estilo e muda a altura do `#exec` e da `.wrap`.
+  **A caixa ESTRUTURA só no Back Office (KO, 10/12/2026)**: o `pintaPrioExec` filtra `id !== 'estrutura'` e renumera
+  (1..n) — a regra (`PRIO.monta`) é a mesma e a ESTRUTURA é sempre a última, então as outras não mudam de número. Em
+  TODOS os perfis e escopos da Executiva; o Resumo do Back Office continua com ela. Nos testes,
+  `PRIO_INV.compara(P, e, cx, {semEstrutura: true})` para o `#exPrio` (Parte AW, conferência real e Parte DA).
+- **Análises da Diretoria (KO, 10/12/2026; README, "Análises da Diretoria"; só front)**: aba `.tab[data-g="ANALISES"]`
+  (`index.html`, `hidden`, depois da Prêmia Band; `temAnalises()` = perfil `dir` + `sel.modo==='dir'` + `BOS.analise`;
+  fora disso `hidden`, e `aba===ANALISES` volta para a Executiva). `render()`: com `aba===ANALISES`, depois do `#sub` e do
+  `#ritmo`, `pintaAnalises()` + `pintaRodape()` e sai (`#abaTopo`, `#exec`, `#lista` e `.rsBox` escondidos); fora dela
+  `saiAnalises()` remove o `#ana` e devolve o `#abaTopo` (o `mostraEntrada` também chama, porque a faixa e o corpo usam os
+  ids do Back Office: `#bosFaixa`, `#bosCorpo`, `#bosXlsx`...). `#ana.ana` (montada depois do `#lista`): `.anaBarra#anaBarra`
+  com `h2#anaTit`, `.anaTelas` (`button.anaB[data-ana][aria-pressed]`: semcompra · fechamentos · estrutura) e
+  `label#anaGcBox > select#anaGc` (só com "Todas as gerências": `todasGcs()`, sem dados = desabilitada, padrão
+  `primeiraGc()`); com `sel.dgc`, a gerência dele. Estado `ANA` {tela, gc} (fica enquanto a página está aberta). Quem
+  desenha é o `BOS.analise({raiz, topo, tela, gc, redesenha})` do `backoffice_staff.js`: anfitrião `HOST` 'bo' | 'dir',
+  estado próprio `DIR` {S, aba} trocado pelo do Back Office só durante a chamada (`emDir`; `naHost` nos eventos da faixa e
+  do corpo e depois de cada `await` do `exporta`); `ativo()` pede o perfil do anfitrião; o `render` só pinta o menu no
+  'bo'; o fechamentos.json chega e quem redesenha é o `redesenha` do app.js. `TELAS_DIR` = as três; `vai()` no 'dir' só
+  entre elas. `BOS.analiseSai()` (página saiu) e `BOS.analiseZera()` (no `aplicaAcesso`: filtros das telas no padrão).
+  Para os testes: `BOS.estadoDir()`, `BOS.montaDir(k)`, `BOS.abasDir()`. Nenhuma das três telas sabe a BAND. A faixa no
+  'dir' só muda o `title` do chip da gerência. CSS: bloco no fim do `app.css` entre `/* Análises da Diretoria` e `/* fim
+  das Análises da Diretoria */`, só `.ana*`. Testes: Parte DA do front.test.js (antes x depois contra `b10bc9e`,
+  `REF_PRE_ANA`) e o bloco "Análises da Diretoria e a ESTRUTURA só no Back Office, com dado real" do
+  `conferencia_real.test.js` (G2, AT, IT; Excel baixado; painel lateral nas 4 resoluções). A Parte L lista também o
+  botão ANALISES entre as `.tab`.
 - **Caderno de Vendas (tela), layout em CARTÕES (Frente 2; R-BO-07, decisões da Karen de 26 e 27/11/2026;
   `frontend/js/caderno.js`, global `CAD`; README, "Caderno de Vendas")**: aba dentro da página do Back Office, ao
   lado da tabela da R-BO-03, que **não é tocada**. Folhas A4 retrato (794x1123 px, `padding:20px 24px 12px`, dentro
