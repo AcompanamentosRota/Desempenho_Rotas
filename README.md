@@ -420,6 +420,20 @@ segmento `TODOS` valem nos dois. Supervisão que **tem** folha mas está com seg
 segmento da **gerência** dela — hoje só a **SV.G3.3** e a **SV.PA.4**, que têm rotas sem página mas não são só de
 Neutraliza (a só-Neutraliza continua sem folha própria, R-BO-12).
 
+**O ICS GC segue o segmento da GERÊNCIA, em toda folha** (KO, 11/12/2026; a regra do painel, R-ESC-15: "no ICS,
+os supervisores e as rotas são sempre iguais ao gerente"). As linhas do programa **ICS GC** são filtradas pelo
+segmento da **gerência**, também na folha da supervisão e na do vendedor; os outros programas (Foco, Performance,
+Todos a Bordo, Novos Negócios, Prêmia Band, Plus, Desafio Q4, Campari Club) continuam com o segmento da própria
+unidade. A regra mora numa constante só do `caderno.js` (`CAD_PROG_SEG_GC`), aplicada dentro do `cadCartoesDe`, que
+os dois cadernos usam. Item que entra pelo ICS GC e por outro programa continua **um cartão só**, com os dois selos.
+Quem muda: as supervisões **segmentadas em gerência mista** (SV.AN.1, SV.AP.1, SV.G1.3 e SV.G2.3) e as rotas delas no
+caderno do vendedor, mais as rotas segmentadas em supervisão mista (P11, R11, G11) — 18 rotas no payload de
+11/12/2026. Antes, nelas, o ICS GC trazia os 12 itens de **volume** da segmentada. Agora traz os 9 de **cobertura**
+da mista (CCTM 2L PET, KS TT, Refri Sabores Zero, Cervejas 600ml Retornável, Cervejas, Eisenbahn, Kapo, Powerade e
+ARTD KO) mais o Sucos de volume, a mesma lista da folha da gerência. Os 5 cartões que eram só do ICS GC (Refri Zero,
+Monster, Del Valle Frut, Sprite e Kapo de volume) saem; os outros continuam, sem o selo ICS GC. A AT (gerência
+segmentada) e as supervisões mistas não mudam.
+
 Por isso a folha de uma unidade **segmentada** é bem diferente da de uma **mista**. No payload de 30/11/2026:
 
 | folha | Volume | Cobertura |
@@ -684,7 +698,9 @@ UR) também não.
 vazio na planilha), o da supervisão e, se também vazio, o da gerência — a mesma premissa do Caderno da supervisão.
 
 **Quais itens.** As linhas de cargo **CONSULTOR** da planilha do vendedor com o segmento da rota, mais as linhas de
-cargo **TODOS** do `caderno_planilha.js` (valem para todos os níveis). Um item por par (fonte, chave), com todos os
+cargo **TODOS** do `caderno_planilha.js` (valem para todos os níveis). O **ICS GC** usa o segmento da **gerência** (11/12/2026, a mesma regra
+das folhas de GC e SV, acima): a rota segmentada numa gerência mista leva a cobertura do ICS GC da mista no placar e
+no POSITIVAR (nos itens que a rota tem com meta). Um item por par (fonte, chave), com todos os
 programas como selos, na **mesma ordem dos cartões do Caderno** (os 5 macros na frente, depois a ordem dos
 programas, empate pela ordem da planilha) — a regra é a mesma função do Caderno (`cadCartoesDe`), não uma cópia.
 Venda Zero não entra. Tags FOCO (KS TT) e FOCO 600 (Cervejas 600ml Retornável) como no Caderno.

@@ -159,18 +159,28 @@ function cadCartoesPlanilha(gc, sv, macros){
   const PL = typeof CAD_PLANILHA !== 'undefined' ? CAD_PLANILHA : null;
   if(!PL || !Array.isArray(PL.itens) || !Array.isArray(PL.ordemProgramas)) return null;
   const cargo = sv ? 'SUPERVISOR' : 'GERENTE COMERCIAL', seg = cadSegmento(gc, sv);
-  return cadCartoesDe(PL.itens, l => l.cargo === cargo || l.cargo === 'TODOS', seg, macros, PL.ordemProgramas);
+  return cadCartoesDe(PL.itens, l => l.cargo === cargo || l.cargo === 'TODOS', seg, macros, PL.ordemProgramas,
+    cadSegmento(gc));
 }
+/* Programas cujo segmento é SEMPRE o da GERÊNCIA, em qualquer folha (GC, SV e a rota do caderno do vendedor).
+   Decisão da Karen (11/12/2026): "no ICS, os supervisores e as rotas são sempre iguais ao gerente" — a mesma regra
+   dos cards do painel (R-ESC-15, PR #93). Os demais programas seguem o segmento da própria unidade (R-BO-08). */
+const CAD_PROG_SEG_GC = Object.freeze(['ICS GC']);
 /* O miolo da regra acima, num lugar só: as linhas da planilha que passam no filtro de CARGO (`cargoOk`) e no de
    SEGMENTO (o da folha ou `TODOS`) viram um cartão por par fonte+chave, na ordem dos programas, com os macros na
    frente. O Caderno do VENDEDOR (caderno_vendedor.js, R-BO-09) usa a MESMA função com as linhas do cargo CONSULTOR
-   (caderno_planilha_cv.js) mais as de cargo TODOS: a ordem e a junção dos selos não são reescritas lá. */
-function cadCartoesDe(linhas, cargoOk, seg, macros, ordemProgramas){
+   (caderno_planilha_cv.js) mais as de cargo TODOS: a ordem e a junção dos selos não são reescritas lá.
+   `segGc` (opcional) = o segmento da GERÊNCIA, que vale para os programas de CAD_PROG_SEG_GC (o ICS GC). */
+function cadCartoesDe(linhas, cargoOk, seg, macros, ordemProgramas, segGc){
   const ordem = p => { const i = ordemProgramas.indexOf(p); return i < 0 ? ordemProgramas.length : i; };
+  // segmento que vale para a linha: o da GERÊNCIA nos programas de CAD_PROG_SEG_GC (sem ele, o da folha), o da
+  // folha nos outros. Item que entra pelo ICS GC (segmento da GC) e por outro programa (o da unidade) continua UM
+  // cartão, com os dois selos (R-INC-01); o tipo (folha de Volume ou de Cobertura) é o da 1ª linha que entrou.
+  const segDa = l => CAD_PROG_SEG_GC.includes(l.programa) && segGc ? segGc : seg;
   const mapa = new Map();
   linhas.forEach((l, i) => {
     if(!cargoOk(l)) return;
-    if(l.segmento !== seg && l.segmento !== 'TODOS') return;
+    if(l.segmento !== segDa(l) && l.segmento !== 'TODOS') return;
     const id = l.fonte + '|' + l.chave;
     if(!mapa.has(id)) mapa.set(id, {fonte: l.fonte, chave: l.chave, tipo: l.tipo, i, progs: []});
     const c = mapa.get(id);

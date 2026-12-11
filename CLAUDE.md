@@ -1229,6 +1229,17 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   segmento = o da unidade DONA da folha (níveis independentes), `TODOS` nos dois. **Premissa declarada**: supervisão
   que TEM folha e está com segmento `null` na planilha usa o segmento da GERÊNCIA (hoje só SV.G3.3 e SV.PA.4, que têm
   rotas sem página mas não são só-Neutraliza; a só-Neutraliza segue sem folha, R-BO-12).
+  **O ICS GC segue o segmento da GERÊNCIA em toda folha** (KO, 11/12/2026; R-ESC-15 no Caderno: "no ICS, os
+  supervisores e as rotas são sempre iguais ao gerente"): `CAD_PROG_SEG_GC` (`['ICS GC']`, caderno.js) + o 6º
+  parâmetro `segGc` do `cadCartoesDe` (= `cadSegmento(gc)`, passado pelo `cadCartoesPlanilha` e pelo `cadCvItens`):
+  as linhas desses programas são filtradas pelo segmento da gerência (sem ele, o da folha); os outros programas, pelo
+  da unidade, como antes. O `segmento` devolvido (a caixa do cabeçalho) continua o da unidade. Muda só a SV
+  segmentada em GC mista (SV.AN.1, SV.AP.1, SV.G1.3, SV.G2.3) e as rotas de segmento diferente do da gerência no
+  vendedor (18 em 11/12/2026: as dessas SVs, a T29 Cokenet e P11/R11/G11): o ICS GC delas = o da folha da GC (9
+  coberturas + o Sucos de volume); os 5 itv só do ICS GC da segmentada saem; células dos cartões que continuam
+  iguais. Folhas GC+SV 159 -> 156 (AP, G1 e G2: a folha de Volume da SV segmentada cabe numa só); páginas do
+  vendedor iguais. Recontagem dos testes: `CAD_INV.segDaLinha`. Testes: Parte AS (10) (fora as SV de segmento
+  diferente do da GC) e (11) (antes x depois contra `db0a360`, `REF_PRE_ICS`).
   **Um cartão por par (fonte, chave)**, com TODOS os programas daquele escopo como selos (R-BO-07): "REFRI SABORES" e
   "SABORES TT" viram UM cartão (`itv` SABORES TT); "CERVEJA TOTAL" é o cartão CERVEJAS do painel na cobertura e o
   macro VOL CERVEJAS no volume. Folha de **Volume** = tipos VOLUME e FATURAMENTO (o faturamento no fim, R-BO-12 g);
