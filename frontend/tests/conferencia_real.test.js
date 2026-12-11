@@ -4923,3 +4923,143 @@ describe('Análises da Diretoria e a ESTRUTURA só no Back Office, com dado real
     console.log('# Análises (dado real), painel lateral da Diretoria:\n' + tab.map(l => '#   ' + l).join('\n'));
   });
 });
+
+/* Aba "Análises" também na Gerência e na Supervisão, com dado real (KO, 11/12/2026; as mesmas checagens da Parte DB do
+   front.test.js): (a) Gerência G2, AT e IT+MO (IT e MO pelo seletor do grupo) e Supervisão SV.G2.1, SV.AT.1 e SV.IT.1:
+   cada tela = a do Back Office com o mesmo escopo (HTML do #bosCorpo, a faixa sem o title da gerência e o seletor da
+   supervisão travada, as abas do Excel e o arquivo baixado célula a célula); (b) a trava: nenhum código de outra
+   supervisão (perfil Supervisão) nem de outra gerência (perfil Gerência) no corpo, na faixa, nos seletores e no Excel;
+   (c) antes x depois contra a main (69c4e8a): Executiva e painel lateral fora do item; painel lateral sem rolagem em
+   1920x1080/1440x900/1366x768/1280x720 aberto e recolhido; as três telas em 360/390/1000/1440 px. Só códigos e contagens. */
+describe('Análises na Gerência e na Supervisão, com dado real (KO, 11/12/2026)', {skip: pular}, () => {
+  const P = JSON.parse(fs.readFileSync(PAYLOAD, 'utf-8'));
+  const REF = '69c4e8a';
+  const FRONT_PRE = (() => { try {
+    const arq = f => execSync(`git show ${REF}:frontend/${f}`, {cwd: path.resolve(FRONT, '..'), stdio: ['ignore', 'pipe', 'ignore']}).toString();
+    return Object.fromEntries(['index.html', 'css/app.css', 'js/app.js', 'js/backoffice_staff.js'].map(f => { const t = arq(f); return ['/' + f, () => t]; }));
+  } catch(e) { return null; } })();
+  const TELAS = ['semcompra', 'fechamentos', 'estrutura'];
+  const LE = () => ({corpo: document.getElementById('bosCorpo').innerHTML,
+    faixa: document.getElementById('bosFaixa').innerHTML.replace(/(<span class="bosFGc" title=")[^"]*"/, '$1"')});
+  const semSv = f => f.replace(/<select id="bosSv">[\s\S]*?<\/select>/, '');
+  const pronta = (page, t) => page.waitForFunction(t => { const c = document.getElementById('bosCorpo');
+    return !!c && c.dataset.tela === t && (t !== 'fechamentos' || !!c.querySelector('.fchAbas, #fchAviso:not(.fchCarga)')); }, t, {timeout: 60000});
+  const ana = async (page, tela) => {
+    await page.click('.tab[data-g="ANALISES"]'); await page.waitForSelector('#ana .anaB');
+    if(await page.getAttribute(`.anaB[data-ana="${tela}"]`, 'aria-pressed') !== 'true') await page.click(`.anaB[data-ana="${tela}"]`);
+    await pronta(page, tela);
+  };
+  const boTela = async (page, gc, tela, sv) => {
+    if(await page.inputValue('#bosGcMenu') !== 'gc:' + gc){ await page.selectOption('#bosGcMenu', 'gc:' + gc);
+      await page.waitForFunction(g => BOS.estado().gc === g, gc); }
+    await page.evaluate(t => BOS.vai(t), tela); await pronta(page, tela);
+    if(await page.inputValue('#bosSv') !== sv){ await page.selectOption('#bosSv', sv); await page.waitForFunction(v => BOS.estado().sv === v, sv); }
+    await pronta(page, tela);
+  };
+  const xlsx = async page => {
+    await page.unroute(/cdnjs\.cloudflare\.com/);
+    await page.route(/cdnjs\.cloudflare\.com\/.*exceljs/, r => r.fulfill({status: 200, contentType: 'text/javascript',
+      body: fs.readFileSync(LIB_XLSX_REAL.arq), headers: {'access-control-allow-origin': '*'}}));
+  };
+  const celulas = async page => {
+    await page.waitForFunction(() => !document.getElementById('bosXlsx').disabled);
+    const [d] = await Promise.all([page.waitForEvent('download', {timeout: 120000}), page.click('#bosXlsx')]);
+    const wb = new LIB_XLSX_REAL.mod.Workbook(); await wb.xlsx.load(fs.readFileSync(await d.path()));
+    return {arq: d.suggestedFilename(), abas: wb.worksheets.map(w => { const l = []; w.eachRow({includeEmpty: true}, r => l.push(r.values.slice(1)));
+      return [w.name, l]; })};
+  };
+  const codigos = txt => ({svs: [...new Set(String(txt).match(/SV\.[A-Z0-9]+\.[0-9]+\b/g) || [])],
+    gcs: [...new Set((String(txt).match(/GC\.[A-Z0-9]+\b/g) || []).map(g => g.slice(3)))]});
+  const TEXTO = () => document.getElementById('bosCorpo').innerText + '\n' + document.getElementById('bosFaixa').innerText + '\n' +
+    [...document.querySelectorAll('#bosFaixa option, #anaGc option')].map(o => o.value + ' ' + o.textContent).join('\n') + '\n' +
+    JSON.stringify(BOS.abasDir());
+  const CASOS = [['GC.G2', {perfil: 'gc', gc: 'G2'}, ['G2'], ''], ['GC.AT', {perfil: 'gc', gc: 'AT'}, ['AT'], ''],
+    ['IT+MO', {perfil: 'gc', gc: 'IT+MO'}, ['IT', 'MO'], ''], ['SV.G2.1', {perfil: 'sv', gc: 'G2', sv: 'SV.G2.1'}, ['G2'], 'SV.G2.1'],
+    ['SV.AT.1', {perfil: 'sv', gc: 'AT', sv: 'SV.AT.1'}, ['AT'], 'SV.AT.1'], ['SV.IT.1', {perfil: 'sv', gc: 'IT+MO', sv: 'SV.IT.1'}, ['IT'], 'SV.IT.1']];
+
+  test('(a) e (b) Gerência G2, AT, IT+MO e Supervisão SV.G2.1, SV.AT.1, SV.IT.1: as três telas = as do Back Office; a trava', async () => {
+    const bo = await abre(1440);
+    await entra(bo.page, {perfil: 'bo', gc: 'G2', tela: null});
+    if(LIB_XLSX_REAL) await xlsx(bo.page);
+    const tab = [];
+    for(const [nome, acesso, gcs, sv] of CASOS){
+      const d = await abre(1440);
+      await entra(d.page, acesso);
+      if(LIB_XLSX_REAL) await xlsx(d.page);
+      for(const g of gcs.filter(x => P.DATA[x])){
+        for(const tela of TELAS){
+          await ana(d.page, tela);
+          if(gcs.length > 1 && await d.page.inputValue('#anaGc') !== g){ await d.page.selectOption('#anaGc', g); await pronta(d.page, tela); }
+          assert.equal(await d.page.evaluate(() => BOS.estadoDir().gc), g, `${nome} ${tela}: gerência`);
+          assert.equal(await d.page.evaluate(() => BOS.estadoDir().sv), sv, `${nome} ${tela}: supervisão`);
+          if(sv) assert.deepEqual(await d.page.$$eval('#bosSv option', os => os.map(o => o.value)), [sv], `${nome}: seletor travado`);
+          await boTela(bo.page, g, tela, sv);
+          const [a, b] = [await d.page.evaluate(LE), await bo.page.evaluate(LE)];
+          const onde = `${nome} ${g} ${tela}`;
+          assert.equal(a.corpo, b.corpo, `${onde}: corpo`);
+          assert.equal(sv ? semSv(a.faixa) : a.faixa, sv ? semSv(b.faixa) : b.faixa, `${onde}: faixa`);
+          const xa = await d.page.evaluate(() => BOS.abasDir());
+          assert.deepEqual(xa, await bo.page.evaluate(() => BOS.abasDe(false)), `${onde}: abas do Excel`);
+          // a trava
+          const c = codigos(await d.page.evaluate(TEXTO));
+          assert.deepEqual(c.gcs.filter(x => !gcs.includes(x)), [], `${onde}: outra gerência`);
+          if(sv) assert.deepEqual(c.svs.filter(x => x !== sv), [], `${onde}: outra supervisão`);
+          let cel = '';
+          if(LIB_XLSX_REAL){
+            const [ca, cb] = [await celulas(d.page), await celulas(bo.page)];
+            assert.equal(ca.arq, cb.arq, `${onde}: nome do arquivo`);
+            assert.deepEqual(ca.abas, cb.abas, `${onde}: células`);
+            cel = ` · Excel ${ca.abas.length} abas, ${ca.abas.reduce((s, x) => s + x[1].length, 0)} linhas iguais`;
+          }
+          tab.push(`${onde.padEnd(26)} | igual | ${xa.map(x => `${x.nome} ${x.linhas.length}`).join(' · ')}${cel} | ${c.svs.length} sv no texto`);
+        }
+      }
+      assert.deepEqual(d.erros, [], nome);
+      await d.ctx.close();
+    }
+    console.log(`# Análises na Gerência e na Supervisão x Back Office (dado real, ${P.FECHAMENTO ? 'fechamento' : 'dia útil ' + P.DIA_HOJE + '/' + P.TOTAL_DIAS_UTEIS}):\n` +
+      tab.map(l => '#   ' + l).join('\n'));
+    assert.deepEqual(bo.erros, []); await bo.ctx.close();
+  });
+
+  test('(c) antes x depois contra a main; painel lateral sem rolagem (G2, IT+MO, SV.G2.1); as três telas em 360/390/1000/1440 px', async (t) => {
+    const lado = page => page.evaluate(() => { const c = document.querySelector('.lado').cloneNode(true);
+      const a = c.querySelector('.tab[data-g="ANALISES"]'); if(a) a.remove(); return c.innerHTML; });
+    if(FRONT_PRE){
+      for(const [nome, acesso] of CASOS){
+        const novo = await abre(1440), velho = await abre(1440, undefined, FRONT_PRE);
+        for(const pg of [novo, velho]) await entra(pg.page, acesso);
+        assert.equal(await execHtml(novo.page), await execHtml(velho.page), `${nome}: Executiva`);
+        assert.equal(await lado(novo.page), await lado(velho.page), `${nome}: painel lateral`);
+        assert.deepEqual([...novo.erros, ...velho.erros], []);
+        await novo.ctx.close(); await velho.ctx.close();
+      }
+    } else t.diagnostic('sem o commit ' + REF);
+    const tab = [];
+    for(const [nome, acesso] of [CASOS[0], CASOS[2], CASOS[3]])
+      for(const [w, h] of [[1920, 1080], [1440, 900], [1366, 768], [1280, 720]]) for(const rec of [false, true]){
+        const {page, ctx: c2, erros} = await abre(w);
+        await page.setViewportSize({width: w, height: h});
+        await entra(page, acesso);
+        if(rec) await page.click('#ladoMenu');
+        await page.waitForTimeout(50);
+        const r = await page.evaluate(() => { const l = document.querySelector('aside.lado'), a = document.querySelector('.tab[data-g="ANALISES"]').getBoundingClientRect();
+          return {sh: l.scrollHeight, ch: l.clientHeight, ok: a.bottom <= innerHeight + .5 && a.top >= 0, fim: Math.round(a.bottom)}; });
+        assert.equal(r.sh, r.ch, `${nome} ${w}x${h}${rec ? ' recolhido' : ''}: painel rola (${r.sh} > ${r.ch})`);
+        assert.ok(r.ok, `${nome} ${w}x${h}: item Análises à vista`);
+        tab.push(`${nome} ${w}x${h}${rec ? ' recolhido' : ''}: sem rolagem (item Análises termina em ${r.fim} px)`);
+        assert.deepEqual(erros, []); await c2.close();
+      }
+    for(const [nome, acesso] of [CASOS[2], CASOS[3]]) for(const largura of [360, 390, 1000, 1440]){
+      const {page, ctx, erros} = await abre(largura);
+      await entra(page, acesso);
+      for(const tela of TELAS){
+        await ana(page, tela);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${nome} ${largura} ${tela}: rolagem lateral`);
+      }
+      assert.deepEqual(erros, [], `${nome} ${largura}`);
+      await ctx.close();
+    }
+    console.log('# Análises (dado real), painel lateral:\n' + tab.map(l => '#   ' + l).join('\n'));
+  });
+});

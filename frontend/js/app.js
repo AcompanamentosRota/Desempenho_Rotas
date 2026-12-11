@@ -500,22 +500,43 @@ function pintaRodape(visiveis, tot){
     `<div class="creditos">${esc(CONFIG.CREDITOS)}</div>`;
 }
 
-/* ---------- Análises da Diretoria (KO, 10/12/2026) ----------
-   Só no perfil Diretoria: o item "Análises" do menu lateral (aba ANALISES, depois das de sempre) abre uma página com três
-   botões — Análise sem compra · Fechamentos · Estrutura comercial — e, abaixo, a MESMA tela do Back Office para staff
-   (backoffice_staff.js, BOS.analise: as mesmas funções de montagem, a mesma faixa de filtros e o mesmo Excel da tela).
-   Nenhuma conta aqui. Gerência: a do filtro da Diretoria; com "Todas as gerências", o seletor da barra (as 16 separadas, na
-   ordem do painel, sem dados = desabilitada; padrão = a 1ª com dados): as três telas são por gerência no Back Office e
-   nenhuma delas sabe mostrar a BAND. A página só existe enquanto aberta (#ana, montada aqui e removida ao sair); a tela e
-   a gerência escolhidas ficam em ANA enquanto a página do navegador está aberta. */
+/* ---------- Análises da Diretoria, da Gerência e da Supervisão (KO, 10 e 11/12/2026) ----------
+   Nos perfis Diretoria, Gerência e Supervisão (a Rota e o Back Office não têm): o item "Análises" do menu lateral (aba
+   ANALISES, depois das de sempre) abre uma página com três botões — Análise sem compra · Fechamentos · Estrutura
+   comercial — e, abaixo, a MESMA tela do Back Office para staff (backoffice_staff.js, BOS.analise: as mesmas funções de
+   montagem, a mesma faixa de filtros e o mesmo Excel da tela). Nenhuma conta aqui. As três telas são por gerência no Back
+   Office (nenhuma sabe mostrar a BAND). Escopo, com a trava do acesso (escoposAnalises):
+   - Diretoria: a gerência do filtro da Diretoria; com "Todas as gerências", o seletor da barra (as 16 separadas, na ordem
+     do painel, sem dados = desabilitada; padrão = a 1ª com dados);
+   - Gerência: a do acesso, sem seletor; no grupo (ex.: IT+MO), a do filtro lateral quando é uma das duas e, no Total, o
+     seletor só com as duas (padrão = a 1ª com dados; PREMISSA, 11/12/2026). Supervisão e rota da gerência na faixa;
+   - Supervisão: a gerência dela, com a supervisão TRAVADA na do acesso (a faixa não oferece outra); rota entre as dela.
+   O escopo do nível acima da Executiva (BAND/GC) não vale aqui. A página só existe enquanto aberta (#ana, montada aqui e
+   removida ao sair); a tela e a gerência escolhidas ficam em ANA enquanto a página do navegador está aberta. */
 const ANALISES = 'ANALISES';
 const TELAS_ANA = [['semcompra', 'Análise sem compra'], ['fechamentos', 'Fechamentos'], ['estrutura', 'Estrutura comercial']];
 const ANA = {tela:'semcompra', gc:''};
-const temAnalises = () => typeof BOS!=='undefined' && !!BOS.analise && !!ACESSO && ACESSO.perfil==='dir' && sel.modo==='dir';
-function gcAnalises(){
-  if(sel.dgc) return membrosGc(sel.dgc).find(g=>DATA[g]) || sel.dgc;
+const temAnalises = () => typeof BOS!=='undefined' && !!BOS.analise && !!ACESSO &&
+  (ACESSO.perfil==='dir' ? sel.modo==='dir' : (ACESSO.perfil==='gc' || ACESSO.perfil==='sv') && sel.modo==='gc');
+/* o escopo da página pelo perfil: {gc, sv (travada; '' = livre), opcoes (gerências do seletor; null = sem seletor)} */
+function escopoAnalises(){
+  const p = ACESSO.perfil;
+  const escolhe = gs => { const ok = gs.filter(g=>DATA[g]);
+    if(!ok.includes(ANA.gc)) ANA.gc = ok[0] || gs[0];
+    return ANA.gc; };
+  if(p==='sv'){
+    const gs = membrosGc(ACESSO.gc);
+    return {gc:gs.find(g=>DATA[g] && rotasNormais(g, ACESSO.sv).length) || gs.find(g=>DATA[g]) || gs[0], sv:ACESSO.sv || '', opcoes:null};
+  }
+  if(p==='gc'){
+    const gs = membrosGc(ACESSO.gc);
+    if(gs.length<2) return {gc:gs[0], sv:'', opcoes:null};
+    if(gs.includes(sel.gc) && DATA[sel.gc]) return {gc:sel.gc, sv:'', opcoes:null};
+    return {gc:escolhe(gs), sv:'', opcoes:gs};
+  }
+  if(sel.dgc) return {gc:membrosGc(sel.dgc).find(g=>DATA[g]) || sel.dgc, sv:'', opcoes:null};
   if(!ANA.gc || !DATA[ANA.gc]) ANA.gc = primeiraGc();
-  return ANA.gc;
+  return {gc:ANA.gc, sv:'', opcoes:todasGcs()};
 }
 function pintaAnalises(){
   $('abaTopo').hidden = true; $('exec').hidden = true; $('lista').hidden = true;
@@ -540,16 +561,16 @@ function pintaAnalises(){
   }
   el.querySelectorAll('[data-ana]').forEach(b=>{
     const on = b.dataset.ana===ANA.tela; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-  const gc = gcAnalises(), todas = !sel.dgc;
+  const {gc, sv, opcoes} = escopoAnalises(), todas = !!opcoes;
   $('anaGcBox').hidden = !todas;
   if(todas){
     const s = $('anaGc'), foco = document.activeElement===s;
-    const opc = todasGcs().map(g=>`<option value="${esc(g)}"${DATA[g]?'':' disabled'}>${esc(rotuloGc(g))}${DATA[g]?'':' · sem dados'}</option>`).join('');
+    const opc = opcoes.map(g=>`<option value="${esc(g)}"${DATA[g]?'':' disabled'}>${esc(rotuloGc(g))}${DATA[g]?'':' · sem dados'}</option>`).join('');
     if(s.innerHTML!==opc) s.innerHTML = opc;
     s.value = gc;
     if(foco) s.focus({preventScroll:true});
   }
-  BOS.analise({raiz:el, topo:$('anaBarra'), tela:ANA.tela, gc,
+  BOS.analise({raiz:el, topo:$('anaBarra'), tela:ANA.tela, gc, sv,
     redesenha:()=>{ if(aba===ANALISES && $('ana') && ANA.tela==='fechamentos') render(); }});
 }
 // saiu das Análises (outra aba, entrada): a página sai do DOM e o cabeçalho da aba volta; o estado das telas fica

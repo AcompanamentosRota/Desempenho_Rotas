@@ -935,11 +935,11 @@ do payload, sem nenhuma função do front); com dado real, o bloco "Back Office 
 `0e09f32`: Tabela em HTML e Excel, Caderno GC/SV e do vendedor, Executiva e cards; 360 a 1440 px com o menu aberto e
 recolhido).
 
-### Análises da Diretoria (item do menu lateral; KO, 10/12/2026; só front)
+### Análises da Diretoria, da Gerência e da Supervisão (item do menu lateral; KO, 10 e 11/12/2026; só front)
 
-Só no perfil **Diretoria**, um item a mais no menu lateral, **"Análises"**, depois das abas de sempre (no PC, uma linha a
-mais no painel lateral, com ícone no mesmo desenho; no celular, mais uma aba na barra que rola de lado). Nenhum outro perfil
-ganha o item. Ao clicar, a área principal mostra uma barra com três botões — **Análise sem compra · Fechamentos · Estrutura
+Nos perfis **Diretoria, Gerência e Supervisão** (desde 11/12/2026; até então só na Diretoria), um item a mais no menu
+lateral, **"Análises"**, depois das abas de sempre (no PC, uma linha a mais no painel lateral, com ícone no mesmo desenho; no
+celular, mais uma aba na barra que rola de lado). A Rota e o Back Office não ganham o item. Ao clicar, a área principal mostra uma barra com três botões — **Análise sem compra · Fechamentos · Estrutura
 comercial** — e, abaixo, **a MESMA tela do Back Office para staff**: mesmos números, mesmas colunas, a mesma faixa de filtros
 (supervisão, rota, dia, canal, Key Account, Painel de ritmo) e o mesmo "Exportar Excel" da tela. Nenhuma conta nova.
 
@@ -951,6 +951,17 @@ comercial** — e, abaixo, **a MESMA tela do Back Office para staff**: mesmos n�
 - **Gerência**: com uma gerência no filtro da Diretoria, as telas usam ela. Com **"Todas as gerências"**, a barra da página
   ganha um seletor (as 16 separadas, na ordem do painel, sem dados = desabilitada; padrão = a 1ª com dados). As três telas
   são por gerência no Back Office e **nenhuma delas sabe mostrar a BAND** (o `FECH.monta` também é por gerência).
+- **Gerência e Supervisão (11/12/2026): o escopo segue a trava do acesso** (`escopoAnalises` no app.js):
+  - **Gerência**: as telas abrem na gerência do acesso, sem seletor; supervisão e rota da gerência se escolhem na faixa,
+    como no Back Office. **Grupo** (IT+MO, PA+DI, GU+PO, UR+RI): com uma das duas no filtro lateral, ela; no Total, a barra
+    ganha o seletor **só com as duas** (padrão = a 1ª com dados; premissa). Nenhum caminho leva a outra gerência.
+  - **Supervisão**: a gerência dela, com a **supervisão travada** na do acesso (o seletor da faixa só tem ela e nenhum
+    evento a troca); a rota se escolhe entre as dela. Fechamentos = a visão da supervisão (as rotas dela no mês, como o
+    `FECH.monta` faz com `sv`); Estrutura comercial = a supervisão e as rotas dela (o corte que a tela já tem).
+  - O filtro lateral de supervisão do perfil Gerência e o escopo do nível acima da Executiva (BAND / GC) **não** valem
+    aqui; a escolha na faixa não muda a entrada, o `sel` das outras abas, a sessão guardada nem a validação do acesso.
+  - Painel lateral: com o item a mais, o menu da IT+MO passava 10 px da tela em 1280x720; em tela baixa (até 820 px de
+    altura), só na Gerência e na Supervisão, as abas ficam 1 px mais baixas em cima e embaixo (a Diretoria não muda).
 - **Só carrega quando alguém clica**: o `fechamentos.json` é buscado na 1ª abertura da tela Fechamentos, como no Back
   Office; a Executiva e as outras abas não mudam.
 - Sair de "Análises" volta ao painel como estava; a tela e a gerência escolhidas ficam guardadas enquanto a página está
@@ -958,7 +969,10 @@ comercial** — e, abaixo, **a MESMA tela do Back Office para staff**: mesmos n�
 - **Testes**: Parte DA do `front.test.js` (item só na Diretoria nos 5 perfis; cada tela = a do Back Office em G2, AT e IT,
   pelo filtro e pelo seletor, com e sem supervisão: corpo, faixa e abas do Excel; o Excel baixado célula a célula; carga
   só ao clicar; antes x depois contra `b10bc9e`; 360/390/1000/1440 px) e o bloco "Análises da Diretoria e a ESTRUTURA só
-  no Back Office, com dado real" do `conferencia_real.test.js`.
+  no Back Office, com dado real" do `conferencia_real.test.js`. Gerência e Supervisão: Parte DB do `front.test.js` (cada
+  tela = a do Back Office em G2, AT, IT+MO e SV.G2.1/SV.AT.1/SV.IT.1; a trava; o Excel baixado; carga só ao clicar; painel
+  lateral nas 4 resoluções; antes x depois contra `69c4e8a`; 360/390/1000/1440 px) e o bloco "Análises na Gerência e na
+  Supervisão, com dado real" do `conferencia_real.test.js`.
 
 ### Online de outro dia (03/12/2026; só front)
 

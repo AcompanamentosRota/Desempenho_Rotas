@@ -2994,7 +2994,7 @@ describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
     // desde a Etapa 5 a Executiva é a primeira aba da barra (Parte W); Todos a Bordo continua ao lado de Novos Negócios
     assert.deepEqual(await page.$$eval('.tab', ts => ts.map(t => [t.dataset.g, t.textContent])),
                      [['EXEC', 'Diretoria'], ['VOLUME', 'Volume'], ['ICS_GC', 'ICS GC'], ['NOVOS_NEG', 'Novos Negócios'],
-                      ['INCENTIVO', 'Todos a Bordo'], ['PREMIA', 'Prêmia Band'], ['ANALISES', 'Análises']]);   // Análises: só Diretoria (Parte DA)
+                      ['INCENTIVO', 'Todos a Bordo'], ['PREMIA', 'Prêmia Band'], ['ANALISES', 'Análises']]);   // Análises: Diretoria, Gerência e Supervisão (Partes DA e DB)
     assert.equal(await page.getAttribute('.tab[data-g="INCENTIVO"]', 'aria-label'), 'Todos a Bordo');
     const ics = await page.evaluate(() => { document.querySelector('.tab[data-g="ICS_GC"]').click();
       return [...document.querySelectorAll('#lista .ind .tit')].map(t => t.textContent); });
@@ -18409,11 +18409,12 @@ const celulasXlsx = async page => {
 describe('Parte DA — Diretoria: item "Análises" e a prioridade ESTRUTURA só no Back Office', {skip: pular}, () => {
   const abreBoDa = (gc, op = {}) => abre('prio', {entrar: {perfil: 'bo', gc, tela: null}, aba: null, largura: 1440, altura: 900, ...op});
 
-  test('(1) o item "Análises" só no perfil Diretoria (5 perfis), depois das abas de sempre, com ícone; no celular, na barra que rola', async () => {
+  test('(1) o item "Análises" na Diretoria, na Gerência e na Supervisão (5 perfis), depois das abas de sempre, com ícone; no celular, na barra que rola', async () => {
     const vis = page => page.evaluate(() => { const t = document.querySelector('.tab[data-g="ANALISES"]');
       return !!t && !t.hidden && !!t.offsetParent; });
-    for(const [entrar, esperado] of [['dir', true], [{perfil: 'gc', gc: 'G2'}, false], [{perfil: 'gc', gc: 'IT+MO'}, false],
-        [{perfil: 'sv', gc: 'G2', sv: '1'}, false], [{perfil: 'rota', gc: 'G2', rota: 'G211'}, false], [{perfil: 'bo', gc: 'G2', tela: null}, false]]){
+    // desde 11/12/2026 (Parte DB) também na Gerência e na Supervisão; a Rota e o Back Office continuam sem ele
+    for(const [entrar, esperado] of [['dir', true], [{perfil: 'gc', gc: 'G2'}, true], [{perfil: 'gc', gc: 'IT+MO'}, true],
+        [{perfil: 'sv', gc: 'G2', sv: '1'}, true], [{perfil: 'rota', gc: 'G2', rota: 'G211'}, false], [{perfil: 'bo', gc: 'G2', tela: null}, false]]){
       const {page, ctx, erros} = await abre('prio', {entrar, aba: null, largura: 1440, altura: 900});
       assert.equal(await vis(page), esperado, JSON.stringify(entrar));
       if(esperado){
@@ -18606,5 +18607,275 @@ describe('Parte DA — Diretoria: item "Análises" e a prioridade ESTRUTURA só 
       assert.deepEqual(erros, [], `${largura}`);
       await ctx.close();
     }
+  });
+});
+
+/* ---------- Parte DB — aba "Análises" também na Gerência e na Supervisão (KO, 11/12/2026) ----------
+   As mesmas três telas da Parte DA, com o escopo travado pelo acesso: Gerência = a do acesso (grupo: seletor só com as duas,
+   padrão = a 1ª com dados), supervisão e rota da gerência na faixa; Supervisão = a gerência dela com a supervisão TRAVADA
+   (a faixa não oferece outra; a rota, só entre as dela). (1) cada tela = a do Back Office com o mesmo escopo (corpo, faixa
+   sem o title da gerência e abas do Excel), nas gerências G2, AT e IT+MO (cada uma do seletor) e nas supervisões SV.G2.1,
+   SV.AT.1 e SV.IT.1; (2) a trava: nenhum caminho da aba (seletores, chips, Excel, links das telas) mostra outra supervisão
+   no perfil Supervisão nem outra gerência no perfil Gerência; o sel, a sessão guardada e o escopo do nível acima da
+   Executiva não mudam nem valem; (3) o Excel baixado = o do Back Office; (4) o fechamentos.json só ao clicar, sair e voltar;
+   (5) painel lateral sem rolagem com o item (IT+MO, G2, SV.G2.1) e a Diretoria com o espaçamento de antes; (6) antes x
+   depois contra a main (69c4e8a): Executiva, abas, painel lateral fora do item e o Back Office byte a byte; (7) larguras. */
+const REF_PRE_ANAGS = '69c4e8a';
+const FRONT_PRE_ANAGS = (() => {
+  try {
+    const arq = f => execSync(`git show ${REF_PRE_ANAGS}:frontend/${f}`, {cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore']}).toString();
+    return Object.fromEntries(['index.html', 'css/app.css', 'js/app.js', 'js/backoffice_staff.js'].map(f => { const t = arq(f); return ['/' + f, () => t]; }));
+  } catch(e) { return null; }
+})();
+// os códigos de supervisão e de gerência que aparecem no texto (corpo, faixa e abas do Excel)
+const CODIGOS_ANA = txt => ({svs: [...new Set(String(txt).match(/SV\.[A-Z0-9]+\.[0-9]+\b/g) || [])].sort(),
+  gcs: [...new Set((String(txt).match(/GC\.[A-Z0-9]+\b/g) || []).map(g => g.slice(3)))].sort()});
+
+describe('Parte DB — aba "Análises" na Gerência e na Supervisão, com o escopo travado', {skip: pular}, () => {
+  const abreBoDb = gc => abre('prio', {entrar: {perfil: 'bo', gc, tela: null}, aba: null, largura: 1440, altura: 900});
+  const svDaFaixa = page => page.$$eval('#bosSv option', os => os.map(o => o.value));
+
+  test('(1) Gerência G2, AT e IT+MO (cada gerência do seletor) e Supervisão SV.G2.1, SV.AT.1, SV.IT.1: cada tela = a do Back Office com o mesmo escopo', async () => {
+    const bo = await abreBoDb('G2');
+    const P = await bo.page.evaluate(() => P);
+    let n = 0;
+    const confere = async (page, onde, g, sv) => {
+      for(const tela of TELAS_ANA_T){
+        await vaiAnalises(page, tela);
+        await page.waitForFunction(g => BOS.estadoDir().gc === g, g);
+        if(await page.inputValue('#bosSv') !== sv){ await page.selectOption('#bosSv', sv);
+          await page.waitForFunction(v => BOS.estadoDir().sv === v, sv); await prontaTela(page, tela); }
+        await boTela(bo.page, {gc: g, tela, sv});
+        const [a, b] = [await page.evaluate(LE_TELA_ANA), await bo.page.evaluate(LE_TELA_ANA)];
+        const o = `${onde} ${tela} ${sv || 'GC'}`;
+        assert.equal(a.corpo, b.corpo, `${o}: corpo`);
+        // faixa: no perfil Supervisão o seletor da supervisão só tem a dela (a do Back Office tem "todas" e as outras)
+        if(sv && onde.startsWith('SV')) assert.equal(a.faixa.replace(/<select id="bosSv">[\s\S]*?<\/select>/, ''),
+          b.faixa.replace(/<select id="bosSv">[\s\S]*?<\/select>/, ''), `${o}: faixa`);
+        else assert.equal(a.faixa, b.faixa, `${o}: faixa`);
+        assert.deepEqual(await page.evaluate(() => BOS.abasDir()), await bo.page.evaluate(() => BOS.abasDe(false)), `${o}: Excel`);
+        n++;
+      }
+    };
+    for(const g of ['G2', 'AT']){
+      assert.ok(P.DATA[g], g);
+      const {page, ctx, erros} = await abre('prio', {entrar: {perfil: 'gc', gc: g}, aba: null, largura: 1440, altura: 900});
+      await vaiAnalises(page, 'semcompra');
+      assert.equal(await page.isVisible('#anaGcBox'), false, `${g}: sem seletor de gerência`);
+      for(const sv of ['', Object.keys(P.DATA[g]).sort()[0]]) await confere(page, `GC.${g}`, g, sv);
+      assert.deepEqual(erros, [], g); await ctx.close();
+    }
+    // grupo IT+MO: no Total, o seletor só com as duas (padrão = a 1ª com dados); cada uma = a do Back Office
+    {
+      const {page, ctx, erros} = await abre('prio', {entrar: {perfil: 'gc', gc: 'IT+MO'}, aba: null, largura: 1440, altura: 900});
+      await vaiAnalises(page, 'semcompra');
+      const r = await page.evaluate(() => ({vis: !document.getElementById('anaGcBox').hidden, ops: [...document.querySelectorAll('#anaGc option')]
+        .map(o => o.value), v: document.getElementById('anaGc').value, esp: membrosGc('IT+MO').find(g => DATA[g])}));
+      assert.deepEqual([r.vis, r.ops, r.v], [true, ['IT', 'MO'], r.esp]);
+      for(const g of ['IT', 'MO'].filter(g => P.DATA[g])){
+        await page.selectOption('#anaGc', g);
+        for(const sv of ['', Object.keys(P.DATA[g]).sort()[0]]) await confere(page, `IT+MO ${g}`, g, sv);
+      }
+      // com uma das duas no filtro lateral, a dela e sem seletor
+      await page.evaluate(() => { sel = {...sel, gc: 'IT'}; render(); });
+      await prontaTela(page, 'estrutura');
+      assert.equal(await page.isVisible('#anaGcBox'), false);
+      assert.equal(await page.evaluate(() => BOS.estadoDir().gc), 'IT');
+      assert.deepEqual(erros, []); await ctx.close();
+    }
+    for(const [g, sv] of [['G2', 'SV.G2.1'], ['AT', 'SV.AT.1'], ['IT+MO', 'SV.IT.1']]){
+      const gc = g.split('+')[0];
+      assert.ok(P.DATA[gc][sv], sv);
+      const {page, ctx, erros} = await abre('prio', {entrar: {perfil: 'sv', gc: g, sv}, aba: null, largura: 1440, altura: 900});
+      await vaiAnalises(page, 'semcompra');
+      assert.equal(await page.isVisible('#anaGcBox'), false, `${sv}: sem seletor de gerência`);
+      assert.deepEqual(await svDaFaixa(page), [sv], `${sv}: a faixa só com a supervisão do acesso`);
+      await confere(page, sv, gc, sv);
+      // uma rota dela
+      const rota = (await page.$$eval('#bosRota option', os => os.map(o => o.value)))[1];
+      await page.selectOption('#bosRota', rota);
+      await prontaTela(page, 'estrutura');
+      await boTela(bo.page, {gc, tela: 'estrutura', sv});
+      await bo.page.selectOption('#bosRota', rota); await prontaTela(bo.page, 'estrutura');
+      assert.equal((await page.evaluate(LE_TELA_ANA)).corpo, (await bo.page.evaluate(LE_TELA_ANA)).corpo, `${sv} rota ${rota}`);
+      assert.deepEqual(erros, [], sv); await ctx.close();
+    }
+    console.log(`# DB (1): ${n} telas iguais às do Back Office (Gerência e Supervisão)`);
+    assert.deepEqual(bo.erros, []); await bo.ctx.close();
+  });
+
+  test('(2) a trava: Supervisão nunca mostra outra supervisão e Gerência nunca outra gerência (seletores, chips, Excel, links); sel, sessão e o nível acima intactos', async () => {
+    for(const [entrar, g, sv] of [[{perfil: 'sv', gc: 'G2', sv: 'SV.G2.1'}, 'G2', 'SV.G2.1'], [{perfil: 'sv', gc: 'IT+MO', sv: 'SV.IT.1'}, 'IT', 'SV.IT.1'],
+        [{perfil: 'gc', gc: 'G2'}, 'G2', ''], [{perfil: 'gc', gc: 'IT+MO'}, 'IT+MO', '']]){
+      const onde = JSON.stringify(entrar);
+      const {page, ctx, erros} = await abre('prio', {entrar, aba: 'EXEC', largura: 1440, altura: 900});
+      const membros = await page.evaluate(g => membrosGc(g), g);
+      // o escopo do nível acima da Executiva (BAND / GC) ligado antes: não vale nas Análises
+      if(await page.$('#exEsc:not([hidden])')) await clicaEsc(page, 1);
+      const sel0 = await page.evaluate(() => JSON.stringify(sel)), ses0 = await page.evaluate(() => localStorage.getItem('drotas_sessao'));
+      for(const tela of TELAS_ANA_T){
+        await vaiAnalises(page, tela);
+        const e = await page.evaluate(() => BOS.estadoDir());
+        assert.ok(membros.includes(e.gc), `${onde} ${tela}: gerência ${e.gc}`);
+        assert.equal(e.sv, sv, `${onde} ${tela}: supervisão`);
+        if(sv){
+          assert.deepEqual(await svDaFaixa(page), [sv], `${onde} ${tela}: seletor`);
+          // escolher outra pelo seletor (opção forjada) não troca
+          await page.evaluate(() => { const s = document.getElementById('bosSv'); const o = document.createElement('option');
+            o.value = 'SV.G2.2'; s.appendChild(o); s.value = 'SV.G2.2'; s.dispatchEvent(new Event('change', {bubbles: true})); });
+          await prontaTela(page, tela);
+          assert.equal(await page.evaluate(() => BOS.estadoDir().sv), sv, `${onde} ${tela}: trava`);
+          assert.deepEqual(await svDaFaixa(page), [sv]);
+          const rotas = await page.$$eval('#bosRota option', os => os.map(o => o.value).filter(Boolean));
+          const dela = await page.evaluate(([g, s]) => rotasNormais(g, s), [e.gc, sv]);
+          assert.deepEqual(rotas.slice().sort(), dela.slice().sort(), `${onde} ${tela}: rotas só as dela`);
+        }
+        // os links das telas (data-ir, data-sc...) não trocam o escopo
+        const nLinks = await page.$$eval('#bosCorpo [data-ir], #bosCorpo [data-sc], #bosCorpo [data-dim]', bs => bs.length);
+        for(let i = 0; i < nLinks; i++){
+          await page.evaluate(i => { const b = document.querySelectorAll('#bosCorpo [data-ir], #bosCorpo [data-sc], #bosCorpo [data-dim]')[i]; if(b) b.click(); }, i);
+          const e2 = await page.evaluate(() => BOS.estadoDir());
+          assert.ok(membros.includes(e2.gc) && e2.sv === (sv || e2.sv) && TELAS_ANA_T.includes(e2.tela), `${onde} ${tela}: link ${i}`);
+          await vaiAnalises(page, tela);
+        }
+        // códigos no corpo, na faixa e nas abas do Excel
+        const txt = await page.evaluate(() => document.getElementById('bosCorpo').innerText + '\n' + document.getElementById('bosFaixa').innerText + '\n' +
+          [...document.querySelectorAll('#bosFaixa option')].map(o => o.value + ' ' + o.textContent).join('\n') + '\n' +
+          (document.getElementById('anaGc') ? [...document.querySelectorAll('#anaGc option')].map(o => o.value).join(' ') : '') + '\n' +
+          JSON.stringify(BOS.abasDir()));
+        const c = CODIGOS_ANA(txt);
+        if(sv) assert.deepEqual(c.svs.filter(s => s !== sv), [], `${onde} ${tela}: outra supervisão`);
+        assert.deepEqual(c.gcs.filter(x => !membros.includes(x)), [], `${onde} ${tela}: outra gerência`);
+        const ops = await page.$$eval('#anaGc option', os => os.map(o => o.value));
+        assert.deepEqual(ops.filter(x => !membros.includes(x)), [], `${onde}: seletor de gerência`);
+      }
+      // escolher supervisão/rota na faixa (Gerência) não muda o sel nem a sessão
+      if(!sv){ const s2 = (await svDaFaixa(page))[1]; await page.selectOption('#bosSv', s2); await prontaTela(page, 'estrutura'); }
+      assert.equal(await page.evaluate(() => JSON.stringify(sel)), sel0, `${onde}: sel`);
+      assert.equal(await page.evaluate(() => localStorage.getItem('drotas_sessao')), ses0, `${onde}: sessão`);
+      await vaiAba(page, 'EXEC');
+      assert.equal(await page.evaluate(() => JSON.stringify(sel)), sel0, `${onde}: sel ao voltar`);
+      assert.equal(await page.evaluate(() => validaAcesso(ACESSO) ? 'ok' : 'não'), 'ok', `${onde}: acesso`);
+      assert.deepEqual(erros, [], onde); await ctx.close();
+    }
+  });
+
+  test('(3) o Excel baixado da Gerência e da Supervisão = o do Back Office (nome, abas e células), nas três telas', {skip: !LIB_XLSX && 'sem exceljs'}, async () => {
+    const bo = await abreBoDb('G2');
+    await xlsxNaPagina(bo.page);
+    for(const [entrar, sv] of [[{perfil: 'gc', gc: 'G2'}, ''], [{perfil: 'sv', gc: 'G2', sv: 'SV.G2.1'}, 'SV.G2.1']]){
+      const d = await abre('prio', {entrar, aba: null, largura: 1440, altura: 900});
+      await xlsxNaPagina(d.page);
+      for(const tela of TELAS_ANA_T){
+        await vaiAnalises(d.page, tela);
+        await boTela(bo.page, {gc: 'G2', tela, sv});
+        const [a, b] = [await celulasXlsx(d.page), await celulasXlsx(bo.page)];
+        assert.equal(a.arq, b.arq, `${sv || 'GC'} ${tela}`);
+        assert.deepEqual(a.abas, b.abas, `${sv || 'GC'} ${tela}: abas e células`);
+        if(sv){ const m = a.abas.find(x => x[0] === 'Metadados')[1];
+          assert.deepEqual(m.find(l => l[0] === 'Supervisão').slice(0, 2), ['Supervisão', sv]); }
+      }
+      assert.deepEqual(d.erros, []); await d.ctx.close();
+    }
+    assert.deepEqual(bo.erros, []); await bo.ctx.close();
+  });
+
+  test('(4) Gerência e Supervisão: o fechamentos.json só ao abrir Fechamentos; a tela fica ao sair e voltar; a página sai do DOM', async () => {
+    for(const entrar of [{perfil: 'gc', gc: 'G2'}, {perfil: 'sv', gc: 'G2', sv: 'SV.G2.1'}]){
+      const {page, ctx, erros} = await abre('prio', {entrar, aba: null, largura: 1440, altura: 900});
+      let pedidos = 0;
+      page.on('request', r => { if(/\/data\/fechamentos\.json/.test(r.url())) pedidos++; });
+      const exec0 = await execHtml(page);
+      await vaiAnalises(page, 'semcompra'); await vaiAnalises(page, 'estrutura');
+      assert.equal(pedidos, 0);
+      await vaiAnalises(page, 'fechamentos');
+      assert.equal(pedidos, 1);
+      if(entrar.sv) assert.equal(await page.$eval('#fchPainel', e => e.dataset.nivel).catch(() => 'sv'), 'sv', 'Fechamentos na visão da supervisão');
+      await vaiAba(page, 'EXEC');
+      assert.equal(await page.$('#ana'), null);
+      assert.equal(await execHtml(page), exec0);
+      await page.click('.tab[data-g="ANALISES"]');
+      await prontaTela(page, 'fechamentos');
+      assert.equal(pedidos, 1);
+      assert.deepEqual(erros, [], JSON.stringify(entrar)); await ctx.close();
+    }
+  });
+
+  test('(5) painel lateral sem rolagem com o item (IT+MO, G2, SV.G2.1) em 1920x1080, 1440x900, 1366x768 e 1280x720, aberto e recolhido; a Diretoria com o espaçamento de antes', async () => {
+    for(const [largura, altura] of [[1920, 1080], [1440, 900], [1366, 768], [1280, 720]]){
+      for(const [dados, entrar] of [['grupo', {perfil: 'gc', gc: 'IT+MO'}], ['prio', {perfil: 'gc', gc: 'G2'}], ['prio', {perfil: 'sv', gc: 'G2', sv: 'SV.G2.1'}],
+                                    ['prio', 'dir']]){
+        const {page, ctx, erros} = await abre(dados, {largura, altura, entrar, aba: null});
+        await page.evaluate(() => document.fonts.ready);
+        const onde = `${largura}x${altura} ${JSON.stringify(entrar)}`;
+        for(const rec of [false, true]){
+          if(rec) await page.click('#ladoMenu');
+          const r = await page.evaluate(() => { const l = document.querySelector('.lado'), a = document.querySelector('.tab[data-g="ANALISES"]'),
+            ar = a.getBoundingClientRect();
+            return {sh: l.scrollHeight, ch: l.clientHeight, vis: !a.hidden && ar.bottom <= innerHeight + 0.5 && ar.height > 0,
+              folga: Math.round(innerHeight - document.querySelector('#ladoCred, .lado .casa').getBoundingClientRect().bottom),
+              pad: getComputedStyle(a).paddingTop}; });
+          assert.equal(r.sh, r.ch, `${onde}${rec ? ' recolhido' : ''}: painel rola (${r.sh} > ${r.ch})`);
+          assert.ok(r.vis, `${onde}${rec ? ' recolhido' : ''}: Análises à vista`);
+          // espaçamento: só a tela baixa da Gerência e da Supervisão aperta (1 px); a Diretoria fica com o de antes
+          const baixa = altura <= 820, esp = baixa ? (entrar === 'dir' ? '7px' : '6px') : '9px';
+          assert.equal(r.pad, esp, `${onde}: padding das abas`);
+        }
+        assert.deepEqual(erros, [], onde); await ctx.close();
+      }
+    }
+  });
+
+  test('(6) antes x depois (main 69c4e8a): Executiva, abas, painel lateral fora do item e o Back Office byte a byte', {skip: !FRONT_PRE_ANAGS && `sem o commit ${REF_PRE_ANAGS}`}, async () => {
+    const lado = page => page.evaluate(() => { const c = document.querySelector('.lado').cloneNode(true);
+      const a = c.querySelector('.tab[data-g="ANALISES"]'); if(a) a.remove(); return c.innerHTML; });
+    for(const [nome, entrar] of [['prio', 'dir'], ['prio', {perfil: 'gc', gc: 'G2'}], ['grupo', {perfil: 'gc', gc: 'IT+MO'}],
+        ['prio', {perfil: 'sv', gc: 'G2', sv: '1'}], ['prio', {perfil: 'rota', gc: 'G2', rota: 'G211'}]]){
+      const onde = `${nome} ${JSON.stringify(entrar)}`;
+      for(const [largura, altura] of [[1440, 900], [1280, 720]]){
+        const [novo, velho] = [await abre(nome, {entrar, aba: 'EXEC', largura, altura}),
+                               await abre(nome, {entrar, aba: 'EXEC', largura, altura, troca: FRONT_PRE_ANAGS})];
+        assert.equal(await execHtml(novo.page), await execHtml(velho.page), `${onde}: Executiva`);
+        assert.equal(await lado(novo.page), await lado(velho.page), `${onde}: painel lateral fora do item`);
+        for(const a of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'EXEC']){
+          for(const {page} of [novo, velho]) await vaiAba(page, a);
+          assert.equal(await novo.page.innerHTML('#lista'), await velho.page.innerHTML('#lista'), `${onde}: ${a}`);
+          assert.equal(await novo.page.innerHTML('#abaTopo'), await velho.page.innerHTML('#abaTopo'), `${onde}: ${a} cabeçalho`);
+        }
+        // a geometria do painel lateral só muda na tela baixa da Gerência e da Supervisão (o espaçamento das abas)
+        if(entrar === 'dir' || entrar.perfil === 'rota' || altura > 820){
+          const geo = page => page.$$eval('.lado .tab:not([data-g="ANALISES"])', ts => ts.map(t => { const r = t.getBoundingClientRect(); return [r.top, r.height]; }));
+          assert.deepEqual(await geo(novo.page), await geo(velho.page), `${onde} ${largura}x${altura}: geometria das abas`);
+        }
+        assert.deepEqual([...novo.erros, ...velho.erros], []);
+        await novo.ctx.close(); await velho.ctx.close();
+      }
+    }
+    const [novo, velho] = [await abreBoDb('G2'), await abre('prio', {entrar: {perfil: 'bo', gc: 'G2', tela: null}, aba: null, largura: 1440, altura: 900, troca: FRONT_PRE_ANAGS})];
+    for(const tela of ['resumo', ...TELAS_ANA_T]) for(const sv of ['', 'SV.G2.1']){
+      for(const {page} of [novo, velho]) await boTela(page, {gc: 'G2', tela, sv});
+      assert.equal(await novo.page.innerHTML('#bosCorpo'), await velho.page.innerHTML('#bosCorpo'), `BO ${tela} ${sv}`);
+      assert.equal(await novo.page.innerHTML('#bosFaixa'), await velho.page.innerHTML('#bosFaixa'), `BO ${tela} ${sv}: faixa`);
+      assert.deepEqual(await novo.page.evaluate(() => BOS.abasDe(false)), await velho.page.evaluate(() => BOS.abasDe(false)), `BO ${tela} ${sv}: Excel`);
+    }
+    assert.equal(await novo.page.innerHTML('#bosMenu'), await velho.page.innerHTML('#bosMenu'), 'BO menu');
+    assert.deepEqual([...novo.erros, ...velho.erros], []);
+    await novo.ctx.close(); await velho.ctx.close();
+  });
+
+  test('(7) 360/390/1000/1440 px (Gerência IT+MO e Supervisão): as três telas sem rolagem lateral nem erro no console', async () => {
+    for(const entrar of [{perfil: 'gc', gc: 'IT+MO'}, {perfil: 'sv', gc: 'G2', sv: 'SV.G2.1'}])
+      for(const largura of [360, 390, 1000, 1440]){
+        const {page, ctx, erros} = await abre('prio', {entrar, aba: null, largura, altura: 900});
+        for(const tela of TELAS_ANA_T){
+          await vaiAnalises(page, tela);
+          const onde = `${JSON.stringify(entrar)} ${largura} ${tela}`;
+          assert.ok(await semRolagemLateral(page), `${onde}: rolagem lateral`);
+          assert.ok(await page.evaluate(() => { const r = document.getElementById('anaBarra').getBoundingClientRect();
+            return r.right <= document.documentElement.clientWidth + 1 && r.width > 0; }), `${onde}: barra à vista`);
+        }
+        assert.deepEqual(erros, [], `${JSON.stringify(entrar)} ${largura}`);
+        await ctx.close();
+      }
   });
 });
