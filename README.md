@@ -907,6 +907,10 @@ MESMA regra. Só front: nenhum número novo.
   distante; atenção → a cascata do indicador já aberta na unidade; estrutura só texto. A caixa **CLIENTES** da agenda
   de hoje (dia útil, fora do fechamento) tem também **"Abrir a agenda de hoje →"**, que rola até o bloco "Agenda de
   hoje" e põe o foco no título dele (KO, 07/12/2026; o texto e os números da caixa não mudam).
+  **Desde 10/12/2026 (KO) a caixa ESTRUTURA não aparece na Executiva**, em nenhum perfil nem escopo: as outras quatro
+  continuam, numeradas 1, 2, 3, 4 conforme as que existirem. No Resumo do Back Office ela continua como antes. A regra
+  (`PRIO.monta`) não mudou: quem tira a caixa é o `pintaPrioExec` do `app.js`. Com o dado real de 10/12/2026 ela
+  aparecia em 13 dos 34 escopos conferidos (Diretoria, 8 gerências, IT+MO e 3 supervisões).
 - **Fechamento e dia não útil**: as regras de antes — no fechamento somem a Venda Zero e o sem compra de hoje (fica
   ICS, atenção pelo Real ÷ Meta e estrutura); em dia não útil o sem compra vira o do mês.
 - **Testes**: Parte AW do `front.test.js` (variantes `prio`, `priosab` e `priofech`; recontagem INDEPENDENTE em
@@ -930,6 +934,31 @@ do payload, sem nenhuma função do front); com dado real, o bloco "Back Office 
 `conferencia_real.test.js` (G2, AT, GU, RI e PO na GC, na 1ª supervisão e numa rota; antes x depois contra a main
 `0e09f32`: Tabela em HTML e Excel, Caderno GC/SV e do vendedor, Executiva e cards; 360 a 1440 px com o menu aberto e
 recolhido).
+
+### Análises da Diretoria (item do menu lateral; KO, 10/12/2026; só front)
+
+Só no perfil **Diretoria**, um item a mais no menu lateral, **"Análises"**, depois das abas de sempre (no PC, uma linha a
+mais no painel lateral, com ícone no mesmo desenho; no celular, mais uma aba na barra que rola de lado). Nenhum outro perfil
+ganha o item. Ao clicar, a área principal mostra uma barra com três botões — **Análise sem compra · Fechamentos · Estrutura
+comercial** — e, abaixo, **a MESMA tela do Back Office para staff**: mesmos números, mesmas colunas, a mesma faixa de filtros
+(supervisão, rota, dia, canal, Key Account, Painel de ritmo) e o mesmo "Exportar Excel" da tela. Nenhuma conta nova.
+
+- **Como**: o `backoffice_staff.js` ganhou um segundo anfitrião para as telas (`BOS.analise`): as funções de montagem
+  (`MONTA`), a faixa e o Excel são os de sempre; a Diretoria tem estado próprio (gerência, supervisão, rota, filtros e o mês
+  aberto nos Fechamentos), trocado pelo do Back Office só durante cada chamada (`emDir`), e os eventos da tela rodam de
+  novo dentro dele. O Back Office não mudou (antes x depois byte a byte). A página (`#ana`) é montada pelo `app.js`
+  (`pintaAnalises`) só enquanto aberta e sai do DOM ao trocar de aba.
+- **Gerência**: com uma gerência no filtro da Diretoria, as telas usam ela. Com **"Todas as gerências"**, a barra da página
+  ganha um seletor (as 16 separadas, na ordem do painel, sem dados = desabilitada; padrão = a 1ª com dados). As três telas
+  são por gerência no Back Office e **nenhuma delas sabe mostrar a BAND** (o `FECH.monta` também é por gerência).
+- **Só carrega quando alguém clica**: o `fechamentos.json` é buscado na 1ª abertura da tela Fechamentos, como no Back
+  Office; a Executiva e as outras abas não mudam.
+- Sair de "Análises" volta ao painel como estava; a tela e a gerência escolhidas ficam guardadas enquanto a página está
+  aberta (cada entrada zera os filtros das telas). O acesso guardado, a sessão, a casa e a virada das 05:00 não mudam.
+- **Testes**: Parte DA do `front.test.js` (item só na Diretoria nos 5 perfis; cada tela = a do Back Office em G2, AT e IT,
+  pelo filtro e pelo seletor, com e sem supervisão: corpo, faixa e abas do Excel; o Excel baixado célula a célula; carga
+  só ao clicar; antes x depois contra `b10bc9e`; 360/390/1000/1440 px) e o bloco "Análises da Diretoria e a ESTRUTURA só
+  no Back Office, com dado real" do `conferencia_real.test.js`.
 
 ### Online de outro dia (03/12/2026; só front)
 

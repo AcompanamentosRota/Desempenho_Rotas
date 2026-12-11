@@ -362,6 +362,10 @@ function render(){
   const nExec = nomeAbaExec();
   tabExec.title = nExec; tabExec.setAttribute('aria-label', nExec); tabExec.querySelector('span').textContent = nExec;
   if(aba===EXEC && tabExec.hidden) marcaAba('VOLUME');
+  // item "Análises" (só Diretoria, 10/12/2026): index.html antigo sem o botão = nada muda
+  const tabAna = document.querySelector(`.tab[data-g="${ANALISES}"]`);
+  if(tabAna) tabAna.hidden = !temAnalises();
+  if(aba===ANALISES && (!tabAna || tabAna.hidden)) marcaAba(EXEC);
   montaFiltros();
   const rotas = rotasAtuais();
   const {ind, tot} = agrega(rotas);
@@ -393,6 +397,9 @@ function render(){
     ` · ritmo hoje <span class="pct">${paceHoje}%</span></span>`;
 
   const visiveis = rotasVisiveis();
+  // Análises da Diretoria: a página própria no lugar do cabeçalho da aba, dos cards e da Executiva; o rodapé continua
+  if(aba===ANALISES){ pintaAnalises(); pintaRodape(visiveis, tot); return; }
+  saiAnalises();
   const visitas = visiveis.reduce((a,r)=>a+(VISITAS_DIA.geral[r]||0),0);
   $('nBase').textContent = tot.baseTotal.toLocaleString('pt-BR');
   $('xBase').innerHTML = `visitas hoje <b class="ok">${visitas}</b>`;
@@ -478,6 +485,12 @@ function render(){
     encaixa($('lista'));
   }
   encaixa($('abaTopo'));
+  pintaRodape(visiveis, tot);
+  document.querySelector('.rsBox').hidden = perfil==='rota';     // perfil Rota: sem Resumo de vendas nem Painel de Ritmo
+  RS.pinta();
+  RT.estado();                     // botão "Painel de ritmo": desabilitado no fechamento do mês
+}
+function pintaRodape(visiveis, tot){
   const upd = (ONLINE && ONLINE.updatedAt) ? ONLINE.updatedAt.replace('T',' ').slice(0,16).split(' ') : null;
   $('rodape').innerHTML =
     `${visiveis.length} rota${visiveis.length>1?'s':''} · ${esc(P.MES_LABEL)} · ${P.TOTAL_DIAS_UTEIS} dias úteis<br>`+
@@ -485,9 +498,67 @@ function render(){
     `<span id="rodapeStatus">${esc((statusAtualizado()||{}).texto || 'sem dados de venda online neste export')}</span>`+
     (upd? `<br><span class="fonte">Fonte: SAP Datasphere · ${upd[0].split('-').reverse().join('/')} ${upd[1]}</span>`:'')+
     `<div class="creditos">${esc(CONFIG.CREDITOS)}</div>`;
-  document.querySelector('.rsBox').hidden = perfil==='rota';     // perfil Rota: sem Resumo de vendas nem Painel de Ritmo
-  RS.pinta();
-  RT.estado();                     // botão "Painel de ritmo": desabilitado no fechamento do mês
+}
+
+/* ---------- Análises da Diretoria (KO, 10/12/2026) ----------
+   Só no perfil Diretoria: o item "Análises" do menu lateral (aba ANALISES, depois das de sempre) abre uma página com três
+   botões — Análise sem compra · Fechamentos · Estrutura comercial — e, abaixo, a MESMA tela do Back Office para staff
+   (backoffice_staff.js, BOS.analise: as mesmas funções de montagem, a mesma faixa de filtros e o mesmo Excel da tela).
+   Nenhuma conta aqui. Gerência: a do filtro da Diretoria; com "Todas as gerências", o seletor da barra (as 16 separadas, na
+   ordem do painel, sem dados = desabilitada; padrão = a 1ª com dados): as três telas são por gerência no Back Office e
+   nenhuma delas sabe mostrar a BAND. A página só existe enquanto aberta (#ana, montada aqui e removida ao sair); a tela e
+   a gerência escolhidas ficam em ANA enquanto a página do navegador está aberta. */
+const ANALISES = 'ANALISES';
+const TELAS_ANA = [['semcompra', 'Análise sem compra'], ['fechamentos', 'Fechamentos'], ['estrutura', 'Estrutura comercial']];
+const ANA = {tela:'semcompra', gc:''};
+const temAnalises = () => typeof BOS!=='undefined' && !!BOS.analise && !!ACESSO && ACESSO.perfil==='dir' && sel.modo==='dir';
+function gcAnalises(){
+  if(sel.dgc) return membrosGc(sel.dgc).find(g=>DATA[g]) || sel.dgc;
+  if(!ANA.gc || !DATA[ANA.gc]) ANA.gc = primeiraGc();
+  return ANA.gc;
+}
+function pintaAnalises(){
+  $('abaTopo').hidden = true; $('exec').hidden = true; $('lista').hidden = true;
+  document.querySelector('.rsBox').hidden = true;
+  let el = $('ana');
+  if(!el){
+    el = document.createElement('section');
+    el.className = 'ana'; el.id = 'ana';
+    el.setAttribute('aria-labelledby', 'anaTit');
+    $('lista').after(el);
+    el.innerHTML = `<div class="anaBarra" id="anaBarra"><h2 class="anaTit" id="anaTit">Análises</h2>`+
+      `<div class="anaTelas" role="group" aria-label="Tela de análise">`+
+      TELAS_ANA.map(([k, t])=>`<button type="button" class="anaB" data-ana="${k}" aria-pressed="false">${esc(t)}</button>`).join('')+
+      `</div><label class="anaGc" id="anaGcBox" hidden><span>Gerência</span><select id="anaGc"></select></label></div>`;
+    el.querySelector('.anaTelas').onclick = ev => {
+      const b = ev.target.closest('[data-ana]');
+      if(!b || b.dataset.ana===ANA.tela) return;
+      ANA.tela = b.dataset.ana; render();
+      const nb = el.querySelector(`[data-ana="${ANA.tela}"]`); if(nb) nb.focus({preventScroll:true});
+    };
+    $('anaGc').onchange = ev => { ANA.gc = ev.target.value; render(); };
+  }
+  el.querySelectorAll('[data-ana]').forEach(b=>{
+    const on = b.dataset.ana===ANA.tela; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  const gc = gcAnalises(), todas = !sel.dgc;
+  $('anaGcBox').hidden = !todas;
+  if(todas){
+    const s = $('anaGc'), foco = document.activeElement===s;
+    const opc = todasGcs().map(g=>`<option value="${esc(g)}"${DATA[g]?'':' disabled'}>${esc(rotuloGc(g))}${DATA[g]?'':' · sem dados'}</option>`).join('');
+    if(s.innerHTML!==opc) s.innerHTML = opc;
+    s.value = gc;
+    if(foco) s.focus({preventScroll:true});
+  }
+  BOS.analise({raiz:el, topo:$('anaBarra'), tela:ANA.tela, gc,
+    redesenha:()=>{ if(aba===ANALISES && $('ana') && ANA.tela==='fechamentos') render(); }});
+}
+// saiu das Análises (outra aba, entrada): a página sai do DOM e o cabeçalho da aba volta; o estado das telas fica
+function saiAnalises(){
+  const el = $('ana');
+  if(!el) return;
+  el.remove();
+  $('abaTopo').hidden = false;
+  if(typeof BOS!=='undefined' && BOS.analiseSai) BOS.analiseSai();
 }
 
 // cards da aba (fora da Executiva e do Todos a Bordo), na ordem da aba. Imperdoáveis ainda não tem fonte: o card
@@ -849,7 +920,9 @@ function pintaPrioExec(ctx){
     _prioBox.setAttribute('aria-labelledby', 'exTPrio');
     $('exec').insertBefore(_prioBox, $('exec').querySelector('.exFocos'));
   }
-  _prios = PRIO.monta(P, esc0);
+  // a caixa ESTRUTURA (rota sem vendedor, supervisão sem supervisor, gerência sem gerente) fica só no Back Office
+  // (KO, 10/12/2026): a regra (PRIO.monta) é a mesma; a Executiva só não a desenha, e a numeração segue contínua
+  _prios = PRIO.monta(P, esc0).filter(p => p.id!=='estrutura').map((p, i) => ({...p, n:i + 1}));
   const ag = agendaDe(rotasAtuais());
   const link = p => p.id==='estrutura' ? ''
     : `<button type="button" class="prIr" data-prio-ir="${esc(p.id)}">${esc(LINK_PRIO[p.id] || p.botao)} →</button>`+
@@ -3749,6 +3822,7 @@ function aplicaAcesso(a){
   SEGB = {chave:null, esc:{}}; // seletor Mista | Segmentada das abas: cada entrada começa na Mista
   limpaBuscaEx();
   RL.rota = '';             // tela da rota: cada entrada começa com Clientes de hoje aberto e os dias/itens no padrão
+  if(typeof BOS!=='undefined' && BOS.analiseZera) BOS.analiseZera();  // Análises: filtros das telas no padrão (a tela escolhida fica)
   sel = a.perfil==='dir' ? {...sel, modo:'dir', dgc:'', sv:'', rota:''} : {...sel, modo:'gc', gc:a.gc, sv:a.sv, rota:a.rota};
   marcaAba(EXEC);           // todos os perfis abrem na Executiva; no perfil Rota, a aba "Rota" (tela da rota, 08/12/2026)
   fecha();
@@ -3763,6 +3837,7 @@ function aplicaAcesso(a){
 function mostraEntrada(msg){
   fecha(); RS.fecha();
   if(typeof BO!=='undefined') BO.sai();     // Back Office: fecha a página própria e devolve o painel
+  saiAnalises();                            // Análises da Diretoria: a página sai (os ids da faixa são os do Back Office)
   fechaCaixa(false);
   $('entMsg').textContent = msg || '';
   $('entrada').hidden = false;
@@ -4139,7 +4214,7 @@ function tileGdm(g){
 const blocoImperdoaveis = `<h4>Imperdoáveis</h4><div class="semim">Sem dado de Imperdoáveis pra essa rota.</div>`;
 
 function buscaCliente(){
-  if(aba===EXEC) return;            // a Executiva não tem busca: a ficha volta ao trocar para uma aba de indicadores
+  if(aba===EXEC || aba===ANALISES) return;            // a Executiva não tem busca: a ficha volta ao trocar para uma aba de indicadores
   const v=$('q').value.trim(); if(!v){$('cli').innerHTML='';return;}
   const id=parseInt(v,10);
   const rotas = rotasVisiveis();

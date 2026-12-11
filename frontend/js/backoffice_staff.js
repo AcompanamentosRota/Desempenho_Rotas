@@ -79,8 +79,25 @@ const BOS = (()=>{
   let ocupado = false;
   let _ag = null;      // cache de agrega() dentro de um desenho (o payload não muda no meio)
 
+  /* Anfitrião das telas (10/12/2026): 'bo' = o Back Office (o de sempre) ou 'dir' = o item "Análises" da Diretoria
+     (app.js), que mostra TRÊS destas telas (Análise sem compra, Fechamentos e Estrutura comercial) com as MESMAS funções
+     de montagem, a mesma faixa de filtros e o mesmo Excel. A Diretoria tem estado próprio (DIR); emDir() troca S/ABA pelo
+     dela só durante a chamada e devolve tudo no fim (os dois nunca estão abertos juntos: perfis diferentes). Os eventos
+     ligados no anfitrião 'dir' (faixa e corpo) rodam de novo dentro do emDir (naHost). */
+  let HOST = 'bo';
+  const TELAS_DIR = Object.freeze(['semcompra', 'fechamentos', 'estrutura']);
+  const DIR = {S:null, aba:TELAS_DIR[0], raiz:null, topo:null, redesenha:null};
+  function emDir(fn){
+    const s0 = S, a0 = ABA, h0 = HOST, c0 = CTX, t0 = TROCA;
+    S = DIR.S; ABA = DIR.aba; HOST = 'dir'; CTX = null; TROCA = null;
+    try{ return fn(); }
+    finally{ DIR.S = S; DIR.aba = ABA; S = s0; ABA = a0; HOST = h0; CTX = c0; TROCA = t0; }
+  }
+  const naHost = (h, fn) => h==='dir' && HOST!=='dir' ? emDir(fn) : fn();
+  const raiz = () => HOST==='dir' ? DIR.raiz : document.getElementById('bo');
+
   const $$ = id => document.getElementById(id);
-  const ativo = () => !!S && !!ACESSO && ACESSO.perfil==='bo';
+  const ativo = () => !!S && !!ACESSO && ACESSO.perfil===(HOST==='dir' ? 'dir' : 'bo');
   const tela = k => TELAS.find(t => t.k===k);
   const ehTela = k => !!tela(k) && !tela(k).nativa;
   const temFech = () => typeof FECH!=='undefined';
@@ -794,7 +811,7 @@ const BOS = (()=>{
     if(g && CTX){ g.value = CTX.escopo; if(foco) g.focus({preventScroll:true}); }
   }
   function vai(k, extra){
-    if(!S || !tela(k)) return;
+    if(!S || !tela(k) || (HOST==='dir' && !TELAS_DIR.includes(k))) return;
     if(extra && extra.sc) S.sc = extra.sc;
     if(TROCA) TROCA(k);
     else { ABA = k; render(); }
@@ -806,7 +823,7 @@ const BOS = (()=>{
   function faixaEl(){
     let el = $$('bosFaixa');
     if(el) return el;
-    const bo = $$('bo'), topo = bo && bo.querySelector('.boTopo');
+    const h = HOST, bo = raiz(), topo = h==='dir' ? DIR.topo : bo && bo.querySelector('.boTopo');
     if(!bo) return null;
     el = document.createElement('div');
     el.className = 'bosFaixa'; el.id = 'bosFaixa';
@@ -816,7 +833,7 @@ const BOS = (()=>{
     corpo.setAttribute('aria-live', 'off');
     bo.insertBefore(corpo, topo ? topo.nextSibling : null);
     bo.insertBefore(el, corpo);
-    el.onchange = ev => {
+    el.onchange = ev => naHost(h, () => {
       const id = ev.target.id, v = ev.target.value;
       if(id==='bosSv') S = {...S, sv:v, rota:''};
       else if(id==='bosRota') S = {...S, rota:v};
@@ -825,11 +842,11 @@ const BOS = (()=>{
       else if(id==='bosKa') S = {...S, ka:v};
       else return;
       render();
-    };
-    el.onclick = ev => {
+    });
+    el.onclick = ev => naHost(h, () => {
       if(ev.target.closest('#bosRitmo')) return exportaRitmo();
       if(ev.target.closest('#bosXlsx')) return exporta(false);
-    };
+    });
     return el;
   }
   const opt = (v, rot, cur, dis) => `<option value="${esc(v)}"${v===cur ? ' selected' : ''}${dis ? ' disabled' : ''}>${esc(rot)}</option>`;
@@ -854,7 +871,7 @@ const BOS = (()=>{
     if(S.ka && !kas.includes(S.ka)) S.ka = '';
     const fech = !!P.FECHAMENTO;
     el.innerHTML = `<span class="bosFRot">Filtros</span>` +
-      `<span class="bosFGc" title="A gerência se escolhe no menu">${esc(rotuloGc(S.gc))}</span>` + chipSel('bosSv', 'Supervisão', svs, true) + chipSel('bosRota', 'Rota', rotas, true) +
+      `<span class="bosFGc" title="${HOST==='dir' ? 'A gerência se escolhe no filtro da Diretoria ou na barra da página' : 'A gerência se escolhe no menu'}">${esc(rotuloGc(S.gc))}</span>` + chipSel('bosSv', 'Supervisão', svs, true) + chipSel('bosRota', 'Rota', rotas, true) +
       chipSel('bosDia', 'Dia', dias, COM_DIA.has(ABA), TXT.soClientes) +
       chipSel('bosCanal', 'Canal', opt('', 'todos', S.canal) + canais.map(c => opt(c, c, S.canal)).join(''), COM_CANAL.has(ABA), TXT.soCanal) +
       chipSel('bosKa', 'Key Account', opt('', 'todas', S.ka) + kas.map(c => opt(c, c, S.ka)).join(''), COM_CANAL.has(ABA), TXT.soCanal) +
@@ -902,7 +919,7 @@ const BOS = (()=>{
       ['Aba', 'Coluna', 'Regra'], ...abas.flatMap(a => a.regras.map(r => [a.nome, r[0], r[1]])),
       ['Todas', 'todas', 'célula vazia = sem dado ("—" na tela); os números saem das mesmas funções do painel, arredondados como a tela']];
   }
-  function montaPlanilha(wb, abas, tudo){
+  function montaPlanilha(wb, abas, tudo, meta = metadados(abas, tudo)){
     const usados = new Set();
     abas.forEach(a => {
       let nome = a.nome.replace(/[\[\]:*?/\\]/g, ' ').slice(0, 31), i = 2;
@@ -915,7 +932,7 @@ const BOS = (()=>{
       ws.views = [{state:'frozen', ySplit:1}];
     });
     const m = wb.addWorksheet('Metadados');
-    metadados(abas, tudo).forEach((r, i) => { const row = m.addRow(r); if(i===0 || r[0]==='Aba') row.font = {bold:true}; });
+    meta.forEach((r, i) => { const row = m.addRow(r); if(i===0 || r[0]==='Aba') row.font = {bold:true}; });
     m.columns.forEach(c => { c.width = 30; });
     return wb;
   }
@@ -926,21 +943,23 @@ const BOS = (()=>{
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
   async function exporta(tudo){
-    if(ocupado || !ativo() || !P) return;
+    // o anfitrião (Back Office ou Análises da Diretoria) é o da chamada: depois de cada await, as contas voltam a ele
+    const h = HOST, pronto = () => naHost(h, () => ativo() && !!P);
+    if(ocupado || !pronto()) return;
     const b = $$(tudo ? 'bosTudo' : 'bosXlsx'), rot = tudo ? TXT.tudo : TXT.xlsx;
     // o arquivo dos fechamentos vem à parte do payload: garante a carga antes de montar as abas (falha = a aba de aviso)
-    if(temFech() && (tudo || ABA==='fechamentos')) await FECH.garante();
-    if(ocupado || !ativo() || !P) return;
-    const abas = abasDe(tudo);
+    if(temFech() && naHost(h, () => tudo || ABA==='fechamentos')) await FECH.garante();
+    if(ocupado || !pronto()) return;
+    const {abas, meta, nome} = naHost(h, () => { const abas = abasDe(tudo);
+      return {abas, meta:metadados(abas, tudo), nome:nomeArquivo(tudo)}; });
     ocupado = true;
     if(b){ b.disabled = true; b.setAttribute('aria-busy', 'true'); b.textContent = TXT.exportando; }
     let msg = '';
     try{
       try{ await RS.carregaScript(CONFIG.CDN.exceljs, 'ExcelJS'); }
       catch(err){ msg = TXT.semConexao; return; }
-      const wb = montaPlanilha(new window.ExcelJS.Workbook(), abas, tudo);
+      const wb = montaPlanilha(new window.ExcelJS.Workbook(), abas, tudo, meta);
       const buf = await wb.xlsx.writeBuffer();
-      const nome = nomeArquivo(tudo);
       baixa(new Blob([buf], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}), nome);
       msg = 'Excel salvo: ' + nome;
     }catch(err){ msg = TXT.erro; }
@@ -954,28 +973,34 @@ const BOS = (()=>{
 
   /* ---------- desenho ---------- */
   function liga(corpo){
-    corpo.querySelectorAll('[data-ir]').forEach(b => { b.onclick = () => vai(b.dataset.ir, {sc:b.dataset.sc}); });
-    corpo.querySelectorAll('[data-sc]:not([data-ir])').forEach(b => { b.onclick = () => { S.sc = b.dataset.sc; render(); }; });
-    corpo.querySelectorAll('[data-dim]').forEach(b => { b.onclick = () => { if(b.disabled) return; S.dim = b.dataset.dim; render(); }; });
-    const cat = $$('bosCat'); if(cat) cat.onchange = () => { S.cat = cat.value; render(); };
+    // cada evento roda no anfitrião em que a tela foi desenhada (o Back Office ou as Análises da Diretoria)
+    const h = HOST, em = fn => (...xs) => naHost(h, () => fn(...xs));
+    corpo.querySelectorAll('[data-ir]').forEach(b => { b.onclick = em(() => vai(b.dataset.ir, {sc:b.dataset.sc})); });
+    corpo.querySelectorAll('[data-sc]:not([data-ir])').forEach(b => { b.onclick = em(() => { S.sc = b.dataset.sc; render(); }); });
+    corpo.querySelectorAll('[data-dim]').forEach(b => { b.onclick = em(() => { if(b.disabled) return; S.dim = b.dataset.dim; render(); }); });
+    const cat = $$('bosCat'); if(cat) cat.onchange = em(() => { S.cat = cat.value; render(); });
     // abas dos meses dos Fechamentos (clique e ← → Home End); o foco vai para a aba escolhida
-    const fm = (v, foca) => { S.fm = v; render(); if(foca){ const t = $$('fchAba-' + v); if(t) t.focus({preventScroll:true}); } };
+    const fm = em((v, foca) => { S.fm = v; render(); if(foca){ const t = $$('fchAba-' + v); if(t) t.focus({preventScroll:true}); } });
     corpo.querySelectorAll('[data-fm]').forEach(b => { b.onclick = () => fm(b.dataset.fm, true); });
     const ab = corpo.querySelector('.fchAbas'); if(ab && temFech()) ab.onkeydown = ev => FECH.teclaAbas(ev, fm);
     const q = $$('bosQ');
-    if(q) q.oninput = () => { S.q = q.value;
+    if(q) q.oninput = em(() => { S.q = q.value;
       const l = comSel(() => listaClientesTela(ABA, ABA==='semcompra' && S.sc==='Hoje' ? 'Hoje' : S.dia));
-      const alvo = $$('bosLista'); if(alvo) alvo.innerHTML = comSel(() => listaHtml(l)); };
+      const alvo = $$('bosLista'); if(alvo) alvo.innerHTML = comSel(() => listaHtml(l)); });
     // os medidores levam ao detalhe por unidade (Tendência por categoria)
-    corpo.querySelectorAll('#bosGauges .gCard[role="button"]').forEach(g => clicavel(g, () => vai('tendencia')));
+    corpo.querySelectorAll('#bosGauges .gCard[role="button"]').forEach(g => clicavel(g, em(() => vai('tendencia'))));
   }
   function render(){
     if(!ativo() || !P) return;
-    pintaMenu();
+    if(HOST==='bo') pintaMenu();
     if(!ehTela(ABA)) return;
     // Fechamentos: o arquivo é carregado na 1ª vez (e de novo depois de PAYLOAD_POLL_MS); ao chegar, redesenha
-    if(ABA==='fechamentos' && temFech() && FECH.precisa())
-      FECH.carrega().then(() => { if(ativo() && ABA==='fechamentos') render(); });
+    // (nas Análises da Diretoria, quem redesenha é o app.js, que confere se a tela ainda está aberta)
+    if(ABA==='fechamentos' && temFech() && FECH.precisa()){
+      const h = HOST;
+      FECH.carrega().then(() => { if(h==='dir'){ if(DIR.redesenha) DIR.redesenha(); }
+        else if(ativo() && ABA==='fechamentos') render(); });
+    }
     pintaFaixa();
     const corpo = $$('bosCorpo'); if(!corpo) return;
     const foco = document.activeElement && document.activeElement.id==='bosQ';
@@ -1011,8 +1036,35 @@ const BOS = (()=>{
       for(const x of [bo.querySelector('.boTopo'), $$('boRod')]) if(x) x.classList.remove('bosOff'); }
   }
 
+  /* ---------- Análises da Diretoria (10/12/2026) ----------
+     O app.js chama analise() com a raiz (a página #ana), o elemento depois do qual entram a faixa e o corpo (a barra da
+     página), a tela (uma de TELAS_DIR), a gerência (uma das 16) e quem redesenha quando o fechamentos.json chega. A tela é
+     a MESMA do Back Office: as mesmas funções de montagem (MONTA), a mesma faixa e o mesmo Excel ("Exportar Excel" da
+     faixa). Estado próprio (DIR.S), guardado enquanto a página está aberta; outra gerência zera supervisão, rota e filtros,
+     como o menu do Back Office. */
+  function analise(o){
+    DIR.raiz = o.raiz; DIR.topo = o.topo; DIR.redesenha = o.redesenha || null;
+    const k = TELAS_DIR.includes(o.tela) ? o.tela : TELAS_DIR[0];
+    if(!DIR.S){
+      DIR.S = {gc:o.gc, sv:'', rota:'', dia:'Todos', canal:'', ka:'', sc:'Todos', q:'', dim:'canal', cat:GROUPS.VOLUME[0],
+        recolhido:false, fm:''};
+      if(temFech()) FECH.zera();        // como a entrada do Back Office: a 1ª abertura lê o arquivo de novo
+    }
+    else if(DIR.S.gc!==o.gc) DIR.S = {...DIR.S, gc:o.gc, sv:'', rota:'', dia:'Todos', canal:'', ka:'', q:''};
+    if(k!==DIR.aba) DIR.S.q = '';       // a busca é da lista da tela aberta
+    DIR.aba = k;
+    emDir(render);
+  }
+  // a página saiu (outra aba): a faixa e o corpo saem com ela; o estado fica
+  function analiseSai(){ DIR.raiz = DIR.topo = DIR.redesenha = null; }
+  // a Diretoria saiu (casa, virada do dia, outra entrada): estado zerado
+  function analiseZera(){ analiseSai(); DIR.S = null; DIR.aba = TELAS_DIR[0]; }
+
   // o que o backoffice.js chama (entra/sai/menu/ehTela) e o que os testes leem
   return {entra, sai, menu, render, ehTela, ativo, TELA_INICIAL, TELAS, FAIXAS_MAPA, AMBAR_PP, TOP_PRIORIDADE,
+    TELAS_DIR, analise, analiseSai, analiseZera,
+    estadoDir:() => DIR.S ? {...DIR.S, tela:DIR.aba} : null,
+    montaDir:k => DIR.S ? emDir(() => monta(k)) : null, abasDir:() => DIR.S ? emDir(() => abasDe(false)) : null,
     estado:() => S ? {...S, tela:ABA} : null, escopo:() => S ? comSel(escopo) : null,
     prioridades:() => S ? comSel(prioridades) : [], monta, abasDe, nomeArquivo, escopoRitmo, vai};
 })();
