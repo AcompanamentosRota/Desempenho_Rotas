@@ -1120,6 +1120,18 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `REF_PRE_ANA`) e o bloco "Análises da Diretoria e a ESTRUTURA só no Back Office, com dado real" do
   `conferencia_real.test.js` (G2, AT, IT; Excel baixado; painel lateral nas 4 resoluções). A Parte L lista também o
   botão ANALISES entre as `.tab`.
+  **Também na Gerência e na Supervisão (KO, 11/12/2026; README, "Análises da Diretoria, da Gerência e da Supervisão")**:
+  `temAnalises()` = Diretoria com `sel.modo==='dir'` ou perfil `gc`/`sv` com `sel.modo==='gc'` (Rota e Back Office sem o
+  item). `escopoAnalises()` = {gc, sv, opcoes}: Diretoria como acima; Gerência = a do acesso sem seletor (grupo: a do
+  filtro lateral se for uma das duas; no Total, `#anaGc` só com `membrosGc`, padrão a 1ª com dados — PREMISSA); Supervisão
+  = a gerência dela e `sv` TRAVADA. `BOS.analise({..., sv})` guarda `DIR.trava`: o `#bosSv` da faixa só com ela, o
+  `change` dele é ignorado, rota só entre as dela (`rotasNormais`); `PERFIS_DIR` = dir/gc/sv no `ativo()`; o `title` do
+  `.bosFGc` diz de onde vem o escopo (texto da Diretoria igual); `estadoDir()` traz `trava`. O filtro lateral de
+  supervisão da Gerência e o escopo do nível acima NÃO valem; sel, sessão e `validaAcesso` intactos. Painel lateral: em
+  tela baixa (`max-height:820px`), `.lado:has(.tab[data-g="ANALISES"]:not([hidden])):not(:has(#sub.dir))` põe
+  `--lado-tab-pad:6px 10px` (a IT+MO passava 10 px em 1280x720), no bloco das Análises do `app.css`. Testes: Parte DB do
+  front.test.js (`REF_PRE_ANAGS` = `69c4e8a`; a Parte DA (1) espera o item em gc/sv) e o bloco "Análises na Gerência e na
+  Supervisão, com dado real" do `conferencia_real.test.js`.
 - **Caderno de Vendas (tela), layout em CARTÕES (Frente 2; R-BO-07, decisões da Karen de 26 e 27/11/2026;
   `frontend/js/caderno.js`, global `CAD`; README, "Caderno de Vendas")**: aba dentro da página do Back Office, ao
   lado da tabela da R-BO-03, que **não é tocada**. Folhas A4 retrato (794x1123 px, `padding:20px 24px 12px`, dentro
