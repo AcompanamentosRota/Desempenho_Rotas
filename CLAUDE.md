@@ -184,6 +184,9 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   segmentadas que ficaram fora, cliente fora do `CLIENT_ROSTER` e o peso. Grava `e20_volume_cliente_itens.json`
   (`ARQ_E20`). Só itens, totais, contagens e códigos de rota: nunca nome nem código de cliente (a Parte
   `TestConferirE20` prova varrendo os PVs da chave). Testes: `test_volume_cliente_itens.py`.
+- Arquivos por gerência (`frontend/data/gc/`, Etapa A): saem do próprio `gerar.py` (nenhum comando novo). Conferir
+  sem rede: `python scripts/conferir_tendencia.py --e21 DIR --saida DIR_REL` (DIR = a pasta do `--saida` do gerar.py,
+  com `payload.json`, `online.json` e `gc/`); a E21 também roda junto da `--e11`. Ver "Arquivos por gerência".
 - Front local: `cd frontend && python -m http.server 8765`.
 - **Versão do código e aviso de versão nova** (README, "Versão do código e aviso de versão nova"): versão = hash de 12
   caracteres de `frontend/` sem `frontend/data/**` e sem `frontend/tests/**` (`.github/scripts/versao-front.sh`; nunca o
@@ -2260,6 +2263,45 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   elemento, barra inclusive, com o CSS de lá; o teste exige que isso rode nas 3 listas (`espelhos`).
 - **Decisões aceitas** (diferem do arquivo antigo, montado à mão): visitas de hoje pelo campo `VISITA_HOJE` do SAP.
 - **Semana**: `SEMANA_NUM` conta a partir da 1ª segunda-feira do mês; dias antes dela são da última semana do mês anterior.
+- **Arquivos por gerência** (Etapa A, 14/12/2026; `backend/gerador/por_gerencia.py`, README "Arquivos por gerência";
+  nenhuma tela lê ainda — a Etapa B faz o front usá-los): `frontend/data/gc/` com UM `payload_<GC>.json` e UM
+  `online_<GC>.json` por opção da ENTRADA (as 8 gerências sozinhas AN AP AT G1 G2 G3 RV SL e os 4 pares de
+  `M.GC_GRUPOS` num arquivo só: `payload_IT-MO.json`, o `+` vira `-`), mais o `indice.json`. Motivo: hoje todo mundo
+  baixa o payload inteiro (1,8 MB compactado) a cada rodada, inclusive quem só vê uma rota; o maior arquivo por
+  gerência tem 222 KB compactados (AT 16 KB). **Nenhum número é recalculado**: cada arquivo é CÓPIA FILTRADA do
+  payload (e do online) já montado e validado, com as MESMAS chaves, na mesma ordem e na mesma forma (o front não
+  precisa de ramo novo). `payload.json`, `online.json` e `fechamentos.json` ficam byte a byte (provado com
+  `--gravar-cache`/`--replay` contra a main).
+  **O filtro é GENÉRICO, pela FORMA de cada chave, nunca por uma lista de nomes** (`classe()`): `rota` (chaves todas
+  rotas do payload) e `gerencia`/`supervisao` (todas siglas / todas supervisões) ficam só com as do arquivo;
+  `aninhada` (não é nenhuma das três e tem valor dicionário: `MES_ANTERIOR`, `PRE_VENDA`, `CADERNO_ITENS`,
+  `VISITAS_DIA`, `itensCaderno`...) filtra cada valor pela mesma regra, com as chaves iguais; `global` (listas,
+  números, textos, dicionário vazio ou de valores simples) é copiada como está. As rotas de cada arquivo saem de
+  `DATA[gc]`, que já traz as Neutraliza, as virtuais e a oculta `<GC>-EV` — nenhuma lista nova. `GC_NOMES` é a
+  ÚNICA entrada de `EXCECOES` (chave -> classe forçada + motivo): o front lista as 16 na entrada.
+  **Teste-guarda** (`test_por_gerencia.TestGuarda`, a regra que vale para quem acrescentar chave no futuro): toda
+  chave de topo do payload e do online tem de cair numa classe, e (G1) chave que mistura DOIS universos (uma rota e
+  uma sigla) levanta `FormaDesconhecida` na hora, dizendo o nome e o que fazer; (G2) chave `global` acima de
+  `LIMITE_GLOBAL_BYTES` (50 KB) — que seria copiada inteira em cada arquivo — FAZ O TESTE FALHAR. Resíduo de uma
+  classe só (chave por rota com uma chave que não é rota) NÃO derruba: vale a classe, o resíduo fica fora de todos
+  os arquivos e `residuos()` avisa. `M.GC_GRUPOS` **espelha `CONFIG.GC_GRUPOS`** do config.js (`TestEspelhoGrupos`
+  lê o config.js e falha se divergir).
+  **Gravação** (`gravar()`, chamada no fim do `gerar.py`): depois da validação e da gravação do completo; se a
+  validação reprovar, nada é gravado, como hoje; só regrava o que mudou; gerência sem dados não ganha arquivo e o
+  antigo dela é apagado. `--so-online`: os `payload_*` são remontados do payload PUBLICADO (saem iguais, nenhum é
+  regravado) e só os 12 `online_*` e o índice mudam. Janela de recarga (`online.manter_publicado`): os `online_*`
+  publicados FICAM e o índice segue com o hash deles. `--rota`: nada. **Falha ao montar ou gravar = aviso no log e a
+  rodada segue com o completo; NUNCA derruba a rodada.** `validacao.validar_por_gerencia` só AVISA (arquivo maior
+  que o completo, união das rotas diferente, rota em dois arquivos, sha256/bytes do índice fora do arquivo gravado).
+  `indice.json` (16,4 KB; 6,4 KB gzip): o que a ENTRADA precisa antes de escolher a gerência (`GC_NOMES`,
+  `GC_ATIVAS`, a árvore `DATA` gerência > supervisão > rotas sem clientes, `NOME_SUPERVISOR`, `CONSULTOR`,
+  `MES_LABEL`, `FECHAMENTO`, calendário, `updatedAt` e as listas de rotas especiais) + `ARQUIVOS` com
+  `{gerencias, payload:{arquivo,bytes,sha256}, online:{...}}` por opção e `COMPLETO` com o hash dos dois arquivos
+  completos (é por ele que a Etapa B sabe se o arquivo da gerência é da mesma rodada). Formato no README.
+  No `atualizar-dados.yml` o `git add` inclui `frontend/data/gc` quando a pasta existe (a única linha que mudou).
+  Conferência: **E21** do conferir (`--e21 PASTA`, sem rede, roda junto da `--e11`, então o workflow "Conferir
+  tendência" já a traz; chamada de "E20" no pedido, mas a E20 já existia, do `VOLUME_CLIENTE_ITENS`).
+  Medido em 14/12/2026 (246 rotas): a etapa custou **0,7 s** num `gerar.py` de 112 s; pasta `gc/` 7,86 MB.
 - O gerador só grava quando o conteúdo muda (JSON compacto e determinístico) e não grava nada se `validacao.py` reprovar.
 - `backend/tests/dados/*_ref.json` é uma amostra congelada do payload manual (16 rotas): não regenerar a partir de `frontend/data`.
 

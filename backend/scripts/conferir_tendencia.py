@@ -54,6 +54,12 @@ nomes ou códigos de clientes) com:
      dia da BAND e a sanidade contra o online que o gerador publica; E17b o Vol Real do mês com nota de HOJE
      (quanto do Real do painel é de hoje); E17c a sobreposição (cliente com pedido online de hoje E nota de hoje no
      mesmo macro, volume nos dois lados); E17d as colunas da linha 'WF Online' (só nomes e contagens). Só relata.
+  E21. arquivos por gerência (frontend/data/gc/, gerador/por_gerencia.py; sem rede, `--e21 PASTA`): a classe de
+     cada chave e as guardas (E21a), cada um dos 12 payloads e 12 onlines contra o completo — chaves e ordem, o
+     JSON de CADA rota, as chaves globais, tamanho bruto e gzip (E21b) —, a união das rotas (E21c), os cards da
+     Etapa B pelo NUCLEO.agrega do próprio front (E21d), o índice, os hashes e o tempo da montagem (E21e) e o
+     veredito (E21f). Só contagens, tamanhos e códigos de rota e de gerência. (Chamada de "E20" no pedido; a E20
+     já existia aqui, do VOLUME_CLIENTE_ITENS.)
   E13. Todos a Bordo com o Real como o ICS GC (PN-50): do payload gravado (`--e13 PAYLOAD`, ou junto da `--e11`; sem
      rede; inserida antes da seção 9): por gerência e BAND, nos 5 itens, meta, Real antes (só rotas com meta > 0) x
      depois (todas as rotas com o item disponível, meta 0 inclusive), %, rotas com o item, rotas com meta 0 e Real > 0
@@ -64,8 +70,12 @@ from __future__ import annotations
 
 import argparse
 import copy
+import gzip
+import hashlib
 import json
 import re
+import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -86,6 +96,7 @@ from gerador.mes_anterior import (  # noqa: E402, F401
     consulta_volume, corte_do_dia, corte_mes_anterior, dias_uteis_do_mes, filtro_ate, linhas_do_mes,
     meta_volume_por_rota, real_por_rota)
 from gerador import caderno, saida  # noqa: E402
+from gerador import por_gerencia as PG  # noqa: E402
 from gerador import itens_online as IO  # noqa: E402
 from gerador import fechamentos as fech  # noqa: E402
 from gerador.mes_anterior import _paralelo  # noqa: E402
@@ -5388,6 +5399,290 @@ def main_e20(caminho: Path, pasta: Path, tempo: float | None) -> int:
     destino.write_text(atual[:i] + novo + atual[i:] if i >= 0 else atual + novo, encoding="utf-8")
     return 0
 
+# --------------------------------------------------------------------------- E21: arquivos por gerência (gc/)
+# A seção nova pedida como "E20" virou E21: a E20 já existe nesta ferramenta (VOLUME_CLIENTE_ITENS, 10/12/2026).
+JS_AGREGA = r"""
+const fs = require('fs'), vm = require('vm');
+const ctx = {}; vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(process.argv[1], 'utf-8') + '\n;globalThis.NUCLEO = NUCLEO;', ctx);
+const pedidos = JSON.parse(fs.readFileSync(0, 'utf-8'));
+const out = pedidos.map(({arquivo, gerencias}) => {
+  const P = JSON.parse(fs.readFileSync(arquivo, 'utf-8'));
+  const nodo = {};
+  Object.values(P.DATA).forEach(svs => Object.values(svs).forEach(rs => Object.assign(nodo, rs)));
+  const por_gc = {};
+  gerencias.forEach(g => {
+    const rotas = Object.values(P.DATA[g] || {}).flatMap(rs => Object.keys(rs));
+    const ind = ctx.NUCLEO.agrega(P, rotas, r => nodo[r]).ind;
+    por_gc[g] = Object.fromEntries(Object.entries(ind).map(([k, b]) =>
+      [k, b && !b.unavailable ? [b.meta, b.real] : null]));
+  });
+  return por_gc;
+});
+process.stdout.write(JSON.stringify(out));
+"""
+
+
+def _agrega_no_node(pedidos: list[dict]) -> list[dict] | None:
+    """NUCLEO.agrega (frontend/js/nucleo.js, o mesmo dos cards) por gerência, em cada arquivo. None = sem node."""
+    if not shutil.which("node") or not pedidos:
+        return None
+    nucleo = Path(__file__).resolve().parents[2] / "frontend" / "js" / "nucleo.js"
+    if not nucleo.exists():
+        return None
+    try:
+        res = subprocess.run(["node", "-e", JS_AGREGA, str(nucleo)],
+                             input=json.dumps(pedidos), capture_output=True, text=True, check=True)
+        return json.loads(res.stdout)
+    except (subprocess.CalledProcessError, ValueError):
+        return None
+
+
+def _rotas_da_arvore(p: dict) -> set:
+    return {r for por_sv in (p.get("DATA") or {}).values() for rs in por_sv.values() for r in (rs or {})}
+
+
+def secao_por_gerencia(rel: Relatorio, pasta_dados: Path, tempo: float | None = None) -> None:
+    """Seção E21 (arquivos gerados, sem rede): os 12 payloads e 12 onlines de `pasta_dados/gc/` contra o
+    payload.json e o online.json completos da mesma pasta. Só contagens, tamanhos e códigos de rota e gerência."""
+    completo = saida.ler(pasta_dados / "payload.json")
+    completo_on = saida.ler(pasta_dados / "online.json")
+    pasta = pasta_dados / PG.PASTA
+    if completo is None:
+        rel.p(f"sem payload.json em `{pasta_dados}`: E21 sem dados.")
+        return
+    if not pasta.exists():
+        rel.p(f"sem a pasta `{PG.PASTA}/` em `{pasta_dados}` (rodada com --rota, ou a montagem falhou e a rodada "
+              "seguiu com o completo, como deve): E21 sem arquivos para conferir.")
+        return
+    indice = saida.ler(pasta / PG.ARQ_INDICE)
+    forma = PG.forma_do_payload(completo)
+    classes = {k: PG.classe(k, v, forma) for k, v in completo.items()}
+    classes_on = {k: PG.classe(k, v, forma) for k, v in (completo_on or {}).items()}
+
+    rel.h3("E21a · classe de cada chave (o filtro decide pela FORMA, nunca por uma lista de nomes)")
+    por_classe = defaultdict(list)
+    for k, c in classes.items():
+        por_classe[c].append(k)
+    rel.tabela(["classe", "chaves do payload.json", "quantas"],
+               [[c, ", ".join(f"`{k}`" for k in por_classe[c]) or "—", len(por_classe[c])]
+                for c in PG.CLASSES if por_classe[c]])
+    rel.p("")
+    rel.p("No online.json: " + " · ".join(f"`{k}` {c}" for k, c in classes_on.items()) + ".")
+    problemas = PG.guarda(completo, forma) + PG.guarda(completo_on or {}, forma)
+    rel.p("")
+    rel.p("**Guardas**: " + ("nenhum problema (toda chave cai numa classe e nenhuma chave global passa de "
+                             f"{PG.LIMITE_GLOBAL_BYTES / 1024:.0f} KB)." if not problemas
+                            else "\n".join(f"- ATENÇÃO: {x}" for x in problemas)))
+    sobras = PG.residuos(completo, forma, completo.get("DATA") or {})
+    if sobras:
+        rel.p("")
+        rel.p("Dado de rota/supervisão fora da árvore `DATA` (fica fora de todos os arquivos): "
+              + "; ".join(sobras))
+
+    # ---- cada arquivo: tamanho, rotas e as comparações (1), (2) e (3)
+    rel.h3("E21b · cada arquivo contra o completo")
+    todas = _rotas_da_arvore(completo)
+    vistas: dict[str, str] = {}
+    linhas, divergencias, pedidos = [], [], []
+    tot_bruto = tot_gzip = 0
+    for o in PG.opcoes():
+        arq_p, arq_o = pasta / o.arquivo(PG.PREFIXO_PAYLOAD), pasta / o.arquivo(PG.PREFIXO_ONLINE)
+        if not arq_p.exists():
+            tem = [g for g in o.membros if (completo.get("DATA") or {}).get(g)]
+            if tem:
+                divergencias.append(f"{o.chave}: sem arquivo e a gerência TEM dados no completo")
+            else:
+                linhas.append([f"`{o.chave}`", "sem dados", None, None, None, None, "—"])
+            continue
+        bruto = arq_p.read_bytes()
+        bruto_o = arq_o.read_bytes() if arq_o.exists() else b""
+        p = json.loads(bruto.decode("utf-8"))
+        on = json.loads(bruto_o.decode("utf-8")) if bruto_o else None
+        tot_bruto += len(bruto) + len(bruto_o)
+        gz = len(gzip.compress(bruto, 9)) + (len(gzip.compress(bruto_o, 9)) if bruto_o else 0)
+        tot_gzip += gz
+        ruins = 0
+
+        # (forma) mesmas chaves e mesma ordem
+        if list(p) != list(completo):
+            divergencias.append(f"{o.chave}: chaves ou ordem diferentes do payload.json completo")
+            ruins += 1
+        if on is not None and completo_on is not None and list(on) != list(completo_on):
+            divergencias.append(f"{o.chave}: chaves ou ordem do online diferentes do online.json completo")
+            ruins += 1
+
+        rotas = _rotas_da_arvore(p)
+        for r in sorted(rotas):
+            if r in vistas:
+                divergencias.append(f"rota {r} em dois arquivos ({vistas[r]} e {o.chave})")
+                ruins += 1
+            vistas[r] = o.chave
+
+        # (1) cada chave por rota: o JSON de CADA rota idêntico ao do completo
+        for lado, obj, base, cls in (("payload", p, completo, classes), ("online", on, completo_on, classes_on)):
+            if obj is None or base is None:
+                continue
+            for k, c in cls.items():
+                if c != "rota":
+                    continue
+                for r, valor in (obj.get(k) or {}).items():
+                    if valor != (base.get(k) or {}).get(r):
+                        divergencias.append(f"{o.chave}: {lado}.{k} da rota {r} diferente do completo")
+                        ruins += 1
+                        break
+                esperado = {r for r in (base.get(k) or {}) if r in rotas}
+                if set(obj.get(k) or {}) != esperado:
+                    divergencias.append(f"{o.chave}: {lado}.{k} com {len(obj.get(k) or {})} rotas, "
+                                        f"esperado {len(esperado)}")
+                    ruins += 1
+
+        # (2) cada chave global idêntica
+        for lado, obj, base, cls in (("payload", p, completo, classes), ("online", on, completo_on, classes_on)):
+            if obj is None or base is None:
+                continue
+            for k, c in cls.items():
+                if c == "global" and obj.get(k) != base.get(k):
+                    divergencias.append(f"{o.chave}: {lado}.{k} (global) diferente do completo")
+                    ruins += 1
+
+        # dentro das chaves com ROTAS, o resto igual
+        for k, c in classes.items():
+            if c != "aninhada":
+                continue
+            for sub, valor in (completo.get(k) or {}).items():
+                if PG.classe(f"{k}.{sub}", valor, forma) == "global" and (p.get(k) or {}).get(sub) != valor:
+                    divergencias.append(f"{o.chave}: {k}.{sub} diferente do completo")
+                    ruins += 1
+
+        gcs = [g for g in o.membros if (p.get("DATA") or {}).get(g)]
+        pedidos.append({"arquivo": str(arq_p), "gerencias": gcs, "chave": o.chave})
+        linhas.append([f"`{o.chave}`", ", ".join(gcs), len(rotas), _n(len(bruto) / 1024, 0),
+                       _n(gz / 1024, 0), _n(len(bruto_o) / 1024, 0), ruins])
+    idx_bytes = (pasta / PG.ARQ_INDICE).read_bytes() if (pasta / PG.ARQ_INDICE).exists() else b""
+    rel.tabela(["arquivo", "gerências", "rotas", "payload KB", "gzip KB (os dois)", "online KB", "divergências"],
+               linhas)
+    rel.p("")
+    comp_b = (pasta_dados / "payload.json").stat().st_size
+    comp_gz = len(gzip.compress((pasta_dados / "payload.json").read_bytes(), 9))
+    rel.p(f"Completo: payload.json {_n(comp_b / 1024, 0)} KB ({_n(comp_gz / 1024, 0)} KB gzip) · online.json "
+          f"{_n((pasta_dados / 'online.json').stat().st_size / 1024, 0)} KB · "
+          f"`{PG.PASTA}/{PG.ARQ_INDICE}` {_n(len(idx_bytes) / 1024, 1)} KB "
+          f"({_n(len(gzip.compress(idx_bytes, 9)) / 1024, 1)} KB gzip) · pasta `{PG.PASTA}/` inteira "
+          f"{_n(tot_bruto / 1024 / 1024, 2)} MB ({_n(tot_gzip / 1024, 0)} KB gzip somados).")
+    rel.p("")
+    rel.p("Quem entra pela gerência baixa **um** payload + um online: a maior é "
+          f"{_n(max((len(gzip.compress((pasta / o.arquivo(PG.PREFIXO_PAYLOAD)).read_bytes(), 9)) / 1024) for o in PG.opcoes() if (pasta / o.arquivo(PG.PREFIXO_PAYLOAD)).exists()), 0)} KB gzip "
+          f"contra {_n(comp_gz / 1024, 0)} KB do completo.")
+
+    # (3) união das rotas
+    rel.h3("E21c · união das rotas dos arquivos x o completo")
+    faltam = sorted(todas - set(vistas))
+    sobram = sorted(set(vistas) - todas)
+    rel.p(f"Rotas na árvore `DATA` do completo: {len(todas)} · soma das rotas dos arquivos: {len(vistas)} · "
+          f"faltam: {len(faltam)}{' (' + ', '.join(faltam[:10]) + ')' if faltam else ''} · "
+          f"sobram: {len(sobram)}{' (' + ', '.join(sobram[:10]) + ')' if sobram else ''} · "
+          f"nenhuma rota em dois arquivos: {'sim' if not [x for x in divergencias if 'dois arquivos' in x] else 'NÃO'}.")
+
+    # (4) os cards da Etapa B: NUCLEO.agrega por gerência, no arquivo x no completo
+    rel.h3("E21d · os cards da Etapa B (NUCLEO.agrega por gerência: arquivo x completo)")
+    no_arquivo = _agrega_no_node(pedidos)
+    completo_pedido = [{"arquivo": str(pasta_dados / "payload.json"),
+                        "gerencias": [g for p_ in pedidos for g in p_["gerencias"]]}]
+    no_completo = _agrega_no_node(completo_pedido)
+    if no_arquivo is None or no_completo is None:
+        rel.p("`node` não disponível (ou frontend/js/nucleo.js ausente): a comparação dos cards foi PULADA. "
+              "Os testes `backend/tests/test_por_gerencia.py` cobrem a igualdade chave a chave.")
+    else:
+        base = no_completo[0]
+        piores, celulas = [], 0
+        for pedido, por_gc in zip(pedidos, no_arquivo):
+            for g, ind in por_gc.items():
+                for k, par in ind.items():
+                    celulas += 1
+                    outro = (base.get(g) or {}).get(k)
+                    if par is None or outro is None:
+                        if par != outro:
+                            piores.append([g, k, "indisponível" if par is None else "disponível",
+                                           "indisponível" if outro is None else "disponível", "—"])
+                        continue
+                    d = max(abs(par[0] - outro[0]), abs(par[1] - outro[1]))
+                    if d > 1e-9:
+                        piores.append([g, k, _n(par[1], 3), _n(outro[1], 3), _n(d, 3)])
+        if piores:
+            rel.p(f"**{len(piores)} célula(s) diferentes** de {celulas}:")
+            rel.tabela(["gerência", "indicador", "no arquivo", "no completo", "dif"], piores[:30])
+        else:
+            rel.p(f"Meta e Real IGUAIS nas {celulas} células (gerência x indicador) conferidas pelo "
+                  f"`NUCLEO.agrega` do próprio front: resíduo 0,000.")
+
+    # (5)/(6) índice, hashes e tempo
+    rel.h3("E21e · índice, hashes e tempo")
+    if indice is None:
+        rel.p(f"**sem `{PG.PASTA}/{PG.ARQ_INDICE}`**.")
+    else:
+        ruins = []
+        for chave, d in (indice.get("ARQUIVOS") or {}).items():
+            for lado in ("payload", "online"):
+                info = d.get(lado) or {}
+                arq = pasta / info.get("arquivo", "")
+                if not arq.exists() or hashlib.sha256(arq.read_bytes()).hexdigest() != info.get("sha256") \
+                        or arq.stat().st_size != info.get("bytes"):
+                    ruins.append(f"{chave}/{lado}")
+        rel.p(f"`{PG.ARQ_INDICE}` v{indice.get('VERSAO')} · {len(indice.get('ARQUIVOS') or {})} opções · "
+              f"updatedAt {indice.get('updatedAt')} · {indice.get('MES_LABEL')}"
+              f"{' (fechamento)' if indice.get('FECHAMENTO') else ''} · "
+              f"árvore com {len(indice.get('DATA') or {})} gerências, "
+              f"{sum(len(x) for x in (indice.get('DATA') or {}).values())} supervisões e "
+              f"{sum(len(r) for x in (indice.get('DATA') or {}).values() for r in x.values())} rotas · "
+              f"{len(indice.get('CONSULTOR') or {})} consultores e {len(indice.get('NOME_SUPERVISOR') or {})} "
+              f"supervisores.")
+        rel.p("")
+        rel.p("sha256/bytes de cada arquivo: " + ("todos conferem." if not ruins
+                                                  else f"**fora em {', '.join(ruins)}**."))
+        c = indice.get("COMPLETO") or {}
+        bate = all((c.get(lado) or {}).get("sha256")
+                   == hashlib.sha256((pasta_dados / f"{lado}.json").read_bytes()).hexdigest()
+                   for lado in ("payload", "online") if (pasta_dados / f"{lado}.json").exists())
+        rel.p(f"Hash do payload.json/online.json completos no índice: {'confere' if bate else '**não confere**'} "
+              "(é o que o front da Etapa B usa para saber se o arquivo da gerência é da mesma rodada).")
+    inicio = time.monotonic()
+    objetos = PG.montar(completo, completo_on)
+    bytes_ = {n: saida.serializar(x) for n, x in objetos.items()}
+    medido = time.monotonic() - inicio
+    rel.p("")
+    rel.p(f"Montagem + serialização dos {len(objetos)} arquivos, medida agora: **{medido:.2f} s** "
+          f"({_n(sum(len(b) for b in bytes_.values()) / 1024 / 1024, 2)} MB)."
+          + (f" No gerar.py desta rodada: {tempo:.1f} s." if tempo is not None else
+             " (o tempo da rodada sai do log do gerar.py: \"gc/: N de 25 arquivos atualizados em X s\".)"))
+    iguais = sum(1 for n, b in bytes_.items() if (pasta / n).exists() and (pasta / n).read_bytes() == b)
+    rel.p(f"Remontando aqui, {iguais} de {len(bytes_)} arquivos saem **byte a byte** iguais aos gravados "
+          "(a montagem é determinística).")
+
+    rel.h3("E21f · veredito")
+    if divergencias:
+        rel.p(f"**{len(divergencias)} divergência(s)** (esperado 0):")
+        for x in divergencias[:40]:
+            rel.p(f"- {x}")
+    else:
+        rel.p("**Sem divergências**: cada chave por rota tem o JSON de cada rota idêntico ao do completo, cada "
+              "chave global é idêntica, as chaves e a ordem são as mesmas e a união das rotas dos arquivos é a do "
+              "payload.json, sem rota em dois arquivos.")
+
+
+def main_e21(pasta_dados: Path, pasta: Path, tempo: float | None) -> int:
+    """Acrescenta a seção E21 ao relatório da pasta, antes da seção 9 (se houver)."""
+    rel = Relatorio()
+    rel.h(f"E21. Arquivos por gerência (`{PG.PASTA}/`) x os arquivos completos")
+    secao_por_gerencia(rel, pasta_dados, tempo)
+    pasta.mkdir(parents=True, exist_ok=True)
+    destino = pasta / "relatorio_tendencia.md"
+    novo = "\n".join(rel.linhas) + "\n"
+    atual = destino.read_text(encoding="utf-8") if destino.exists() else ""
+    marca = "\n## 9. Tempo das consultas"
+    i = atual.find(marca)
+    destino.write_text(atual[:i] + novo + atual[i:] if i >= 0 else atual + novo, encoding="utf-8")
+    return 0
 
 def conferir(cons: Consulta, hoje: date, rotas_extra: list[str] | None = None,
              simulado: bool = False, pasta_sac: Path = PASTA_SAC,
@@ -6229,9 +6524,15 @@ def main() -> int:
                          f"{ARQ_E20} da pasta do relatório). Com --e11 e sem --e20, roda sobre o mesmo payload")
     ap.add_argument("--e20-tempo", type=float,
                     help="segundos da consulta por cliente dos itens no gerar.py (volume_cliente_itens_s)")
+    ap.add_argument("--e21", type=Path, metavar="PASTA",
+                    help=f"a seção E21 (os arquivos de PASTA/{PG.PASTA}/ contra o payload.json e o online.json "
+                         "completos da mesma pasta), inserida no relatório antes da seção 9 (sem rede). "
+                         "Com --e11 e sem --e21, roda sobre a pasta do payload do --e11")
+    ap.add_argument("--e21-tempo", type=float,
+                    help="segundos da montagem e gravação dos arquivos por gerência no gerar.py (do log)")
     args = ap.parse_args()
     if (args.e9 or args.e11 or args.e12 or args.e13 or args.e15 or args.e16 or args.e18 or args.e19
-            or args.e20):
+            or args.e20 or args.e21):
         if args.e9:
             main_e9(args.e9, args.saida, args.e9_duracao)
         if args.e11:
@@ -6252,6 +6553,8 @@ def main() -> int:
             main_e19(args.e19 or args.e11, args.saida, args.e19_tempo)
         if args.e20 or args.e11:
             main_e20(args.e20 or args.e11, args.saida, args.e20_tempo)
+        if args.e21 or args.e11:
+            main_e21(args.e21 or args.e11.parent, args.saida, args.e21_tempo)
         return 0
     configurar_log("conferir")
     cfg = carregar_config()

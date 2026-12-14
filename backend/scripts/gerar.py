@@ -20,6 +20,11 @@ macros de volume, com o Real pela regra do Flash (gerência e rota da META). Con
 do mês; M-2/M-3 reaproveitados do publicado se já consultados hoje. Falha = o mês fica com o publicado e a rodada
 segue: nunca muda o payload.json nem o online.json. Não roda com --so-online nem com --rota.
 
+Arquivos por gerência (frontend/data/gc/, gerador/por_gerencia.py): depois da gravação do completo, um
+payload_<GC>.json e um online_<GC>.json por opção da entrada (as 8 gerências sozinhas e os 4 pares do Datasphere)
+mais o indice.json, cada um uma cópia FILTRADA do que acabou de ser validado. Com --so-online só os online_* e o
+índice mudam; com --rota não roda. Falha = aviso e a rodada segue (o front volta para o arquivo completo).
+
 Fora da janela de execução (padrão 07:00-18:59, horário de Brasília) termina sem fazer nada,
 a não ser com --forcar. Códigos de saída: 0 ok / nada a fazer, 1 erro de execução,
 2 dados reprovados na validação (nada é gravado).
@@ -36,7 +41,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from gerador import calendario, fechamentos, fontes, saida, validacao  # noqa: E402
+from gerador import calendario, fechamentos, fontes, por_gerencia, saida, validacao  # noqa: E402
 from gerador.consulta import Consulta  # noqa: E402
 from gerador.online import do_publicado, manter_publicado, montar_online  # noqa: E402
 from gerador.payload import montar_payload, online_ks_tt  # noqa: E402
@@ -164,12 +169,35 @@ def main() -> int:
         if fech is not None and not e_f:
             arquivos[mapeamento.ARQ_FECHAMENTOS] = fech
 
+    bytes_completo = {}
     for nome, obj in arquivos.items():
-        tamanho = len(saida.serializar(obj))
+        bytes_completo[nome] = saida.serializar(obj)
+        tamanho = len(bytes_completo[nome])
         log.info("%s: %.2f MB", nome, tamanho / 1e6)
         if tamanho > LIMITE_PAYLOAD_BYTES:
             log.warning("%s passou de %.0f MB (celular lento para baixar)", nome, LIMITE_PAYLOAD_BYTES / 1e6)
     mudou = [nome for nome, obj in arquivos.items() if saida.gravar(destino / nome, obj)]
+
+    # arquivos por gerência (frontend/data/gc/): cópia FILTRADA do payload e do online desta rodada, um por opção
+    # da entrada, mais o indice.json. Saem do mesmo dado já validado (nenhum número é recalculado) e só depois da
+    # gravação do completo. Com --rota, nada. Falha aqui = aviso e a rodada segue com o completo.
+    if not args.rota:
+        inicio_gc = relogio.monotonic()
+        try:
+            if not base:          # o payload desta rodada ou, com --so-online, o publicado (lido acima)
+                log.warning("%s/: sem payload (nem o publicado) para filtrar; nada gravado.", por_gerencia.PASTA)
+            else:
+                gravados, avisos_gc = por_gerencia.gravar(destino, base, arquivos.get("online.json"),
+                                                          bytes_completo)
+                for a in avisos_gc:
+                    log.warning("Aviso: %s", a)
+                log.info("%s/: %d de %d arquivos atualizados em %.1f s.", por_gerencia.PASTA, len(gravados),
+                         2 * len(por_gerencia.opcoes()) + 1, relogio.monotonic() - inicio_gc)
+                if gravados:
+                    mudou.append(f"{por_gerencia.PASTA}/")
+        except Exception as erro:  # noqa: BLE001
+            log.warning("%s/: falhou (%s); os arquivos completos foram gravados normalmente e o front usa eles.",
+                        por_gerencia.PASTA, erro)
     log.info("Arquivos atualizados: %s (%.0f s no total)", ", ".join(mudou) or "nenhum (dados iguais)",
              relogio.monotonic() - inicio)
     print("CHANGED=" + ",".join(mudou))

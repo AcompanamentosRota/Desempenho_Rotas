@@ -10,10 +10,12 @@ painel). As quedas são medidas por gerência, só para as que já estavam na ve
 """
 from __future__ import annotations
 
+import hashlib
 import math
 import re
 
 from . import mapeamento as M
+from . import saida
 from .texto import normalizar
 
 CHAVES_PAYLOAD = ["MES_LABEL", "TOTAL_DIAS_UTEIS", "DIA_ONTEM", "DIA_HOJE", "PACE_ONTEM_PCT", "SEMANA_NUM",
@@ -759,6 +761,59 @@ def validar_online(novo: dict) -> tuple[list[str], list[str]]:
         avisos += _itens_online(novo)
     return erros, avisos
 
+
+# ------------------------------------------- arquivos por gerência (frontend/data/gc/, gerador/por_gerencia.py)
+def _rotas_de(obj: dict) -> set[str]:
+    return {r for por_sv in (obj.get("DATA") or {}).values() for rs in por_sv.values() for r in (rs or {})}
+
+
+def validar_por_gerencia(payload: dict, objetos: dict[str, dict], tamanhos: dict[str, int], indice: dict,
+                         lido) -> tuple[list[str], list[str]]:
+    """Confere os arquivos por gerência já gravados. **Só AVISA**: a fonte é o payload completo, que já passou pela
+    validação, e os arquivos são cópia filtrada dele — um problema aqui nunca pode derrubar a rodada.
+
+    `objetos` = {'payload_G2.json': {...}, ...} como foram montados, `tamanhos` = os bytes de cada um (já
+    serializados por quem chama, incluindo 'payload.json' = o completo) e `lido(nome)` = os bytes GRAVADOS (ou None).
+    Avisa quando: um arquivo por gerência ficou maior que o completo; a união das rotas dos payloads por gerência
+    não é a do completo (ou uma rota está em dois arquivos); o sha256 do índice não bate com o arquivo gravado."""
+    erros: list[str] = []
+    avisos: list[str] = []
+    completo = tamanhos.get("payload.json") or len(saida.serializar(payload))
+    grandes = [n for n in objetos if n.startswith("payload_") and tamanhos.get(n, 0) > completo]
+    if grandes:
+        avisos.append(f"gc/: arquivo por gerência maior que o payload.json completo: {', '.join(sorted(grandes))}")
+
+    todas = _rotas_de(payload)
+    vistas: dict[str, str] = {}
+    repetidas: list[str] = []
+    for nome, obj in sorted(objetos.items()):
+        if not nome.startswith("payload_"):
+            continue
+        for r in sorted(_rotas_de(obj)):
+            if r in vistas:
+                repetidas.append(f"{r} ({vistas[r]} e {nome})")
+            vistas[r] = nome
+    if repetidas:
+        avisos.append(f"gc/: rota em mais de um arquivo: {', '.join(repetidas[:10])}")
+    faltam = sorted(todas - set(vistas))
+    sobram = sorted(set(vistas) - todas)
+    if faltam or sobram:
+        avisos.append(f"gc/: a união das rotas dos arquivos por gerência ({len(vistas)}) não é a do payload "
+                      f"({len(todas)}): faltam {faltam[:10]}, sobram {sobram[:10]}")
+
+    fora: list[str] = []
+    for d in (indice.get("ARQUIVOS") or {}).values():
+        for lado in ("payload", "online"):
+            info = d.get(lado)
+            if not info:
+                continue
+            dados = lido(info["arquivo"])
+            if dados is None or hashlib.sha256(dados).hexdigest() != info.get("sha256") \
+                    or len(dados) != info.get("bytes"):
+                fora.append(info["arquivo"])
+    if fora:
+        avisos.append(f"gc/indice.json: sha256/bytes diferentes do arquivo gravado em: {', '.join(sorted(fora))}")
+    return erros, avisos
 
 # ------------------------------------------------------------------ fechamentos.json (gerador/fechamentos.py)
 def _numeros(obj) -> list[float]:

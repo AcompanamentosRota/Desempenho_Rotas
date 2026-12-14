@@ -187,6 +187,11 @@ GC_NOMES = {
     "GU": "Gurupi", "PO": "Porangatu", "IT": "Itumbiara", "MO": "Morrinhos", "UR": "Uruaçu", "RI": "Rialma",
 }
 GC_ATIVAS = list(GC_NOMES)
+# Gerências que o Datasphere junta num par (Pa_Di, Gu_Po, It_Mo, Ur_Ri; ver GC_ORIGEM e GC_SIGLAS_ORIGEM): na
+# entrada do painel cada par é UMA opção ("GC.IT + GC.MO") e, nos arquivos por gerência (por_gerencia.py), um
+# arquivo só. **Espelha CONFIG.GC_GRUPOS** do frontend/js/config.js (test_por_gerencia.TestEspelhoGrupos lê o
+# config.js e falha se divergir): mudou lá, mude aqui.
+GC_GRUPOS = [["PA", "DI"], ["GU", "PO"], ["IT", "MO"], ["UR", "RI"]]
 
 LABELS = {
     "CCTM 2L PET": "CCTM 2L Pet",

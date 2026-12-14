@@ -43,6 +43,9 @@ desempenho/
 3. Se os dados mudaram, o workflow faz commit em `frontend/data/` e publica o site.
    Se a validação reprovar, nada é gravado, o site continua com a última versão boa e
    a execução aparece como falha no GitHub (com o log anexado).
+3b. Depois do completo, o gerador grava **um payload e um online por gerência** em `frontend/data/gc/`, cópia
+   filtrada do mesmo dado, para quem entra por Gerência, Supervisão ou Rota baixar só a sua parte (ver
+   "Arquivos por gerência"). Nenhuma tela lê ainda: isso é a Etapa B.
 4. O navegador revalida o `online.json` a cada 5 min e o `payload.json` a cada 15 min
    (com ETag, só baixa quando mudou). Ao voltar para a aba ou reabrir o app da tela inicial, o online é
    buscado na hora e o payload também, se o último tiver mais de 15 min (no iPhone os temporizadores param
@@ -3610,6 +3613,131 @@ cliente.
   payload com aviso; em outra o próprio modelo devolveu **HTTP 500** na consulta de vendas do painel e a rodada
   parou sem gravar. Nenhuma das duas depende desta etapa (a 3ª rodada, a completa, fechou os itens em 67,1 s), mas
   a `CADERNO_ITENS` roda perto do limite dela e vale a pena olhar isso num PR próprio.
+
+### Arquivos por gerência (`frontend/data/gc/`; seção E21)
+
+**Etapa A de 14/12/2026 (KO). Nenhuma tela lê ainda**: o painel continua baixando o `payload.json` completo; a
+Etapa B faz o front usar o arquivo da gerência (com volta automática para o completo), e Diretoria, Back Office e
+Caderno seguem no completo.
+
+**Por quê.** Toda pessoa baixa hoje o payload inteiro a cada rodada — 7,3 MB, **1,8 MB compactados na rede** —,
+inclusive quem só vê uma rota. Com as outras gerências liberadas e janeiro sem ninguém de manutenção, o tráfego
+pode passar do limite flexível do GitHub Pages (100 GB/mês) e o site ser limitado. Medido em 14/12/2026: quem entra
+por uma gerência baixa **no máximo 222 KB** compactados (a AT, 16 KB) em vez de 1,8 MB.
+
+**Os arquivos.** Um por opção da tela de entrada, na subpasta `gc/` do destino do `gerar.py`:
+
+| | |
+|---|---|
+| gerências sozinhas (8) | `payload_AN.json` `payload_AP.json` `payload_AT.json` `payload_G1.json` `payload_G2.json` `payload_G3.json` `payload_RV.json` `payload_SL.json` |
+| pares que o Datasphere junta (4) | `payload_PA-DI.json` `payload_GU-PO.json` `payload_IT-MO.json` `payload_UR-RI.json` |
+| o online de cada uma | `online_AN.json` … `online_UR-RI.json` |
+| índice da entrada | `indice.json` |
+
+O `+` da chave do grupo vira `-` no nome. A lista sai das tabelas que já existem — `M.GC_NOMES` (as 16 na ordem do
+painel) e `M.GC_GRUPOS`, que **espelha `CONFIG.GC_GRUPOS`** do `frontend/js/config.js` (um teste lê o config.js e
+falha se divergirem). Gerência sem dados não ganha arquivo, e o arquivo antigo dela é apagado na gravação.
+
+**Mesma forma do completo, só filtrada.** Cada arquivo tem as MESMAS chaves, na MESMA ordem, com a mesma forma:
+é uma cópia filtrada do payload que o gerador acabou de montar e validar. **Nenhum número é recalculado** — a
+conferência roda o `NUCLEO.agrega` do próprio front nos dois lados e exige resíduo 0,000.
+
+**O filtro decide pela FORMA, nunca por uma lista de nomes** (`backend/gerador/por_gerencia.py`, `classe()`):
+
+| classe | o que é | no arquivo |
+|---|---|---|
+| `rota` | dicionário cujas chaves são TODAS rotas do payload (`CLIENT_ROSTER`, `COBERTOS`, `VOLUME_CLIENTE`, `SEM_COMPRA_MES`, `COBERTOS_CADERNO`, `rotas`/`clientes`/`volume` do online…) | só as rotas das gerências do arquivo |
+| `gerencia` | chaves todas siglas de gerência (`DATA`, `GERENTE_NOMES`) | só as siglas do arquivo |
+| `supervisao` | chaves todas supervisões do payload (`NOME_SUPERVISOR`) | só as supervisões das gerências do arquivo |
+| `aninhada` | não é nenhuma das três e tem valor dicionário (`MES_ANTERIOR`, `PRE_VENDA`, `MES_ANT_CHEIO`, `CADERNO_ITENS`, `CADERNO_CLIENTES`, `VOLUME_CLIENTE_ITENS`, `VISITAS_DIA`, `itensCaderno`) | cada valor filtrado pela mesma regra, chaves iguais: o `ROTAS` filtra e o `IND_*`, `DATA` e rótulos ficam iguais |
+| `global` | o resto: listas, números, textos, dicionário vazio ou de valores simples (`MES_LABEL`, `LABELS`, `GROUPS`, `SEGS`, `DIAS`, `GC_ATIVAS`, `NEUTRALIZA_ROTAS`, `VIRTUAIS_ROTAS`, `EVENTUAIS_ROTAS`, `FECHAMENTO`…) | copiado como está |
+
+As rotas de cada arquivo saem de `DATA[gc]`, que **já traz** as Neutraliza, as virtuais e a oculta `<GC>-EV` de cada
+gerência: nenhuma lista nova. `GC_ATIVAS`, `GC_NOMES` e as listas de rotas especiais ficam inteiras (são pequenas e
+o front as usa para rótulos). `GC_NOMES` é a **única** entrada da tabela `EXCECOES` (chave → classe forçada +
+motivo): pela forma ela seria filtrada, mas o front lista as 16 gerências na entrada.
+
+**Teste-guarda** (`backend/tests/test_por_gerencia.py`, `TestGuarda`) — é a regra para quem acrescentar uma chave
+nova ao payload no futuro. Toda chave de topo do payload e do online tem de cair numa das classes acima, e:
+
+- **(G1)** chave que mistura DOIS universos (uma chave que é rota e outra que é sigla) levanta `FormaDesconhecida`
+  na hora, dizendo o nome da chave e o que fazer;
+- **(G2)** chave `global` acima de 50 KB — que seria copiada inteira em cada um dos 12 arquivos — **faz o teste
+  falhar**, pedindo que se acerte a forma ou se declare a exceção com o motivo.
+
+Resíduo de uma classe só (uma chave por rota com uma chave que não é rota nenhuma) **não derruba nada**: vale a
+classe, o resíduo fica fora de todos os arquivos e sai um aviso (`residuos()`). Em 14/12/2026 não há nenhum: as 246
+rotas de todas as chaves por rota estão na árvore `DATA` (a 551, que só existe na lista `NEUTRALIZA_ROTAS`, não tem
+dado em chave nenhuma).
+
+**O `indice.json`** (16,4 KB; 6,4 KB compactados) é o que a tela de entrada precisa **antes** de saber a gerência —
+ela não pode baixar os 12 arquivos:
+
+| chave | o que é |
+|---|---|
+| `VERSAO` | 1 (formato deste arquivo) |
+| `updatedAt` | o carimbo do `online.json` da rodada (o payload não tem hora) |
+| `MES_LABEL`, `FECHAMENTO`, `DIA_HOJE`, `DIA_ONTEM`, `TOTAL_DIAS_UTEIS`, `PACE_ONTEM_PCT`, `DIA_SEMANA`, `DATA_ONTEM`, `DIA_ONTEM_NOME` | iguais aos do payload |
+| `GC_NOMES`, `GC_ATIVAS` | as 16 na ordem do painel e as que têm dados (`opcoesGc`, `temDados`) |
+| `DATA` | a árvore gerência → supervisão → **lista de rotas**, sem clientes (`svsDaEntrada`, `rotasDaEntrada`, `svsVisiveis`, `rotasNormais`) |
+| `NOME_SUPERVISOR` | inteira: o rótulo "SV.G1.1 · Ana" e a regra de supervisão oculta (`svNoPainel`, `svExcluido`) |
+| `CONSULTOR` | `{rota: nome}`, para "Rota 111 · Thiago" na 2ª etapa do perfil Rota |
+| `NEUTRALIZA_ROTAS`, `VIRTUAIS_ROTAS`, `EVENTUAIS_ROTAS`, `OCULTAS`, `GC_SEM_OCULTAS` | o que a entrada esconde (`rotaNoPainel`, `ehVirtual`, `ehOculta`) |
+| `ARQUIVOS` | por opção: `{gerencias, payload: {arquivo, bytes, sha256}, online: {arquivo, bytes, sha256}}` |
+| `COMPLETO` | o mesmo `{arquivo, bytes, sha256}` do `payload.json` e do `online.json` completos |
+
+Os hashes são o que a Etapa B usa para saber se o arquivo da gerência é **da mesma rodada** do completo.
+
+**Gravação** (`por_gerencia.gravar`, chamada no fim do `gerar.py`): sai do MESMO payload e online da rodada, depois
+da validação e da gravação do completo. Se a validação reprovar, **nada** é gravado (nem o completo nem os por
+gerência), como hoje. Só regrava o que mudou (a regra de sempre, JSON compacto e determinístico — remontando os
+arquivos duas vezes saem os mesmos bytes).
+
+- `--so-online`: os `payload_*` são remontados do payload **publicado** (saem iguais, e nenhum é regravado) e só os
+  12 `online_*` e o `indice.json` mudam. Medido: 13 de 25 arquivos.
+- Janela de recarga (`online.manter_publicado`): os `online_*.json` publicados **ficam** e o índice continua com o
+  hash deles.
+- `--rota`: não gera nada por gerência.
+- **Falha ao montar ou gravar = aviso no log e a rodada segue com o completo** (o front da Etapa B volta para ele).
+  Nunca derruba a rodada.
+
+`validacao.validar_por_gerencia` **só avisa**: arquivo por gerência maior que o completo, união das rotas dos
+arquivos diferente da do payload, rota em dois arquivos, e sha256/bytes do índice diferentes do arquivo gravado.
+
+No `.github/workflows/atualizar-dados.yml` o `git add` do passo "Commit dos dados" inclui `frontend/data/gc` quando
+a pasta existe — a única linha do workflow que mudou.
+
+**Como conferir (seção E21, sem rede)**: `python scripts/conferir_tendencia.py --e21 DIR --saida DIR_REL`, com
+`DIR` = a pasta do `--saida` do `gerar.py` (com `payload.json`, `online.json` e `gc/`). Ela também roda junto da
+`--e11`, então o workflow **Conferir tendência** já a traz no artifact. A seção mostra a classe de cada chave e as
+guardas (E21a), cada arquivo contra o completo — chaves e ordem, o JSON de **cada rota**, as chaves globais, tamanho
+bruto e compactado (E21b) —, a união das rotas (E21c), os cards da Etapa B pelo `NUCLEO.agrega` do front (E21d), o
+índice, os hashes e o tempo (E21e) e o veredito (E21f). Foi pedida como "E20"; a E20 já existia aqui, do
+`VOLUME_CLIENTE_ITENS`.
+
+**Medido em 14/12/2026** (payload de 7,33 MB, 246 rotas em 16 gerências):
+
+| arquivo | gerências | rotas | payload KB | online KB | KB compactados (os dois) |
+|---|---|---|---|---|---|
+| `AN` | AN | 26 | 644 | 54 | 177 |
+| `AP` | AP | 20 | 804 | 66 | 223 |
+| `AT` | AT | 3 | 54 | 2 | 16 |
+| `G1` | G1 | 19 | 729 | 57 | 198 |
+| `G2` | G2 | 19 | 714 | 48 | 189 |
+| `G3` | G3 | 16 | 527 | 43 | 150 |
+| `PA+DI` | PA, DI | 28 | 861 | 82 | 241 |
+| `RV` | RV | 16 | 463 | 42 | 129 |
+| `SL` | SL | 14 | 435 | 38 | 119 |
+| `GU+PO` | GU, PO | 26 | 697 | 71 | 193 |
+| `IT+MO` | IT, MO | 29 | 694 | 61 | 191 |
+| `UR+RI` | UR, RI | 30 | 786 | 78 | 218 |
+
+- Completo: 7.330 KB (**1.785 KB** compactados) + online 636 KB; pasta `gc/` inteira 7,86 MB.
+- A etapa custou **0,7 s** num `gerar.py` de **112 s** (montagem + serialização dos 24 arquivos: 0,25 s).
+- `payload.json`, `online.json` e `fechamentos.json` saem **byte a byte** iguais aos da main (`--gravar-cache` na
+  branch e `--replay` da mesma pasta nos dois lados; o `online.json` só difere no `updatedAt`, que é o relógio).
+- Conferência com dado real: **sem divergências** — 384 células (gerência × indicador) do `NUCLEO.agrega` iguais,
+  246 rotas na união sem rota repetida, e todos os sha256 do índice conferindo.
 
 ## Quando o modelo do Datasphere mudar
 
