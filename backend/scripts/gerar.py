@@ -23,7 +23,9 @@ segue: nunca muda o payload.json nem o online.json. Não roda com --so-online ne
 Arquivos por gerência (frontend/data/gc/, gerador/por_gerencia.py): depois da gravação do completo, um
 payload_<GC>.json e um online_<GC>.json por opção da entrada (as 8 gerências sozinhas e os 4 pares do Datasphere)
 mais o indice.json, cada um uma cópia FILTRADA do que acabou de ser validado. Com --so-online só os online_* e o
-índice mudam; com --rota não roda. Falha = aviso e a rodada segue (o front volta para o arquivo completo).
+índice mudam; com --rota não roda. O indice.json é o SELO do conjunto: gravado por último, só com tudo conferido;
+qualquer falha (exceção ou divergência) o APAGA e a rodada segue — sem selo o front volta para o arquivo completo,
+em vez de servir calado o arquivo por gerência da rodada anterior.
 
 Fora da janela de execução (padrão 07:00-18:59, horário de Brasília) termina sem fazer nada,
 a não ser com --forcar. Códigos de saída: 0 ok / nada a fazer, 1 erro de execução,
@@ -186,6 +188,10 @@ def main() -> int:
         try:
             if not base:          # o payload desta rodada ou, com --so-online, o publicado (lido acima)
                 log.warning("%s/: sem payload (nem o publicado) para filtrar; nada gravado.", por_gerencia.PASTA)
+                if por_gerencia.remover_indice(destino):
+                    log.warning("%s/%s removido: o painel usa o arquivo completo até a próxima rodada boa.",
+                                por_gerencia.PASTA, por_gerencia.ARQ_INDICE)
+                    mudou.append(f"{por_gerencia.PASTA}/")
             else:
                 gravados, avisos_gc = por_gerencia.gravar(destino, base, arquivos.get("online.json"),
                                                           bytes_completo)
@@ -196,8 +202,13 @@ def main() -> int:
                 if gravados:
                     mudou.append(f"{por_gerencia.PASTA}/")
         except Exception as erro:  # noqa: BLE001
-            log.warning("%s/: falhou (%s); os arquivos completos foram gravados normalmente e o front usa eles.",
-                        por_gerencia.PASTA, erro)
+            # o selo sai: sem o índice o front não usa a pasta, então ninguém vê o arquivo da rodada anterior
+            tirou = por_gerencia.remover_indice(destino)
+            log.warning("%s/: falhou (%s); %s. Os arquivos completos foram gravados normalmente e o front usa "
+                        "eles até a próxima rodada boa.", por_gerencia.PASTA, erro,
+                        f"{por_gerencia.ARQ_INDICE} removido" if tirou else f"sem {por_gerencia.ARQ_INDICE} para remover")
+            if tirou and f"{por_gerencia.PASTA}/" not in mudou:
+                mudou.append(f"{por_gerencia.PASTA}/")
     log.info("Arquivos atualizados: %s (%.0f s no total)", ", ".join(mudou) or "nenhum (dados iguais)",
              relogio.monotonic() - inicio)
     print("CHANGED=" + ",".join(mudou))

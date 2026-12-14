@@ -371,24 +371,111 @@ class TestGravar(unittest.TestCase):
             self.assertEqual(idx["COMPLETO"]["payload"]["bytes"], (destino / "payload.json").stat().st_size)
             self.assertLess(len(saida.serializar(idx)), 60_000, "o índice tem de ser pequeno")
 
-    def test_validacao_so_avisa(self):
+    def test_validacao_separa_divergencia_de_aviso(self):
         p, o = _payload(), _online()
         arquivos = PG.montar(p, o)
         idx = PG.montar_indice(p, o, lambda n: saida.serializar(arquivos[n]) if n in arquivos else None)
         tam = {n: len(saida.serializar(x)) for n, x in arquivos.items()}
         tam["payload.json"] = len(saida.serializar(p))
-        erros, avisos = validar_por_gerencia(p, arquivos, tam, idx,
-                                             lambda n: saida.serializar(arquivos[n]) if n in arquivos else None)
-        self.assertEqual((erros, avisos), ([], []))
-        # rota em dois arquivos, união diferente e hash fora: tudo aviso, nunca erro
+        divs, avisos = validar_por_gerencia(p, arquivos, tam, idx,
+                                            lambda n: saida.serializar(arquivos[n]) if n in arquivos else None)
+        self.assertEqual((divs, avisos), ([], []))
+        # rota em dois arquivos, união diferente e hash fora: DIVERGÊNCIA (tira o selo), nunca reprovar a rodada
         ruim = copy.deepcopy(arquivos)
         ruim["payload_AT.json"]["DATA"]["G1"] = copy.deepcopy(p["DATA"]["G1"])
         del ruim["payload_IT-MO.json"]["DATA"]["MO"]
-        erros, avisos = validar_por_gerencia(p, ruim, tam, idx, lambda n: b"outro")
-        self.assertEqual(erros, [])
-        self.assertTrue(any("mais de um arquivo" in a for a in avisos), avisos)
-        self.assertTrue(any("união das rotas" in a for a in avisos), avisos)
-        self.assertTrue(any("sha256" in a for a in avisos), avisos)
+        divs, avisos = validar_por_gerencia(p, ruim, tam, idx, lambda n: b"outro")
+        self.assertTrue(any("mais de um arquivo" in a for a in divs), divs)
+        self.assertTrue(any("união das rotas" in a for a in divs), divs)
+        self.assertTrue(any("sha256" in a for a in divs), divs)
+        self.assertEqual(avisos, [])
+        # arquivo por gerência maior que o completo continua sendo só AVISO
+        divs, avisos = validar_por_gerencia(p, arquivos, {**tam, "payload.json": 1}, idx,
+                                            lambda n: saida.serializar(arquivos[n]) if n in arquivos else None)
+        self.assertEqual(divs, [])
+        self.assertTrue(any("maior que o payload.json completo" in a for a in avisos), avisos)
+
+
+class TestSelo(unittest.TestCase):
+    """O `indice.json` é o SELO do conjunto (14/12/2026): por último, e apagado em QUALQUER falha."""
+
+    def _prepara(self, d: str):
+        destino, pay, onl = Path(d), _payload(), _online()
+        saida.gravar(destino / "payload.json", pay)
+        saida.gravar(destino / "online.json", onl)
+        return destino, pay, onl
+
+    def test_o_indice_e_gravado_depois_de_todos_os_arquivos(self):
+        ordem: list[str] = []
+        original = saida.gravar
+
+        def espia(caminho, obj):
+            ordem.append(Path(caminho).name)
+            return original(caminho, obj)
+
+        with tempfile.TemporaryDirectory() as d:
+            destino, pay, onl = self._prepara(d)
+            with mock.patch.object(PG.saida, "gravar", espia):
+                PG.gravar(destino, pay, onl)
+        da_pasta = [n for n in ordem if n.startswith(("payload_", "online_")) or n == "indice.json"]
+        self.assertEqual(len(da_pasta), 7)              # 3 payloads + 3 onlines + o selo
+        self.assertEqual(da_pasta[-1], "indice.json")   # e o selo é o ÚLTIMO
+
+    def test_divergencia_na_validacao_apaga_o_indice(self):
+        with tempfile.TemporaryDirectory() as d:
+            destino, pay, onl = self._prepara(d)
+            PG.gravar(destino, pay, onl)
+            idx = destino / "gc" / "indice.json"
+            self.assertTrue(idx.exists())
+            with mock.patch.object(PG.validacao, "validar_por_gerencia",
+                                   return_value=(["gc/: divergência de teste"], [])):
+                grav, avisos = PG.gravar(destino, pay, onl)
+            self.assertFalse(idx.exists())
+            self.assertIn(f"-{PG.ARQ_INDICE}", grav)
+            self.assertTrue(any("divergência de teste" in a for a in avisos), avisos)
+            self.assertTrue(any("removido" in a and "arquivo completo" in a for a in avisos), avisos)
+            # os arquivos por gerência FICAM: sem o selo o front não os usa
+            self.assertTrue((destino / "gc" / "payload_G1.json").exists())
+
+    def test_rodada_boa_depois_da_ruim_traz_o_selo_de_volta(self):
+        with tempfile.TemporaryDirectory() as d:
+            destino, pay, onl = self._prepara(d)
+            with mock.patch.object(PG.validacao, "validar_por_gerencia", return_value=(["ruim"], [])):
+                PG.gravar(destino, pay, onl)
+            idx = destino / "gc" / "indice.json"
+            self.assertFalse(idx.exists())
+            grav, avisos = PG.gravar(destino, pay, onl)
+            self.assertTrue(idx.exists())
+            self.assertEqual(grav, [PG.ARQ_INDICE])     # os 6 arquivos não mudaram; só o selo voltou
+            self.assertEqual(avisos, [])
+
+    def test_hash_que_nao_bate_apaga_o_indice(self):
+        """--so-online: um `payload_*` do disco diferente do que o índice carimba = selo fora."""
+        with tempfile.TemporaryDirectory() as d:
+            destino, pay, onl = self._prepara(d)
+            PG.gravar(destino, pay, onl)
+            idx = destino / "gc" / "indice.json"
+            publicado = copy.deepcopy(pay)              # o publicado mudou (outra rodada), o do disco não
+            publicado["MES_ANTERIOR"]["ROTAS"]["111"] = [[99.0, 12.0]]   # muda só o arquivo da G1
+            original = saida.gravar
+
+            def sem_gravar_o_g1(caminho, obj):          # a gravação daquele arquivo falha em silêncio
+                return False if Path(caminho).name == "payload_G1.json" else original(caminho, obj)
+
+            with mock.patch.object(PG.saida, "gravar", sem_gravar_o_g1):
+                _, avisos = PG.gravar(destino, publicado, onl)
+            self.assertFalse(idx.exists())
+            self.assertTrue(any("sha256" in a for a in avisos), avisos)
+            self.assertTrue(any("removido" in a for a in avisos), avisos)
+
+    def test_opcao_com_dados_e_sem_arquivo_apaga_o_indice(self):
+        """Janela de recarga sem nenhum `online_*` publicado: o índice ficaria sem o hash deles."""
+        with tempfile.TemporaryDirectory() as d:
+            destino, pay, _ = self._prepara(d)
+            _, avisos = PG.gravar(destino, pay, None)
+            self.assertFalse((destino / "gc" / "indice.json").exists())
+            self.assertTrue(any("sem o arquivo gravado de" in a for a in avisos), avisos)
+            self.assertTrue((destino / "gc" / "payload_G1.json").exists())
 
 
 class TestGerarPy(unittest.TestCase):
@@ -457,6 +544,40 @@ class TestGerarPy(unittest.TestCase):
             self.assertTrue((pasta / "online.json").exists())
             self.assertFalse((pasta / "gc").exists())
             self.assertTrue(any("falha de teste" in m and "gravados normalmente" in m for m in logs), logs)
+
+    def test_excecao_no_meio_da_gravacao_apaga_o_selo_e_o_completo_grava(self):
+        """A rodada boa deixa os 3 arquivos; a seguinte falha no meio: o selo sai e os velhos ficam sem ser usados."""
+        with tempfile.TemporaryDirectory() as d:
+            pasta = Path(d)
+            self._rodar(pasta)
+            gc = pasta / "gc"
+            self.assertTrue((gc / "indice.json").exists())
+            velho = (pasta / "payload.json").read_bytes()
+
+            def meia_gravacao(destino, *a, **k):        # grava um arquivo e levanta no meio
+                saida.gravar(destino / "gc" / "payload_G1.json", {"meia": True})
+                raise OSError("disco cheio de teste")
+
+            with mock.patch.object(gerar.por_gerencia, "gravar", meia_gravacao), \
+                    mock.patch.object(gerar.calendario, "agora", return_value=AGORA):
+                codigo, logs = self._rodar(pasta, "--so-online")
+            self.assertEqual(codigo, 0)
+            self.assertTrue((pasta / "payload.json").exists())
+            self.assertEqual((pasta / "payload.json").read_bytes(), velho)   # o completo continua lá
+            self.assertFalse((gc / "indice.json").exists())                  # o selo saiu
+            self.assertTrue((gc / "payload_G1.json").exists())               # o arquivo pela metade pode ficar
+            self.assertTrue(any("disco cheio de teste" in m and "indice.json removido" in m for m in logs), logs)
+
+    def test_rodada_boa_depois_da_ruim_refaz_o_selo(self):
+        with tempfile.TemporaryDirectory() as d:
+            pasta = Path(d)
+            self._rodar(pasta)
+            with mock.patch.object(gerar.por_gerencia, "gravar", side_effect=RuntimeError("falha de teste")):
+                self._rodar(pasta)
+            self.assertFalse((pasta / "gc" / "indice.json").exists())
+            codigo, _ = self._rodar(pasta)
+            self.assertEqual(codigo, 0)
+            self.assertTrue((pasta / "gc" / "indice.json").exists())
 
 
 if __name__ == "__main__":

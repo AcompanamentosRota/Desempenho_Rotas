@@ -37,6 +37,14 @@ oculta `<GC>-EV` de cada gerência (nenhuma lista nova; em 14/12/2026 toda rota 
 `{arquivo, bytes, sha256}` dos 12 payloads, dos 12 onlines e dos dois arquivos completos. Formato no README,
 "Arquivos por gerência".
 
+O ÍNDICE É O SELO DO CONJUNTO (14/12/2026). Ele é gravado POR ÚLTIMO: só depois de todos os `payload_*`/`online_*`
+desta rodada estarem no disco e de `validacao.validar_por_gerencia` não achar divergência (união das rotas
+diferente, rota em dois arquivos, sha256/bytes fora do arquivo gravado, ou opção com dados sem arquivo; "arquivo
+maior que o completo" é só aviso e não conta). QUALQUER falha — exceção ao montar ou gravar, ou divergência — faz
+o `indice.json` ser APAGADO (`remover_indice`, chamada aqui e no `except` do gerar.py), com aviso claro no log. Os
+`payload_*`/`online_*` podem ficar onde estão: sem o selo o front não usa a pasta e volta para o arquivo completo.
+É o que impede o pior caso — ninguém olhando o log e o painel servindo calado o arquivo da rodada anterior.
+
 Falha ao montar ou gravar = aviso no log e a rodada segue com o completo (o front volta para ele): este módulo
 NUNCA derruba a rodada (quem chama, o gerar.py, embrulha em try/except).
 """
@@ -301,7 +309,10 @@ def montar_indice(payload: dict, online: dict | None, bytes_de) -> dict:
 
 def gravar(destino: Path, payload: dict, online: dict | None,
            bytes_completo: dict[str, bytes] | None = None) -> tuple[list[str], list[str]]:
-    """Monta e grava `destino/gc/`: devolve (arquivos gravados, avisos). Não levanta por conta própria.
+    """Monta e grava `destino/gc/`: devolve (arquivos gravados, avisos).
+
+    Só levanta pelas guardas de forma (`FormaDesconhecida`, chave nova com forma ambígua), e aí quem chama tem de
+    apagar o selo com `remover_indice` — é o que o `gerar.py` faz no `except`.
 
     `payload` = o completo desta rodada ou, com --so-online, o publicado (os `payload_*.json` saem iguais aos que
     já estão lá, então a regra de sempre — só grava o que mudou — não regrava nenhum). `online = None` na janela de
@@ -335,15 +346,19 @@ def gravar(destino: Path, payload: dict, online: dict | None,
 
     indice = montar_indice(payload, online if online is not None else saida.ler(destino / "online.json"), bytes_de)
     avisos: list[str] = []
+    divergencias: list[str] = []
     faltando = [c for c, d in (indice.get("ARQUIVOS") or {}).items()
                 if not d.get("payload") or not d.get("online")]
     if faltando:
-        avisos.append(f"{PASTA}/{ARQ_INDICE}: sem o arquivo gravado de {', '.join(faltando)} (hash ausente no "
-                      "índice; o front da Etapa B volta para o arquivo completo nessas gerências)")
+        divergencias.append(f"{PASTA}/{ARQ_INDICE}: sem o arquivo gravado de {', '.join(faltando)}")
+    # 1º os 24 arquivos da rodada; o índice (o SELO) só no fim, e só se nada divergir
     gravados = [nome for nome, obj in objetos.items() if saida.gravar(pasta / nome, obj)]
-    if saida.gravar(pasta / ARQ_INDICE, indice):
-        gravados.append(ARQ_INDICE)
-    # confere os arquivos JÁ GRAVADOS contra o completo e contra o índice (validacao.validar_por_gerencia: só avisa)
+    # gerência que perdeu os dados (ou nome de arquivo que não está mais na lista): o arquivo antigo sai
+    for velho in sorted(pasta.glob("*.json")):
+        if velho.name in sobrando:
+            velho.unlink()
+            gravados.append(f"-{velho.name}")
+    # confere os arquivos JÁ GRAVADOS contra o completo e contra o índice (validacao.validar_por_gerencia)
     f = forma_do_payload(payload)
     avisos += [f"gc/: {x}" for x in guarda(payload, f)]
     sobras = residuos(payload, f, data) + residuos(online or {}, f, data)
@@ -356,12 +371,32 @@ def gravar(destino: Path, payload: dict, online: dict | None,
     completo = bytes_de("../payload.json")
     if completo is not None:
         tamanhos["payload.json"] = len(completo)
-    _, mais = validacao.validar_por_gerencia(payload, objetos, tamanhos, indice,
-                                             lambda n: _bytes_gravado(pasta, n))
+    div, mais = validacao.validar_por_gerencia(payload, objetos, tamanhos, indice,
+                                               lambda n: _bytes_gravado(pasta, n))
     avisos += mais
-    # gerência que perdeu os dados (ou nome de arquivo que não está mais na lista): o arquivo antigo sai
-    for velho in sorted(pasta.glob("*.json")):
-        if velho.name in sobrando:
-            velho.unlink()
-            gravados.append(f"-{velho.name}")
+    divergencias += div
+    # O ÍNDICE É O SELO DO CONJUNTO: gravado por último, só depois de todos os arquivos da rodada e da validação
+    # sem divergência. Com divergência ele é APAGADO, e sem ele o front não usa a pasta (volta para o arquivo
+    # completo) — melhor que servir calado um arquivo por gerência da rodada anterior.
+    if divergencias:
+        avisos += divergencias
+        tinha = remover_indice(destino)
+        avisos.append(f"{PASTA}/{ARQ_INDICE} " + ("removido" if tinha else "não foi gravado")
+                      + ": o painel usa o arquivo completo até a próxima rodada boa")
+        if tinha:
+            gravados.append(f"-{ARQ_INDICE}")
+    elif saida.gravar(pasta / ARQ_INDICE, indice):
+        gravados.append(ARQ_INDICE)
     return gravados, avisos
+
+
+def remover_indice(destino: Path) -> bool:
+    """Tira o selo: apaga o `gc/indice.json` se houver um (True se havia). Nunca levanta.
+
+    É o que `gerar.py` chama quando a etapa por gerência falha com exceção: os `payload_*`/`online_*` podem ficar
+    onde estão (velhos ou pela metade), porque sem o índice o front não os usa."""
+    try:
+        (destino / PASTA / ARQ_INDICE).unlink()
+        return True
+    except OSError:
+        return False

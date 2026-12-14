@@ -3701,8 +3701,35 @@ arquivos duas vezes saem os mesmos bytes).
 - **Falha ao montar ou gravar = aviso no log e a rodada segue com o completo** (o front da Etapa B volta para ele).
   Nunca derruba a rodada.
 
-`validacao.validar_por_gerencia` **só avisa**: arquivo por gerência maior que o completo, união das rotas dos
-arquivos diferente da do payload, rota em dois arquivos, e sha256/bytes do índice diferentes do arquivo gravado.
+#### O `indice.json` é o selo do conjunto
+
+Ajuste de 14/12/2026, pensado para janeiro, quando ninguém vai olhar o log. Sem ele, uma falha na etapa por
+gerência deixaria os `gc/*.json` da rodada ANTERIOR no ar, com o índice antigo, e quem entrasse por gerência veria
+dado velho sem nenhum aviso.
+
+O `indice.json` é gravado **por último**: só depois de todos os `payload_*`/`online_*` desta rodada estarem no
+disco e de a conferência não achar **divergência**. São divergências (`validacao.validar_por_gerencia`, que devolve
+`(divergências, avisos)` e nunca reprova a rodada):
+
+| conta como divergência (tira o selo) | é só aviso (o selo fica) |
+|---|---|
+| a união das rotas dos arquivos não é a do payload | arquivo por gerência maior que o completo |
+| a mesma rota em dois arquivos | chave `global` grande (guarda G2) |
+| sha256 ou bytes do índice diferentes do arquivo gravado | dado de rota fora da árvore `DATA` (`residuos`) |
+| opção com dados sem o arquivo gravado | |
+
+**Qualquer falha apaga o `indice.json`** — divergência, exceção ao montar (guarda G1, chave nova de forma ambígua)
+ou erro de gravação. Quem apaga é `por_gerencia.remover_indice`, chamada no próprio `gravar()` e também no
+`except` do `gerar.py`, e o log diz: `gc/indice.json removido: o painel usa o arquivo completo até a próxima
+rodada boa`. Os `payload_*`/`online_*` podem ficar onde estão (velhos ou pela metade): **sem o selo o front da
+Etapa B não usa a pasta**. A rodada segue e os arquivos completos são gravados normalmente.
+
+A regra vale igual no `--so-online`: o índice só é regravado se os `online_*` desta rodada e os `payload_*`
+publicados batem com os hashes que ele carimba; senão, é apagado. Na janela de recarga nada muda (os `online_*`
+publicados ficam e o índice segue com o hash deles). O `git add frontend/data/gc` do `atualizar-dados.yml`
+registra a remoção — um arquivo apagado entra no commit como `D` (conferido numa pasta de teste).
+
+A rodada boa seguinte põe o selo de volta sozinha, sem nenhuma intervenção.
 
 No `.github/workflows/atualizar-dados.yml` o `git add` do passo "Commit dos dados" inclui `frontend/data/gc` quando
 a pasta existe — a única linha do workflow que mudou.

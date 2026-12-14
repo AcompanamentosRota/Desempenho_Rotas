@@ -2291,8 +2291,17 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   antigo dela é apagado. `--so-online`: os `payload_*` são remontados do payload PUBLICADO (saem iguais, nenhum é
   regravado) e só os 12 `online_*` e o índice mudam. Janela de recarga (`online.manter_publicado`): os `online_*`
   publicados FICAM e o índice segue com o hash deles. `--rota`: nada. **Falha ao montar ou gravar = aviso no log e a
-  rodada segue com o completo; NUNCA derruba a rodada.** `validacao.validar_por_gerencia` só AVISA (arquivo maior
-  que o completo, união das rotas diferente, rota em dois arquivos, sha256/bytes do índice fora do arquivo gravado).
+  rodada segue com o completo; NUNCA derruba a rodada.**
+  **O `indice.json` é o SELO do conjunto** (ajuste de 14/12/2026, a proteção que falta não ter em janeiro, quando
+  ninguém vai olhar o log): ele é gravado POR ÚLTIMO, só depois de todos os `payload_*`/`online_*` da rodada
+  estarem no disco e de `validacao.validar_por_gerencia` não achar DIVERGÊNCIA — união das rotas diferente, rota em
+  dois arquivos, sha256/bytes fora do arquivo gravado, ou opção com dados sem arquivo (aviso de "arquivo maior que
+  o completo" NÃO conta). **Qualquer falha APAGA o `indice.json`** (`por_gerencia.remover_indice`, chamada no
+  `gravar()` e no `except` do `gerar.py`), com aviso no log ("o painel usa o arquivo completo até a próxima rodada
+  boa"). Os `payload_*`/`online_*` podem ficar velhos ou pela metade: sem o selo o front da Etapa B não usa a pasta
+  — é o que impede o pior caso, o painel servir calado dado da rodada anterior. O `git add frontend/data/gc` do
+  workflow registra a remoção (conferido: o arquivo apagado entra como `D`). A rodada segue e o completo grava
+  normalmente. `validacao.validar_por_gerencia` devolve (DIVERGÊNCIAS, avisos) e **nunca reprova a rodada**.
   `indice.json` (16,4 KB; 6,4 KB gzip): o que a ENTRADA precisa antes de escolher a gerência (`GC_NOMES`,
   `GC_ATIVAS`, a árvore `DATA` gerência > supervisão > rotas sem clientes, `NOME_SUPERVISOR`, `CONSULTOR`,
   `MES_LABEL`, `FECHAMENTO`, calendário, `updatedAt` e as listas de rotas especiais) + `ARQUIVOS` com
@@ -2301,7 +2310,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   No `atualizar-dados.yml` o `git add` inclui `frontend/data/gc` quando a pasta existe (a única linha que mudou).
   Conferência: **E21** do conferir (`--e21 PASTA`, sem rede, roda junto da `--e11`, então o workflow "Conferir
   tendência" já a traz; chamada de "E20" no pedido, mas a E20 já existia, do `VOLUME_CLIENTE_ITENS`).
-  Medido em 14/12/2026 (246 rotas): a etapa custou **0,7 s** num `gerar.py` de 112 s; pasta `gc/` 7,86 MB.
+  Medido em 14/12/2026 (246 rotas): a etapa custou **0,7 s** num `gerar.py` de 112 s; pasta `gc/` 7,86 MB. Os 25
+  arquivos de uma rodada boa não mudaram com o selo (remontados byte a byte do mesmo payload).
 - O gerador só grava quando o conteúdo muda (JSON compacto e determinístico) e não grava nada se `validacao.py` reprovar.
 - `backend/tests/dados/*_ref.json` é uma amostra congelada do payload manual (16 rotas): não regenerar a partir de `frontend/data`.
 

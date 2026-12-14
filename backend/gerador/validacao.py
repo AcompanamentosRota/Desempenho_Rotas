@@ -769,14 +769,18 @@ def _rotas_de(obj: dict) -> set[str]:
 
 def validar_por_gerencia(payload: dict, objetos: dict[str, dict], tamanhos: dict[str, int], indice: dict,
                          lido) -> tuple[list[str], list[str]]:
-    """Confere os arquivos por gerência já gravados. **Só AVISA**: a fonte é o payload completo, que já passou pela
-    validação, e os arquivos são cópia filtrada dele — um problema aqui nunca pode derrubar a rodada.
+    """Confere os arquivos por gerência já gravados; devolve (DIVERGÊNCIAS, avisos). **Nunca derruba a rodada**: a
+    fonte é o payload completo, que já passou pela validação, e os arquivos são cópia filtrada dele.
+
+    Uma DIVERGÊNCIA não reprova nada, mas faz o `gc/indice.json` ser APAGADO (`por_gerencia.gravar`), e sem o selo
+    o front não usa a pasta: melhor cair no arquivo completo do que servir um arquivo por gerência velho. São
+    divergências: a união das rotas dos payloads por gerência não ser a do completo, uma rota em dois arquivos e o
+    sha256/bytes do índice não baterem com o arquivo gravado. Arquivo por gerência maior que o completo é só aviso
+    (não compromete o conjunto).
 
     `objetos` = {'payload_G2.json': {...}, ...} como foram montados, `tamanhos` = os bytes de cada um (já
-    serializados por quem chama, incluindo 'payload.json' = o completo) e `lido(nome)` = os bytes GRAVADOS (ou None).
-    Avisa quando: um arquivo por gerência ficou maior que o completo; a união das rotas dos payloads por gerência
-    não é a do completo (ou uma rota está em dois arquivos); o sha256 do índice não bate com o arquivo gravado."""
-    erros: list[str] = []
+    serializados por quem chama, incluindo 'payload.json' = o completo) e `lido(nome)` = os bytes GRAVADOS (ou None)."""
+    divergencias: list[str] = []
     avisos: list[str] = []
     completo = tamanhos.get("payload.json") or len(saida.serializar(payload))
     grandes = [n for n in objetos if n.startswith("payload_") and tamanhos.get(n, 0) > completo]
@@ -794,11 +798,11 @@ def validar_por_gerencia(payload: dict, objetos: dict[str, dict], tamanhos: dict
                 repetidas.append(f"{r} ({vistas[r]} e {nome})")
             vistas[r] = nome
     if repetidas:
-        avisos.append(f"gc/: rota em mais de um arquivo: {', '.join(repetidas[:10])}")
+        divergencias.append(f"gc/: rota em mais de um arquivo: {', '.join(repetidas[:10])}")
     faltam = sorted(todas - set(vistas))
     sobram = sorted(set(vistas) - todas)
     if faltam or sobram:
-        avisos.append(f"gc/: a união das rotas dos arquivos por gerência ({len(vistas)}) não é a do payload "
+        divergencias.append(f"gc/: a união das rotas dos arquivos por gerência ({len(vistas)}) não é a do payload "
                       f"({len(todas)}): faltam {faltam[:10]}, sobram {sobram[:10]}")
 
     fora: list[str] = []
@@ -812,8 +816,8 @@ def validar_por_gerencia(payload: dict, objetos: dict[str, dict], tamanhos: dict
                     or len(dados) != info.get("bytes"):
                 fora.append(info["arquivo"])
     if fora:
-        avisos.append(f"gc/indice.json: sha256/bytes diferentes do arquivo gravado em: {', '.join(sorted(fora))}")
-    return erros, avisos
+        divergencias.append(f"gc/indice.json: sha256/bytes diferentes do arquivo gravado em: {', '.join(sorted(fora))}")
+    return divergencias, avisos
 
 # ------------------------------------------------------------------ fechamentos.json (gerador/fechamentos.py)
 def _numeros(obj) -> list[float]:

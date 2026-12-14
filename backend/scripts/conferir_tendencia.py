@@ -5617,9 +5617,11 @@ def secao_por_gerencia(rel: Relatorio, pasta_dados: Path, tempo: float | None = 
                   f"`NUCLEO.agrega` do próprio front: resíduo 0,000.")
 
     # (5)/(6) índice, hashes e tempo
-    rel.h3("E21e · índice, hashes e tempo")
+    rel.h3("E21e · índice (o selo), hashes e tempo")
     if indice is None:
-        rel.p(f"**sem `{PG.PASTA}/{PG.ARQ_INDICE}`**.")
+        rel.p(f"**SEM SELO**: não há `{PG.PASTA}/{PG.ARQ_INDICE}`. É o que o gerador deixa quando a etapa por "
+              "gerência falha (exceção ou divergência): os arquivos que estiverem na pasta não são usados e o "
+              "front volta para o `payload.json` completo. A próxima rodada boa põe o selo de volta.")
     else:
         ruins = []
         for chave, d in (indice.get("ARQUIVOS") or {}).items():
@@ -5660,6 +5662,9 @@ def secao_por_gerencia(rel: Relatorio, pasta_dados: Path, tempo: float | None = 
           "(a montagem é determinística).")
 
     rel.h3("E21f · veredito")
+    if indice is None:
+        rel.p(f"**Sem o selo** (`{PG.PASTA}/{PG.ARQ_INDICE}` não existe): com ou sem divergência abaixo, o front "
+              "não usa a pasta.")
     if divergencias:
         rel.p(f"**{len(divergencias)} divergência(s)** (esperado 0):")
         for x in divergencias[:40]:
