@@ -158,7 +158,9 @@ async function entra(page, {perfil, gc, sv, rota, tela}){
       (document.getElementById('boCorpo').innerHTML !== '' || !!(document.getElementById('bosCorpo') || {}).innerHTML));
     if(tela === null) return;
     await page.evaluate(() => { const e = typeof BOS !== 'undefined' && BOS.estado();
-      if(e && e.tela !== 'tabela') document.getElementById('boAba-tabela').click(); });
+      // a Tabela saiu do menu em 14/12/2026 (seção Matinais): abre pelo BOS.vai; front antigo, pelo item do menu
+      const b = document.getElementById('boAba-tabela');
+      if(e && e.tela !== 'tabela'){ if(b) b.click(); else BOS.vai('tabela'); } });
     return page.waitForFunction(() => document.getElementById('boCorpo').innerHTML !== '' &&
       !!document.getElementById('boCorpo').offsetParent);
   }
@@ -4772,7 +4774,9 @@ describe('Análises da Diretoria e a ESTRUTURA só no Back Office, com dado real
     !(P.NEUTRALIZA_ROTAS || []).includes(r) && !(P.VIRTUAIS_ROTAS || []).includes(r) && !(P.EVENTUAIS_ROTAS || []).includes(r)))
     .sort((a, b) => a.localeCompare(b, 'pt-BR', {numeric: true}))[0];
   const LE = () => ({corpo: document.getElementById('bosCorpo').innerHTML, tela: document.getElementById('bosCorpo').dataset.tela,
-    faixa: document.getElementById('bosFaixa').innerHTML.replace(/(<span class="bosFGc" title=")[^"]*"/, '$1"')});
+    faixa: document.getElementById('bosFaixa').innerHTML.replace(/(<span class="bosFGc" title=")[^"]*"/, '$1"')
+      // o botão do Painel de ritmo saiu da faixa em 14/12/2026 (virou tela das Matinais)
+      .replace(/<button type="button" class="bosBtn" id="bosRitmo"[^>]*>[^<]*<\/button>/, '')});
   const pronta = (page, t) => page.waitForFunction(t => { const c = document.getElementById('bosCorpo');
     return !!c && c.dataset.tela === t && (t !== 'fechamentos' || !!c.querySelector('.fchAbas, #fchAviso:not(.fchCarga)')); }, t, {timeout: 60000});
   const ana = async (page, tela) => {
@@ -4940,7 +4944,9 @@ describe('Análises na Gerência e na Supervisão, com dado real (KO, 11/12/2026
   } catch(e) { return null; } })();
   const TELAS = ['semcompra', 'fechamentos', 'estrutura'];
   const LE = () => ({corpo: document.getElementById('bosCorpo').innerHTML,
-    faixa: document.getElementById('bosFaixa').innerHTML.replace(/(<span class="bosFGc" title=")[^"]*"/, '$1"')});
+    faixa: document.getElementById('bosFaixa').innerHTML.replace(/(<span class="bosFGc" title=")[^"]*"/, '$1"')
+      // o botão do Painel de ritmo saiu da faixa em 14/12/2026 (virou tela das Matinais)
+      .replace(/<button type="button" class="bosBtn" id="bosRitmo"[^>]*>[^<]*<\/button>/, '')});
   const semSv = f => f.replace(/<select id="bosSv">[\s\S]*?<\/select>/, '');
   const pronta = (page, t) => page.waitForFunction(t => { const c = document.getElementById('bosCorpo');
     return !!c && c.dataset.tela === t && (t !== 'fechamentos' || !!c.querySelector('.fchAbas, #fchAviso:not(.fchCarga)')); }, t, {timeout: 60000});

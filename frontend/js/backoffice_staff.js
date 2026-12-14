@@ -41,12 +41,16 @@ const BOS = (()=>{
   const TOP_PRIORIDADE = typeof PRIO!=='undefined' ? PRIO.TOP : 3;
   const TELA_INICIAL = 'resumo';
 
-  /* Telas do menu, na ordem do menu. `nativa` = uma aba de sempre do backoffice.js (a Tabela da R-BO-03 e o Caderno);
-     o id do botão delas continua boAba-<k> (o #cad aponta para ele no aria-labelledby). `arq` = o nome no arquivo. */
+  /* Telas do menu, na ordem do menu (e das abas do "Exportar tudo"). `nativa` = uma aba de sempre do backoffice.js (o
+     Caderno); o id do botão continua boAba-<k> (o #cad aponta para ele no aria-labelledby). `arq` = o nome no arquivo.
+     Seção "Matinais" (14/12/2026, no lugar de "Já existentes"): Caderno de Vendas, Análise sem compra e Venda Zero, na
+     ordem de MATINAIS e no fim do menu. A Tabela por categoria saiu do menu (`fora`: nenhum item a abre; a aba continua
+     no backoffice.js, sem mudança, e o vai('tabela') a abre só para os testes da R-BO-03). O Painel de ritmo (14/12/2026)
+     é uma tela das Matinais (`pdf`: sai em PDF, fora do Excel); o botão dele saiu da faixa das outras telas. */
   const TELAS = [
     {k:'resumo', sec:'Visão geral', rot:'Resumo (ICS)', arq:'Resumo'},
     {k:'base', sec:'Clientes', rot:'Base de clientes', arq:'Base'},
-    {k:'semcompra', sec:'Clientes', rot:'Análise sem compra', arq:'SemCompra'},
+    {k:'semcompra', sec:'Matinais', rot:'Análise sem compra', arq:'SemCompra'},
     {k:'tendencia', sec:'Volume', rot:'Tendência por categoria', arq:'Tendencia'},
     {k:'dim', sec:'Volume', rot:'Cliente · canal · marca · KA', arq:'ClienteCanalKA', obra:true},
     {k:'evolucao', sec:'Volume', rot:'Evolução mês e ano', arq:'Evolucao', obra:true},
@@ -55,11 +59,13 @@ const BOS = (()=>{
     {k:'ics', sec:'Coberturas', rot:'ICS GC', arq:'ICSGC'},
     {k:'nn', sec:'Coberturas', rot:'Novos Negócios', arq:'NovosNegocios'},
     {k:'tab', sec:'Coberturas', rot:'Todos a Bordo 3.0', arq:'TodosABordo'},
-    {k:'vz', sec:'Outros', rot:'Venda Zero', arq:'VendaZero'},
+    {k:'vz', sec:'Matinais', rot:'Venda Zero', arq:'VendaZero'},
     {k:'estrutura', sec:'Outros', rot:'Estrutura comercial', arq:'Estrutura'},
-    {k:'tabela', sec:'Já existentes', rot:'Tabela por categoria', nativa:true},
-    {k:'caderno', sec:'Já existentes', rot:'Caderno de Vendas', nativa:true},
+    {k:'tabela', sec:'', rot:'Tabela por categoria', nativa:true, fora:true},
+    {k:'caderno', sec:'Matinais', rot:'Caderno de Vendas', nativa:true},
+    {k:'ritmo', sec:'Matinais', rot:'Painel de ritmo', arq:'PainelRitmo', pdf:true},
   ];
+  const MATINAIS = ['caderno', 'ritmo', 'semcompra', 'vz'];
   const OBRA = 'em construção';
   // filtros que valem em cada tela (os outros ficam desabilitados com o title)
   const COM_DIA = new Set(['base', 'semcompra']);
@@ -68,14 +74,16 @@ const BOS = (()=>{
     ['Sex', 'Sex'], ['Sab', 'Sáb']];
   const DIM_MODOS = [['canal', 'Canal'], ['cli', 'Clientes'], ['ka', 'Key Account'], ['marca', 'Marca']];
   const TXT = {xlsx:'Exportar Excel', tudo:'Exportar tudo (Excel)', exportando:'Exportando…',
-    semConexao:'Sem conexão para gerar o Excel', erro:'Não foi possível gerar o Excel', ritmo:'Painel de ritmo',
+    semConexao:'Sem conexão para gerar o Excel', erro:'Não foi possível gerar o Excel', ritmo:'Exportar PDF',
+    soGc:'Na visão agrupada vale cada gerência inteira',
     fechamento:'Indisponível durante o fechamento', soClientes:'Vale só para as telas de clientes',
     soCanal:'Vale só para as telas de clientes e de cliente · canal · marca · KA'};
 
   let S = null;        // estado: {gc, sv, rota, dia, canal, ka, sc ('Todos'|'Hoje'), q, dim, cat, recolhido}
   let ABA = TELA_INICIAL;
   let TROCA = null;    // a troca de tela do backoffice.js (trocaAba)
-  let CTX = null;      // o escopo do backoffice.js: {escopo ('gc:G2' | 'grp:MATRIZ'...), opcoes (HTML), gc (a 1ª do grupo), muda}
+  let CTX = null;      // o escopo do backoffice.js: {escopo ('gc:G2' | 'grp:MATRIZ'...), opcoes (HTML), gc (a 1ª do grupo), muda,
+                       //  gcs (as gerências do escopo, nunca somadas), nome ('G2' | 'MATRIZ' | 'IT+MO')}
   let ocupado = false;
   let _ag = null;      // cache de agrega() dentro de um desenho (o payload não muda no meio)
 
@@ -105,7 +113,7 @@ const BOS = (()=>{
   const tela = k => TELAS.find(t => t.k===k);
   const ehTela = k => !!tela(k) && !tela(k).nativa;
   const temFech = () => typeof FECH!=='undefined';
-  const telasDoMenu = () => TELAS.filter(t => (t.k!=='tab' || incentivoAtivo()) && (t.k!=='caderno' || typeof CAD!=='undefined') &&
+  const telasDoMenu = () => TELAS.filter(t => !t.fora && (t.k!=='tab' || incentivoAtivo()) && (t.k!=='caderno' || typeof CAD!=='undefined') &&
     (t.k!=='fechamentos' || temFech()));
 
   /* ---------- escopo da faixa (gerência -> supervisão -> rota) ---------- */
@@ -750,10 +758,40 @@ const BOS = (()=>{
     return {html:cabTela(tit) + FECH.html(md, S.fm) + rodXls(abas), abas};
   }
 
+  /* ================= PAINEL DE RITMO (Matinais, 14/12/2026) =================
+     As páginas do PDF desenhadas na tela, pela rotina de sempre (montaRitmo + RT.desenhaPagina), com o escopo da faixa
+     ou, na visão agrupada do menu (MATRIZ e os pares), as páginas de cada gerência do grupo, na ordem, sem somar nada.
+     Nenhuma conta nova; sem aba de Excel (o arquivo desta tela é o PDF). */
+  function telaRitmo(){
+    const e = escopoRitmo();
+    const tit = 'Painel de ritmo · ' + (!e ? rotuloGc(S.gc) : e.tipo==='sv' ? e.sv : agrupada() ? e.nome : rotuloGc(e.nome));
+    if(P.FECHAMENTO) return {html:cabTela(tit) + `<p class="bosAvisoTela" id="bosRtAviso" role="status">${esc(TXT.fechamento)}</p>`, abas:[]};
+    const pgs = e ? montaRitmo(P, e).paginas : [];
+    if(!pgs.length) return {html:cabTela(tit) + '<p class="bosAvisoTela" id="bosRtAviso" role="status">Nada para exportar neste filtro</p>', abas:[]};
+    const sub = `${pgs.length} ${pgs.length===1 ? 'página' : 'páginas'} no PDF (1280 x 720) · só dados reais, até o último dia útil fechado` +
+      (agrupada() ? ' · uma gerência depois da outra, cada uma com a página dela e as das supervisões, sem somar' : '');
+    const folhas = pgs.map((pg, i) => `<div class="bosRtFolha" data-i="${i}" data-gc="${esc(pg.gc)}" data-nivel="${esc(pg.nivel)}"` +
+      ` data-sv="${esc(pg.sv)}">${RT.desenhaPagina(pg)}</div>`).join('');
+    return {html:cabTela(tit) + bloco('Páginas do Painel de ritmo', sub, `<div class="bosRtPrev" id="bosRtPrev">${folhas}</div>`,
+      ' id="bosRt"'), abas:[]};
+  }
+  // a página do PDF tem 1280 px: na tela ela encolhe para a largura do bloco (só a vista; o PDF sai do zero, no palco)
+  let _roRt = null;     // remede quando o bloco muda de largura (janela, menu recolhido)
+  function escalaRitmo(corpo){
+    const prev = corpo.querySelector('#bosRtPrev'); if(!prev) return;
+    if(typeof ResizeObserver!=='undefined'){
+      if(!_roRt) _roRt = new ResizeObserver(es => es.forEach(en => { if(en.target.isConnected) escalaRitmo(en.target.parentNode); }));
+      if(!prev.dataset.ro){ prev.dataset.ro = '1'; _roRt.observe(prev); }
+    }
+    const w = prev.clientWidth, k = w > 0 ? Math.min(1, w / 1280) : 1;
+    prev.querySelectorAll('.bosRtFolha').forEach(f => { f.style.width = (1280 * k) + 'px'; f.style.height = (720 * k) + 'px';
+      const pg = f.firstElementChild; if(pg) pg.style.transform = `scale(${k})`; });
+  }
+
   /* ---------- montagem de uma tela (HTML e abas do Excel), sempre dentro do comSel ---------- */
   const MONTA = {fechamentos:telaFechamentos, resumo:telaResumo, base:() => telaClientes('base'), semcompra:() => telaClientes('semcompra'),
     tendencia:telaTendencia, dim:telaDim, evolucao:telaEvolucao, ics:() => telaCob('ics'), nn:() => telaCob('nn'),
-    tab:() => telaCob('tab'), vz:telaVz, estrutura:telaEstrutura};
+    tab:() => telaCob('tab'), vz:telaVz, estrutura:telaEstrutura, ritmo:telaRitmo};
   const monta = k => comSel(() => MONTA[k]());
 
   /* ---------- menu lateral ---------- */
@@ -781,7 +819,9 @@ const BOS = (()=>{
   function pintaMenu(){
     const el = menuEl(); if(!el) return;
     const foco = document.activeElement && document.activeElement.id==='bosGcMenu';
-    const nums = comSel(numerosMenu), ts = telasDoMenu();
+    const nums = comSel(numerosMenu), ts0 = telasDoMenu();
+    // a seção Matinais vai no fim do menu, na ordem de MATINAIS (o TELAS segue na ordem das abas do Excel)
+    const ts = [...ts0.filter(t => !MATINAIS.includes(t.k)), ...MATINAIS.map(k => ts0.find(t => t.k===k)).filter(Boolean)];
     const secs = [...new Set(ts.map(t => t.sec))];
     $$('bo').classList.toggle('bosRecolhido', !!S.recolhido);
     const dia = P.FECHAMENTO ? `Fechamento ${P.MES_LABEL}` : `Dia útil <b>${P.DIA_HOJE}</b> de <b>${P.TOTAL_DIAS_UTEIS}</b> · ${esc(mesCurto())}`;
@@ -796,7 +836,7 @@ const BOS = (()=>{
       `<span id="bosMDia">${dia}</span><span id="bosMAte">${ate ? `Dados até ${ate}` : 'Dados do payload'}` +
       `${velho ? ` · <span class="bosMVelho">${esc(velho)}</span>` : hh ? ` · online ${hh}` : ''}</span></div>` +
       (CTX ? `<label class="bosMFil"><span>Gerência</span><select id="bosGcMenu" title="Vale para todas as páginas; ` +
-        `as visões agrupadas valem só na Tabela por categoria">${CTX.opcoes}</select></label>` : '') +
+        `as visões agrupadas valem no Painel de ritmo; nas outras, vale a 1ª gerência do grupo">${CTX.opcoes}</select></label>` : '') +
       secs.map(s => `<div class="bosMSec"><div class="bosMSecT">${esc(s)}</div>` + ts.filter(t => t.sec===s).map(t => {
         const on = ABA===t.k, id = t.nativa ? `boAba-${t.k}` : `bosIt-${t.k}`;
         return `<button type="button" class="bosMIt${on ? ' on' : ''}" id="${id}" data-tela="${t.k}"${on ? ' aria-current="page"' : ''}>` +
@@ -848,7 +888,7 @@ const BOS = (()=>{
       render();
     });
     el.onclick = ev => naHost(h, () => {
-      if(ev.target.closest('#bosRitmo')) return exportaRitmo();
+      if(ev.target.closest('#bosRitmo')) return exportaRitmo();   // só na tela do Painel de ritmo
       if(ev.target.closest('#bosXlsx')) return exporta(false);
     });
     return el;
@@ -873,26 +913,32 @@ const BOS = (()=>{
     });
     if(S.canal && !canais.includes(S.canal)) S.canal = '';
     if(S.ka && !kas.includes(S.ka)) S.ka = '';
-    const fech = !!P.FECHAMENTO;
+    const fech = !!P.FECHAMENTO, rit = ABA==='ritmo', grp = rit && agrupada();
     el.innerHTML = `<span class="bosFRot">Filtros</span>` +
       `<span class="bosFGc" title="${HOST!=='dir' ? 'A gerência se escolhe no menu' : ACESSO.perfil==='dir' ?
         'A gerência se escolhe no filtro da Diretoria ou na barra da página' : ACESSO.perfil==='sv' ? 'A gerência e a supervisão são as do acesso' :
-        'A gerência é a do acesso'}">${esc(rotuloGc(S.gc))}</span>` + chipSel('bosSv', 'Supervisão', svs, true) + chipSel('bosRota', 'Rota', rotas, true) +
+        'A gerência é a do acesso'}">${esc(grp ? CTX.nome : rotuloGc(S.gc))}</span>` + chipSel('bosSv', 'Supervisão', svs, !grp, TXT.soGc) +
+      chipSel('bosRota', 'Rota', rotas, !grp, TXT.soGc) +
       chipSel('bosDia', 'Dia', dias, COM_DIA.has(ABA), TXT.soClientes) +
       chipSel('bosCanal', 'Canal', opt('', 'todos', S.canal) + canais.map(c => opt(c, c, S.canal)).join(''), COM_CANAL.has(ABA), TXT.soCanal) +
       chipSel('bosKa', 'Key Account', opt('', 'todas', S.ka) + kas.map(c => opt(c, c, S.ka)).join(''), COM_CANAL.has(ABA), TXT.soCanal) +
-      `<div class="bosFAcoes"><button type="button" class="bosBtn" id="bosRitmo"${fech || !escopoRitmo() ? ' disabled' : ''} title="` +
-      `${fech ? TXT.fechamento : 'Exportar o Painel de Ritmo em PDF (só dados reais)'}">${TXT.ritmo}</button>` +
-      `<button type="button" class="bosBtn bosBtnPri" id="bosXlsx" title="Exportar esta tela em Excel">${TXT.xlsx}</button></div>` +
+      '<div class="bosFAcoes">' + (rit ? `<button type="button" class="bosBtn bosBtnPri" id="bosRitmo"${fech || !escopoRitmo() ? ' disabled' : ''} title="` +
+      `${fech ? TXT.fechamento : 'Exportar o Painel de Ritmo em PDF (só dados reais)'}">${TXT.ritmo}</button>` :
+      `<button type="button" class="bosBtn bosBtnPri" id="bosXlsx" title="Exportar esta tela em Excel">${TXT.xlsx}</button>`) + '</div>' +
       `<span id="bosAviso" class="sr-only" role="status" aria-live="polite"></span>`;
     if(foco && $$(foco)) $$(foco).focus({preventScroll:true});
   }
 
   /* ---------- Painel de Ritmo com o escopo da faixa (a rotina de sempre: RT.exporta) ----------
      Gerência = a página da gerência e as das supervisões; supervisão = só a dela; "Neutraliza" = a gerência (como o
-     filtro do painel); rota = a supervisão da rota (o Painel de Ritmo não tem página de rota; Neutraliza = a gerência). */
+     filtro do painel); rota = a supervisão da rota (o Painel de Ritmo não tem página de rota; Neutraliza = a gerência).
+     Visão agrupada do menu (MATRIZ = G1 + G2 + G3 e os pares de CONFIG.GC_GRUPOS) = {tipo:'gc', gcs, nome}: as páginas de
+     cada gerência do grupo, na ordem, como o backoffice.js já fazia na Tabela (supervisão e rota não valem). */
+  const agrupada = () => HOST==='bo' && !!CTX && Array.isArray(CTX.gcs) && CTX.gcs.length > 1;
   function escopoRitmo(){
-    if(!S || !DATA[S.gc]) return null;
+    if(!S) return null;
+    if(agrupada()){ const gcs = CTX.gcs.filter(g => DATA[g]); return gcs.length ? {tipo:'gc', gcs, nome:CTX.nome} : null; }
+    if(!DATA[S.gc]) return null;
     const sv = S.rota ? (ehNeutraliza(S.rota) ? '' : rotaSv(S.gc, S.rota)) : S.sv===SV_NEUTRA ? '' : S.sv;
     return sv ? {tipo:'sv', gcs:[S.gc], sv, nome:sv} : {tipo:'gc', gcs:[S.gc], nome:S.gc};
   }
@@ -905,7 +951,7 @@ const BOS = (()=>{
      "Exportar Excel" (faixa) = a tela aberta; "Exportar tudo" (menu) = uma aba por tela + Metadados. Números como NÚMERO,
      já arredondados como a tela; "—" = célula vazia; nenhuma fórmula. Nome com a data do PAYLOAD (RT.diaArq()). */
   const nomeArquivo = tudo => `BackOffice_${tudo ? 'Completo' : (tela(ABA) || {}).arq || 'Tela'}_${String(S.gc).replace(/[^\w.+-]+/g, '_')}_${RT.diaArq()}.xlsx`;
-  const telasExp = () => telasDoMenu().filter(t => !t.nativa).map(t => t.k);
+  const telasExp = () => telasDoMenu().filter(t => !t.nativa && !t.pdf).map(t => t.k);
   function abasDe(tudo){
     const ks = tudo ? telasExp() : [ABA];
     const salva = {sc:S.sc};
@@ -1015,6 +1061,7 @@ const BOS = (()=>{
     corpo.dataset.tela = ABA;
     liga(corpo);
     encaixa(corpo);
+    if(ABA==='ritmo') escalaRitmo(corpo);
     if(foco && $$('bosQ')){ const q = $$('bosQ'); q.focus({preventScroll:true}); q.setSelectionRange(q.value.length, q.value.length); }
   }
   // a tela do menu marcada pelo backoffice.js (ST.aba); troca = a função de troca de lá

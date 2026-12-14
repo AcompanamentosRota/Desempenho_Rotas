@@ -835,12 +835,28 @@ online hh:mm". Seções, com o número à direita:
 | Seção | Telas (número) |
 |---|---|
 | Visão geral | Resumo (ICS) |
-| Clientes | Base de clientes (base) · Análise sem compra (sem compra no mês) |
+| Clientes | Base de clientes (base) |
 | Volume | Tendência por categoria (x/5) · Cliente · canal · marca · KA (em construção) · Evolução mês e ano (em construção) |
 | Fechamentos | Fechamentos (os 3 meses anteriores; ver "A tela dos fechamentos no Back Office") |
 | Coberturas | ICS GC (x/n) · Novos Negócios (x/n) · Todos a Bordo 3.0 (itens na meta) |
-| Outros | Venda Zero (a reverter) · Estrutura comercial (n rotas) |
-| Já existentes | Tabela por categoria · Caderno de Vendas |
+| Outros | Estrutura comercial (n rotas) |
+| Matinais | Caderno de Vendas · Painel de ritmo (as páginas do PDF) · Análise sem compra (sem compra no mês) · Venda Zero (a reverter) |
+
+**Matinais (14/12/2026).** A seção "Matinais", no fim do menu, reúne o Caderno de Vendas, a Análise sem compra e a Venda
+Zero, no lugar da antiga "Já existentes". A **Tabela por categoria saiu do menu**: nenhum item a abre (o código dela no
+`backoffice.js` não mudou e os testes da R-BO-03 a abrem pelo `BOS.vai('tabela')`). As telas, os números, os filtros e o
+Excel não mudam; o "Exportar tudo" mantém a ordem das abas de antes.
+
+**Painel de ritmo nas Matinais (14/12/2026).** O Painel de ritmo é uma tela das Matinais, aberta pelo menu como as
+outras: ela mostra as páginas do PDF (as mesmas do `montaRitmo` + `RT.desenhaPagina`, encolhidas para a largura do
+bloco) e o botão **Exportar PDF** da faixa gera o arquivo pela rotina de sempre (`RT.exporta`). O botão "Painel de
+ritmo" saiu da faixa das outras telas (também das Análises da Diretoria, da Gerência e da Supervisão, que usam a mesma
+faixa); lá fica só o "Exportar Excel". Nesta tela a **visão agrupada do filtro de Gerência do menu vale**: MATRIZ =
+as páginas de G1, depois G2, depois G3, e cada par (PA+DI, GU+PO, IT+MO, UR+RI) = as páginas das duas, cada gerência
+com a página dela e as das supervisões, sem somar nada; com o grupo, Supervisão e Rota da faixa ficam desabilitadas.
+Com uma gerência, a faixa vale como antes (supervisão = a página dela; rota = a supervisão dela). No fechamento: o
+aviso "Indisponível durante o fechamento" e o botão desligado. A tela não entra no "Exportar tudo" (o arquivo dela é o
+PDF).
 
 Rodapé: **Exportar tudo (Excel)**, **Atualizar**, **Entrada** e o crédito. No PC o menu é fixo e recolhe («/»); abaixo
 de 1000 px vira uma faixa que rola de lado no topo (a página nunca rola de lado).
@@ -848,8 +864,9 @@ de 1000 px vira uma faixa que rola de lado no topo (a página nunca rola de lado
 **Faixa de filtros** (só nas telas novas): Supervisão (as visíveis + "Neutraliza"), Rota (as da supervisão, ou as da
 gerência), Dia de visita (Todos, Hoje, Seg…Sáb), Canal e Key Account. Dia vale só nas telas de clientes; Canal e KA
 nas de clientes e na Cliente · canal · marca · KA; fora delas ficam desabilitados com o `title` "Vale só para as
-telas de clientes". À direita: **Painel de ritmo** (o mesmo `RT.exporta`, com o escopo da faixa: gerência = as
-páginas da GC e das SVs; supervisão = a dela; Neutraliza = a gerência; rota = a supervisão dela) e **Exportar Excel**.
+telas de clientes". À direita: **Exportar Excel**; na tela Painel de ritmo, no lugar dele, **Exportar PDF** (o mesmo
+`RT.exporta`, com o escopo da faixa: gerência = as páginas da GC e das SVs; supervisão = a dela; Neutraliza = a
+gerência; rota = a supervisão dela; MATRIZ e pares do menu = as páginas de cada gerência do grupo).
 
 **Resumo.** Título "Resumo da gerência / da supervisão / da rota" com a etiqueta do dia.
 
