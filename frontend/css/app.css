@@ -2097,6 +2097,10 @@ body.cadSelAberto{overflow:hidden}
   .bosMFil{flex:none;flex-direction:row;align-items:center;gap:6px;margin:0}
   .bosMFil select{max-width:210px}
 }
+/* Painel de ritmo nas Matinais (14/12/2026): as páginas do PDF encolhidas para a largura do bloco (o JS põe a escala) */
+.bosRtPrev{display:grid;gap:14px;overflow:hidden;min-width:0}
+.bosRtFolha{position:relative;overflow:hidden;width:100%;max-width:1280px;border:1px solid var(--linha);border-radius:6px;background:#fff}
+.bosRtFolha>.rt-pag{transform-origin:0 0}
 /* fim do Back Office para staff */
 /* Prioridades de hoje em caixas (R-BO-13; 07/12/2026): o mesmo desenho no Resumo do Back Office e na aba Executiva
    (PRIO.caixas, prioridades.js). Uma caixa por prioridade, lado a lado: etiqueta da categoria (o texto, não só a cor),

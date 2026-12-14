@@ -1049,9 +1049,19 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `backoffice.js` não mudou e os testes da R-BO-03 a abrem por `BOS.vai('tabela')` (`abreTabelaBo`/`vaiTabelaBo`); os
   antes x depois do menu refazem o de antes com `menuBoHtml(page, true)`. Nas telas novas o `.boTopo` e o `#boRod`
   ganham `.bosOff`; a Tabela e o Caderno ficam com o cabeçalho de sempre.
+  **Painel de ritmo nas Matinais (14/12/2026)**: tela `ritmo` (`pdf:true` no `TELAS`, fora do `telasExp`/"Exportar
+  tudo"; `MATINAIS` = caderno, ritmo, semcompra, vz). `telaRitmo` desenha as páginas do `montaRitmo(P, escopoRitmo())`
+  com o `RT.desenhaPagina` em `#bosRtPrev .bosRtFolha[data-gc][data-nivel][data-sv]`, encolhidas por `escalaRitmo`
+  (`transform: scale` só na vista, `ResizeObserver`); fechamento = `#bosRtAviso`. O `#bosRitmo` ("Exportar PDF") só
+  existe na faixa dessa tela, no lugar do `#bosXlsx`; nas outras (e nas Análises) a faixa só tem o Excel. O CTX do
+  `backoffice.js` passou a levar `gcs` (`gcsDoEscopo()`) e `nome` (`nomeEscopo()`): com grupo (`agrupada()`), o
+  `escopoRitmo` = `{tipo:'gc', gcs, nome}` (MATRIZ = G1, G2, G3; pares) e Supervisão/Rota da faixa ficam desabilitadas.
+  O `#boRitmo` da Tabela não mudou. Testes: Parte AT (7), (7b) e (7c); os antes x depois tiram o botão da faixa antiga
+  (`tiraRitmoFaixa`; `LE_TELA_ANA`) e o `menuBoHtml` tira o item `ritmo` e o `title` do `#bosGcMenu`.
   **Gerência = UM filtro, o do menu (`#bosGcMenu`; pedido da Karen de 02/12/2026)**, que vale para todas as páginas e
   fica no acesso guardado (`trocaEscopo` em backoffice.js: `ST.escopo`, `ACESSO.gc`, `gravaSessao`). Opções =
-  `opcoesEscopo()` (as do `#boGc` de sempre: as 16 + MATRIZ e os pares). **As agrupadas valem só na Tabela** (R-BO-03);
+  `opcoesEscopo()` (as do `#boGc` de sempre: as 16 + MATRIZ e os pares). **As agrupadas valem só na Tabela** (R-BO-03)
+  **e no Painel de ritmo** (14/12/2026);
   nas outras páginas um grupo vale como a 1ª gerência dele (`gcPrincipal`; decisão da Karen). O `#boGc` e o `#cadGc`
   ficam no HTML, escondidos por `.bosPag .boCampo:has(> #boGc|#cadGc)`; o Caderno segue o filtro pelo próprio `#cadGc`
   (o `BO.render` põe o valor e dispara o `change`), sem tocar no `caderno.js`.
@@ -1066,8 +1076,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   indisponível, "Fechamento <mês>". Constantes no topo do arquivo (nunca no config.js).
   **Excel**: a tela (`#bosXlsx`) ou o completo (`#bosTudo`, uma aba por tela + Metadados, nomes únicos), ExcelJS pelo
   `CONFIG.CDN`, números arredondados como a tela, "—" = vazio, sem fórmula; `BackOffice_<Tela|Completo>_<GC>_AAAAMMDD.xlsx`
-  com `RT.diaArq()`. **Painel de ritmo** da faixa: `RT.exporta(escopo)` (gerência; supervisão; Neutraliza = gerência;
-  rota = a supervisão dela).
+  com `RT.diaArq()`. **Painel de ritmo** (só na tela dele desde 14/12/2026): `RT.exporta(escopo)` (gerência; supervisão;
+  Neutraliza = gerência; rota = a supervisão dela; grupo do menu = as gerências dele).
   CSS: bloco no fim do `app.css` entre `/* Back Office para staff */` e `/* fim do Back Office para staff */`, só `.bos*`
   (o `.bosGauges` redefine as variáveis dos medidores, que vivem no escopo `.lado, .wrap`). `index.html`: só a linha do
   `<script src="js/backoffice_staff.js" defer>`, antes do `backoffice.js`.

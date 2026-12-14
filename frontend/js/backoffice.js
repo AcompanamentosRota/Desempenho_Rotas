@@ -231,7 +231,7 @@ const BO = (()=>{
   const temStaff = () => typeof BOS !== 'undefined';
   function pintaAbas(){
     if(temStaff()) return BOS.menu(ST.aba, trocaAba,
-      {escopo: ST.escopo, opcoes: opcoesEscopo(), gc: gcPrincipal(), muda: trocaEscopo});
+      {escopo: ST.escopo, opcoes: opcoesEscopo(), gc: gcPrincipal(), muda: trocaEscopo, gcs: gcsDoEscopo(), nome: nomeEscopo()});
     const el = barraAbas(); if(!el) return;
     ABAS.forEach(([k]) => { const b = $$('boAba-' + k), on = ST.aba===k;
       if(!b) return;

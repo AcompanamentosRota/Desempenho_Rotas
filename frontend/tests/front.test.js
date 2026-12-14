@@ -593,9 +593,14 @@ async function abreTabelaBo(page){
 /* HTML do menu lateral do Back Office. `antigo` = um front de antes da seção Matinais (14/12/2026): o mesmo menu é
    refeito como o de hoje (sai o item da Tabela, a seção "Já existentes" vira "Matinais" com Caderno, Análise sem compra
    e Venda Zero, nessa ordem) para os antes x depois compararem o resto byte a byte. */
+// o botão "Painel de ritmo" da faixa (o front de antes de 14/12/2026 o tinha em toda tela; hoje ele é a tela 'ritmo')
+const tiraRitmoFaixa = h => h.replace(/<button type="button" class="bosBtn" id="bosRitmo"[^>]*>[^<]*<\/button>/, '');
 async function menuBoHtml(page, antigo, semFech = false){
   return page.evaluate(([antigo, semFech]) => {
     const m = document.getElementById('bosMenu').cloneNode(true), it = k => m.querySelector(`[data-tela="${k}"]`);
+    // o item "Painel de ritmo" das Matinais (14/12/2026) e o title do filtro da gerência, que mudou com ele
+    if(it('ritmo')) it('ritmo').remove();
+    const gs = m.querySelector('#bosGcMenu'); if(gs) gs.removeAttribute('title');
     const t = it('tabela'), sec = antigo && t && t.closest('.bosMSec');
     if(sec){
       t.remove(); sec.querySelector('.bosMSecT').textContent = 'Matinais';
@@ -15188,8 +15193,9 @@ describe('Parte AT — Back Office para staff', {skip: pular}, () => {
   const vai = async (page, t) => { await page.click(`#bosMenu [data-tela="${t}"]`);
     await page.waitForFunction(t => BOS.estado().tela === t, t); };
   // a seção "Fechamentos" (Etapa B, 08/12/2026; Parte BF) entra depois de Volume
-  // a seção "Matinais" (14/12/2026) entra no fim, no lugar de "Já existentes": Caderno, Análise sem compra e Venda Zero
+  // a seção "Matinais" (14/12/2026) entra no fim, no lugar de "Já existentes": Caderno, Painel de ritmo, Análise sem compra e Venda Zero
   const SECOES = ['Visão geral', 'Clientes', 'Volume', 'Fechamentos', 'Coberturas', 'Outros', 'Matinais'];
+  const MATRIZ_GCS_AT = ['G1', 'G2', 'G3'];
 
   test('(1) a senha abre direto no Resumo; menu com as seções e as telas na ordem e os números da recontagem', async () => {
     const {page, ctx, erros} = await abreBo('vol5');
@@ -15202,7 +15208,7 @@ describe('Parte AT — Back Office para staff', {skip: pular}, () => {
       gc: BOS.estado().gc, topo: !!document.querySelector('.boTopo').offsetParent, faixa: !!document.getElementById('bosFaixa').offsetParent}));
     assert.deepEqual(m.secs, SECOES);
     assert.deepEqual(m.itens.map(i => i[0]), ['resumo', 'base', 'tendencia', 'dim', 'evolucao', 'fechamentos', 'ics', 'nn', 'tab',
-      'estrutura', 'caderno', 'semcompra', 'vz']);
+      'estrutura', 'caderno', 'ritmo', 'semcompra', 'vz']);
     assert.deepEqual([m.on, m.cur, m.tit], ['resumo', 'resumo', 'Resumo da gerência']);
     assert.equal(m.marca, 'Comercial Bandeirantes');
     assert.equal(m.cred, await page.evaluate(() => CONFIG.CREDITOS));
@@ -15376,7 +15382,74 @@ describe('Parte AT — Back Office para staff', {skip: pular}, () => {
     assert.match(await page.textContent('#bosTend .bosBTit'), /Realizado x Meta/);
     await vai(page, 'vz');
     assert.equal(await page.textContent('#bosVzAviso'), 'Venda Zero indisponível no fechamento');
+    assert.equal(await page.$('#bosRitmo'), null, 'o botão do Painel de ritmo só na tela dele');
+    await vai(page, 'ritmo');
     assert.equal(await page.isDisabled('#bosRitmo'), true, 'Painel de ritmo indisponível no fechamento');
+    assert.equal(await page.textContent('#bosRtAviso'), 'Indisponível durante o fechamento');
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  /* (7b) Painel de ritmo nas Matinais (14/12/2026): uma tela do menu, com as páginas do PDF desenhadas pela rotina de
+     sempre (montaRitmo + RT.desenhaPagina); o botão saiu da faixa das outras telas; a MATRIZ e os pares do filtro do
+     menu valem (as páginas de cada gerência do grupo, na ordem, sem somar); supervisão e rota da faixa também. */
+  test('(7b) Painel de ritmo nas Matinais: tela própria, sem o botão nas outras, MATRIZ e pares valendo', async () => {
+    const {page, ctx, erros} = await abreBo('vol5');
+    const telas = await page.evaluate(() => BOS.TELAS.filter(t => t.k !== 'ritmo' && !t.nativa && !t.fora).map(t => t.k));
+    for(const t of telas){ await vai(page, t); assert.equal(await page.$('#bosRitmo'), null, `${t}: sem o botão do Painel de ritmo`);
+      assert.ok(await page.$('#bosXlsx'), `${t}: Exportar Excel continua`); }
+    await vai(page, 'ritmo');
+    const le = () => page.evaluate(() => ({
+      esc: BOS.escopoRitmo(), folhas: [...document.querySelectorAll('#bosRtPrev .bosRtFolha')].map(f => [f.dataset.gc, f.dataset.nivel, f.dataset.sv]),
+      pags: [...document.querySelectorAll('#bosRtPrev .bosRtFolha > .rt-pag')].length,
+      btn: (b => b && [b.textContent, b.disabled])(document.getElementById('bosRitmo')), xlsx: !!document.getElementById('bosXlsx'),
+      sv: document.getElementById('bosSv').disabled, rota: document.getElementById('bosRota').disabled,
+      tit: document.getElementById('bosTit').textContent, cur: document.querySelector('#bosMenu [aria-current="page"]').dataset.tela,
+      sec: document.querySelector('#bosMenu [data-tela="ritmo"]').closest('.bosMSec').querySelector('.bosMSecT').textContent,
+      larg: Math.max(...[...document.querySelectorAll('#bosRtPrev .bosRtFolha')].map(f => f.getBoundingClientRect().right)),
+      prev: document.getElementById('bosRtPrev').getBoundingClientRect().right}));
+    const espera = e => page.evaluate(e => { const m = montaRitmo(P, e); return m.paginas.map(p => [p.gc, p.nivel, p.sv]); }, e);
+    let r = await le();
+    const gc = r.esc.gcs[0];
+    assert.deepEqual(r.esc, {tipo: 'gc', gcs: [gc], nome: gc});
+    assert.deepEqual([r.cur, r.sec, r.btn, r.xlsx, r.sv, r.rota], ['ritmo', 'Matinais', ['Exportar PDF', false], false, false, false]);
+    assert.deepEqual(r.folhas, await espera(r.esc), 'as páginas = as do montaRitmo da gerência');
+    assert.equal(r.pags, r.folhas.length);
+    assert.ok(r.larg <= r.prev + 0.5, 'as páginas cabem no bloco');
+    // a MATRIZ e os pares do filtro do menu
+    for(const [v, gcs, nome] of [['grp:MATRIZ', MATRIZ_GCS_AT, 'MATRIZ'], ['grp:IT+MO', ['IT', 'MO'], 'IT+MO']]){
+      await escopoBo(page, v);
+      await page.waitForFunction(n => BOS.escopoRitmo() && BOS.escopoRitmo().nome === n, nome);
+      r = await le();
+      const comDados = await page.evaluate(gs => gs.filter(g => DATA[g]), gcs);
+      assert.deepEqual(r.esc, {tipo: 'gc', gcs: comDados, nome}, v);
+      assert.deepEqual(r.folhas, await espera(r.esc), `${v}: as páginas de cada gerência, na ordem`);
+      assert.deepEqual([...new Set(r.folhas.map(f => f[0]))], comDados, `${v}: uma gerência depois da outra`);
+      assert.deepEqual([r.sv, r.rota, r.btn[1]], [true, true, false], `${v}: supervisão e rota não valem; PDF ligado`);
+      assert.match(r.tit, new RegExp(nome.replace('+', '\\+')));
+    }
+    // de volta a uma gerência: supervisão da faixa = só a página dela
+    await escopoBo(page, 'gc:' + gc);
+    await page.waitForFunction(g => BOS.escopoRitmo() && BOS.escopoRitmo().nome === g, gc);
+    const sv = await page.evaluate(g => svsVisiveis(g).slice().sort(ordemNatural).find(s => !ehOculta(s)), gc);
+    await faixa(page, {sv});
+    r = await le();
+    assert.deepEqual(r.esc, {tipo: 'sv', gcs: [gc], sv, nome: sv});
+    assert.deepEqual(r.folhas, [[gc, 'sv', sv]]);
+    // o Excel completo não leva a tela do PDF
+    assert.ok(!(await page.evaluate(() => BOS.abasDe(true).some(a => a.tela === 'ritmo'))), 'fora do Exportar tudo');
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  for(const largura of [390, 1000])
+  test(`(7c) Painel de ritmo a ${largura} px: as páginas encolhem, sem rolagem lateral`, async () => {
+    const {page, ctx, erros} = await abreBo('vol5', {largura});
+    await vai(page, 'ritmo');
+    const g = await page.evaluate(() => ({doc: document.documentElement.scrollWidth, vp: window.innerWidth,
+      f: [...document.querySelectorAll('#bosRtPrev .bosRtFolha')].map(f => f.getBoundingClientRect().width)}));
+    assert.ok(g.f.length > 0 && g.f.every(w => w > 0 && w <= g.vp), 'páginas encolhidas');
+    assert.ok(g.doc <= g.vp, `sem rolagem lateral (${g.doc} x ${g.vp})`);
     assert.deepEqual(erros, []);
     await ctx.close();
   });
@@ -18471,7 +18544,9 @@ const FRONT_PRE_ANA = (() => {
 const TELAS_ANA_T = ['semcompra', 'fechamentos', 'estrutura'];
 // o que as duas páginas têm de comparar: o corpo da tela e a faixa (sem o title do chip da gerência)
 const LE_TELA_ANA = () => ({corpo: document.getElementById('bosCorpo').innerHTML, tela: document.getElementById('bosCorpo').dataset.tela,
-  faixa: document.getElementById('bosFaixa').innerHTML.replace(/(<span class="bosFGc" title=")[^"]*"/, '$1"')});
+  faixa: document.getElementById('bosFaixa').innerHTML.replace(/(<span class="bosFGc" title=")[^"]*"/, '$1"')
+    // o botão do Painel de ritmo saiu da faixa em 14/12/2026 (virou tela das Matinais): o front de antes o tinha
+    .replace(/<button type="button" class="bosBtn" id="bosRitmo"[^>]*>[^<]*<\/button>/, '')});
 const prontaTela = (page, t) => page.waitForFunction(t => { const c = document.getElementById('bosCorpo');
   return !!c && c.dataset.tela === t && (t !== 'fechamentos' || !!c.querySelector('.fchAbas, #fchAviso:not(.fchCarga)')); }, t);
 async function vaiAnalises(page, tela){
@@ -18679,7 +18754,7 @@ describe('Parte DA — Diretoria: item "Análises" e a prioridade ESTRUTURA só 
     for(const tela of ['resumo', ...TELAS_ANA_T]) for(const sv of ['', 'SV.G2.2']){
       for(const {page} of [novo, velho]) await boTela(page, {gc: 'G2', tela, sv});
       assert.equal(await novo.page.innerHTML('#bosCorpo'), await velho.page.innerHTML('#bosCorpo'), `BO ${tela} ${sv}`);
-      assert.equal(await novo.page.innerHTML('#bosFaixa'), await velho.page.innerHTML('#bosFaixa'), `BO ${tela} ${sv}: faixa`);
+      assert.equal(await novo.page.innerHTML('#bosFaixa'), tiraRitmoFaixa(await velho.page.innerHTML('#bosFaixa')), `BO ${tela} ${sv}: faixa`);
     }
     await boTela(novo.page, {gc: 'G2', tela: 'resumo', sv: 'SV.G2.2'});
     assert.ok(await novo.page.$('#bosPrioridades [data-prio="estrutura"]'), 'BO SV.G2.2: a ESTRUTURA continua');
@@ -18951,7 +19026,7 @@ describe('Parte DB — aba "Análises" na Gerência e na Supervisão, com o esco
     for(const tela of ['resumo', ...TELAS_ANA_T]) for(const sv of ['', 'SV.G2.1']){
       for(const {page} of [novo, velho]) await boTela(page, {gc: 'G2', tela, sv});
       assert.equal(await novo.page.innerHTML('#bosCorpo'), await velho.page.innerHTML('#bosCorpo'), `BO ${tela} ${sv}`);
-      assert.equal(await novo.page.innerHTML('#bosFaixa'), await velho.page.innerHTML('#bosFaixa'), `BO ${tela} ${sv}: faixa`);
+      assert.equal(await novo.page.innerHTML('#bosFaixa'), tiraRitmoFaixa(await velho.page.innerHTML('#bosFaixa')), `BO ${tela} ${sv}: faixa`);
       assert.deepEqual(await novo.page.evaluate(() => BOS.abasDe(false)), await velho.page.evaluate(() => BOS.abasDe(false)), `BO ${tela} ${sv}: Excel`);
     }
     assert.equal(await menuBoHtml(novo.page), await menuBoHtml(velho.page, true), 'BO menu');
