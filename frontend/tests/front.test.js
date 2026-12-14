@@ -584,14 +584,36 @@ async function entra(page, entrar, aba = 'ICS_GC'){
   if(aba) await vaiAba(page, aba);
 }
 /* Back Office para staff (backoffice_staff.js): a página abre no Resumo do menu lateral. Os testes da Tabela (R-BO-03) e
-   do Caderno partem da aba Tabela, como antes: `tela` undefined = vai para ela pelo item do menu (#boAba-tabela, o mesmo
-   id da barra de antes); null = fica onde a página abriu (o Resumo). Front sem o BOS (antes x depois) já abre na Tabela. */
+   do Caderno partem da aba Tabela, como antes: `tela` undefined = vai para ela (abreTabelaBo, abaixo); null = fica onde a página abriu (o Resumo). Front sem o BOS (antes x depois) já abre na Tabela. */
+/* A Tabela por categoria saiu do menu do Back Office (seção Matinais, 14/12/2026): os testes da R-BO-03 a abrem pelo
+   BOS.vai('tabela'); front antigo (antes x depois), pelo item do menu. */
+async function abreTabelaBo(page){
+  await page.evaluate(() => { const b = document.getElementById('boAba-tabela'); if(b) b.click(); else BOS.vai('tabela'); });
+}
+/* HTML do menu lateral do Back Office. `antigo` = um front de antes da seção Matinais (14/12/2026): o mesmo menu é
+   refeito como o de hoje (sai o item da Tabela, a seção "Já existentes" vira "Matinais" com Caderno, Análise sem compra
+   e Venda Zero, nessa ordem) para os antes x depois compararem o resto byte a byte. */
+async function menuBoHtml(page, antigo, semFech = false){
+  return page.evaluate(([antigo, semFech]) => {
+    const m = document.getElementById('bosMenu').cloneNode(true), it = k => m.querySelector(`[data-tela="${k}"]`);
+    const t = it('tabela'), sec = antigo && t && t.closest('.bosMSec');
+    if(sec){
+      t.remove(); sec.querySelector('.bosMSecT').textContent = 'Matinais';
+      for(const k of ['caderno', 'semcompra', 'vz']){ const b = it(k); if(b) sec.appendChild(b); }
+    }
+    // a seção "Fechamentos" (Parte BF: o front de antes não a tem)
+    if(semFech) [...m.querySelectorAll('.bosMSec')].filter(s => s.querySelector('[data-tela="fechamentos"]')).forEach(s => s.remove());
+    return m.innerHTML;
+  }, [antigo, semFech]);
+}
 async function vaiTabelaBo(page, tela){
   await page.waitForFunction(() => !document.getElementById('bo').hidden &&
     (document.getElementById('boCorpo').innerHTML !== '' || !!(document.getElementById('bosCorpo') || {}).innerHTML));
   if(tela === null) return;
   await page.evaluate(() => { const e = typeof BOS !== 'undefined' && BOS.estado();
-    if(e && e.tela !== 'tabela') document.getElementById('boAba-tabela').click(); });
+    // a Tabela saiu do menu em 14/12/2026 (seção Matinais): abre pelo BOS.vai; front antigo, pelo item do menu
+    const abreTabela = () => { const b = document.getElementById('boAba-tabela'); if(b) b.click(); else BOS.vai('tabela'); };
+    if(e && e.tela !== 'tabela') abreTabela(); });
   await page.waitForFunction(() => document.getElementById('boCorpo').innerHTML !== '' &&
     !!document.getElementById('boCorpo').offsetParent);
 }
@@ -11742,7 +11764,7 @@ describe('Parte AP — Back Office (Frente 1)', {skip: pular}, () => {
     assert.equal(e.guardado.quem, undefined, 'nada de nome nem de senha no acesso guardado');
     assert.equal(await page.isHidden('#lado'), true, 'o painel lateral sai da tela');
     assert.equal(await page.textContent('#boTit'), 'Back Office');
-    await page.click('#boAba-tabela');
+    await abreTabelaBo(page);
     await page.waitForFunction(() => /^GC\.G2/.test(document.getElementById('boEsc').textContent));
     // recarregar no mesmo dia não pede a senha de novo
     await page.reload();
@@ -13268,13 +13290,13 @@ describe('Parte AR — Caderno de Vendas no navegador', {skip: pular}, () => {
 
   test('(15) a troca de abas: a "Tabela" volta byte a byte e os filtros e o Excel reaparecem', async () => {
     const {page, ctx, erros} = await abre('normal', {entrar: 'bo'});
-    // desde o Back Office para staff a barra de abas virou o menu lateral: os dois itens "Já existentes" têm os ids de
-    // antes (o #cad continua rotulado pelo #boAba-caderno) e o item aberto leva aria-current="page"
+    // desde o Back Office para staff a barra de abas virou o menu lateral: o item do Caderno tem o id de antes (o #cad
+    // continua rotulado pelo #boAba-caderno) e o item aberto leva aria-current="page"; desde a seção Matinais
+    // (14/12/2026) a Tabela não tem item no menu (abre pelo BOS.vai, abreTabelaBo)
     assert.equal(await page.$('#boAbas'), null, 'a barra de abas saiu');
     const itens = () => page.$$eval('#bosMenu #boAba-tabela, #bosMenu #boAba-caderno', bs => bs.map(b => [b.id,
       b.textContent.trim(), b.getAttribute('aria-current')]));
-    assert.deepEqual(await itens(), [['boAba-tabela', 'Tabela por categoria', 'page'],
-      ['boAba-caderno', 'Caderno de Vendas', null]]);
+    assert.deepEqual(await itens(), [['boAba-caderno', 'Caderno de Vendas', null]]);
     assert.equal(await page.getAttribute('#cad', 'aria-labelledby'), 'boAba-caderno');
     const antes = await page.innerHTML('#boCorpo');
     const filtrosAntes = await page.evaluate(() => document.querySelector('#bo .boFiltros').outerHTML);
@@ -13282,10 +13304,10 @@ describe('Parte AR — Caderno de Vendas no navegador', {skip: pular}, () => {
     await page.click('#boAba-caderno');
     await page.waitForFunction(() => !document.getElementById('cad').hidden);
     assert.deepEqual(await escondido(page), {filtros: true, nota: true, corpo: true, xlsx: true, cad: false});
-    assert.deepEqual((await itens()).map(i => i[2]), [null, 'page']);
+    assert.deepEqual((await itens()).map(i => i[2]), ['page']);
     // o corpo da tabela não é redesenhado nem apagado enquanto o Caderno está aberto
     assert.equal(await page.innerHTML('#boCorpo'), antes, 'o HTML da tabela fica como estava');
-    await page.click('#boAba-tabela');
+    await abreTabelaBo(page);
     await page.waitForFunction(() => document.getElementById('cad').hidden);
     assert.deepEqual(await escondido(page), {filtros: false, nota: false, corpo: false, xlsx: false, cad: true});
     assert.equal(await page.innerHTML('#boCorpo'), antes, 'a aba Tabela volta byte a byte');
@@ -13295,8 +13317,7 @@ describe('Parte AR — Caderno de Vendas no navegador', {skip: pular}, () => {
     await page.focus('#boAba-caderno');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => !document.getElementById('cad').hidden);
-    await page.focus('#boAba-tabela');
-    await page.keyboard.press('Enter');
+    await abreTabelaBo(page);
     await page.waitForFunction(() => document.getElementById('cad').hidden);
     assert.deepEqual(erros, []);
     await ctx.close();
@@ -13490,7 +13511,7 @@ describe('Parte AR — Caderno de Vendas no navegador', {skip: pular}, () => {
     assert.ok((await page.textContent('.cadFolha[data-folha="vol"] .cadEsc')).startsWith(svs[1] + ' · '));
     // 6. de volta à Tabela: desde 02/12/2026 a gerência é UMA para todas as páginas (o filtro do menu do Back Office):
     // a Tabela vem na gerência B escolhida no Caderno; voltando à A pelo menu, ela fica byte a byte a de antes
-    await page.click('#boAba-tabela');
+    await abreTabelaBo(page);
     await page.waitForFunction(() => document.getElementById('cad').hidden);
     assert.ok((await esc()).startsWith(await rot(b)), `a Tabela segue a gerência do filtro (${b}): "${await esc()}"`);
     await page.selectOption('#bosGcMenu', 'gc:' + a);
@@ -15167,7 +15188,8 @@ describe('Parte AT — Back Office para staff', {skip: pular}, () => {
   const vai = async (page, t) => { await page.click(`#bosMenu [data-tela="${t}"]`);
     await page.waitForFunction(t => BOS.estado().tela === t, t); };
   // a seção "Fechamentos" (Etapa B, 08/12/2026; Parte BF) entra depois de Volume
-  const SECOES = ['Visão geral', 'Clientes', 'Volume', 'Fechamentos', 'Coberturas', 'Outros', 'Já existentes'];
+  // a seção "Matinais" (14/12/2026) entra no fim, no lugar de "Já existentes": Caderno, Análise sem compra e Venda Zero
+  const SECOES = ['Visão geral', 'Clientes', 'Volume', 'Fechamentos', 'Coberturas', 'Outros', 'Matinais'];
 
   test('(1) a senha abre direto no Resumo; menu com as seções e as telas na ordem e os números da recontagem', async () => {
     const {page, ctx, erros} = await abreBo('vol5');
@@ -15179,8 +15201,8 @@ describe('Parte AT — Back Office para staff', {skip: pular}, () => {
       rit: document.getElementById('bosMRit').textContent, cred: document.querySelector('.bosMCred').textContent,
       gc: BOS.estado().gc, topo: !!document.querySelector('.boTopo').offsetParent, faixa: !!document.getElementById('bosFaixa').offsetParent}));
     assert.deepEqual(m.secs, SECOES);
-    assert.deepEqual(m.itens.map(i => i[0]), ['resumo', 'base', 'semcompra', 'tendencia', 'dim', 'evolucao', 'fechamentos', 'ics', 'nn', 'tab', 'vz',
-      'estrutura', 'tabela', 'caderno']);
+    assert.deepEqual(m.itens.map(i => i[0]), ['resumo', 'base', 'tendencia', 'dim', 'evolucao', 'fechamentos', 'ics', 'nn', 'tab',
+      'estrutura', 'caderno', 'semcompra', 'vz']);
     assert.deepEqual([m.on, m.cur, m.tit], ['resumo', 'resumo', 'Resumo da gerência']);
     assert.equal(m.marca, 'Comercial Bandeirantes');
     assert.equal(m.cred, await page.evaluate(() => CONFIG.CREDITOS));
@@ -15272,7 +15294,7 @@ describe('Parte AT — Back Office para staff', {skip: pular}, () => {
     await page.selectOption('#bosGcMenu', 'gc:' + outra);
     await page.waitForFunction(g => BOS.estado().gc === g, outra);
     assert.deepEqual(await page.evaluate(() => { const e = BOS.estado(); return [e.sv, e.rota, e.dia, ACESSO.gc]; }), ['', '', 'Todos', outra]);
-    await page.click('#boAba-tabela');
+    await abreTabelaBo(page);
     await page.waitForFunction(g => new RegExp('^GC\\.' + g).test(document.getElementById('boEsc').textContent), outra);
     assert.equal(await page.isVisible('#boGc'), false, 'o seletor da Tabela não aparece: vale o do menu');
     assert.equal(await page.inputValue('#boGc'), 'gc:' + outra);
@@ -15282,7 +15304,7 @@ describe('Parte AT — Back Office para staff', {skip: pular}, () => {
     // visão agrupada (só na Tabela): nas outras páginas vale a 1ª gerência do grupo
     await page.selectOption('#bosGcMenu', 'grp:MATRIZ');
     await page.waitForFunction(() => document.getElementById('cadGc').value === 'G1');
-    await page.click('#boAba-tabela');
+    await abreTabelaBo(page);
     await page.waitForFunction(() => /^MATRIZ/.test(document.getElementById('boEsc').textContent));
     await vai(page, 'resumo');
     assert.equal(await page.evaluate(() => BOS.estado().gc), 'G1');
@@ -16898,8 +16920,9 @@ describe('Parte BF — Fechamentos dos 3 meses anteriores no Back Office', {skip
       await vaiFech(page);
       assert.equal(await page.textContent('#fchAviso'), 'Fechamentos indisponíveis', caso);
       assert.equal(await page.$('#fchPainel'), null);
+      // a Tabela não tem item no menu desde a seção Matinais (14/12/2026): abreTabelaBo
       for(const t of ['resumo', 'tendencia', 'tabela']){
-        await page.click(`#bosMenu [data-tela="${t}"]`);
+        if(t === 'tabela') await abreTabelaBo(page); else await page.click(`#bosMenu [data-tela="${t}"]`);
         await page.waitForFunction(t => BOS.estado().tela === t, t);
       }
       assert.ok(await page.evaluate(() => document.getElementById('boCorpo').innerHTML !== ''));
@@ -17030,9 +17053,7 @@ describe('Parte BF — Fechamentos dos 3 meses anteriores no Back Office', {skip
       await page.evaluate(() => BOS.vai('tabela'));
       await page.waitForFunction(() => document.getElementById('boCorpo').innerHTML !== '' && !!document.getElementById('boCorpo').offsetParent);
       out.tabela = await page.evaluate(() => document.getElementById('boCorpo').innerHTML);
-      out.menu = await page.evaluate(() => { const m = document.getElementById('bosMenu').cloneNode(true);
-        [...m.querySelectorAll('.bosMSec')].filter(s => s.querySelector('[data-tela="fechamentos"]')).forEach(s => s.remove());
-        return m.innerHTML; });
+      out.menu = await menuBoHtml(page, !!troca, true);
       await ctx.close();
       return {out, erros};
     };
@@ -18933,7 +18954,7 @@ describe('Parte DB — aba "Análises" na Gerência e na Supervisão, com o esco
       assert.equal(await novo.page.innerHTML('#bosFaixa'), await velho.page.innerHTML('#bosFaixa'), `BO ${tela} ${sv}: faixa`);
       assert.deepEqual(await novo.page.evaluate(() => BOS.abasDe(false)), await velho.page.evaluate(() => BOS.abasDe(false)), `BO ${tela} ${sv}: Excel`);
     }
-    assert.equal(await novo.page.innerHTML('#bosMenu'), await velho.page.innerHTML('#bosMenu'), 'BO menu');
+    assert.equal(await menuBoHtml(novo.page), await menuBoHtml(velho.page, true), 'BO menu');
     assert.deepEqual([...novo.erros, ...velho.erros], []);
     await novo.ctx.close(); await velho.ctx.close();
   });

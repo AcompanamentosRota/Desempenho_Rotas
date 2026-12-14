@@ -158,7 +158,9 @@ async function entra(page, {perfil, gc, sv, rota, tela}){
       (document.getElementById('boCorpo').innerHTML !== '' || !!(document.getElementById('bosCorpo') || {}).innerHTML));
     if(tela === null) return;
     await page.evaluate(() => { const e = typeof BOS !== 'undefined' && BOS.estado();
-      if(e && e.tela !== 'tabela') document.getElementById('boAba-tabela').click(); });
+      // a Tabela saiu do menu em 14/12/2026 (seção Matinais): abre pelo BOS.vai; front antigo, pelo item do menu
+      const b = document.getElementById('boAba-tabela');
+      if(e && e.tela !== 'tabela'){ if(b) b.click(); else BOS.vai('tabela'); } });
     return page.waitForFunction(() => document.getElementById('boCorpo').innerHTML !== '' &&
       !!document.getElementById('boCorpo').offsetParent);
   }

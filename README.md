@@ -835,12 +835,17 @@ online hh:mm". Seções, com o número à direita:
 | Seção | Telas (número) |
 |---|---|
 | Visão geral | Resumo (ICS) |
-| Clientes | Base de clientes (base) · Análise sem compra (sem compra no mês) |
+| Clientes | Base de clientes (base) |
 | Volume | Tendência por categoria (x/5) · Cliente · canal · marca · KA (em construção) · Evolução mês e ano (em construção) |
 | Fechamentos | Fechamentos (os 3 meses anteriores; ver "A tela dos fechamentos no Back Office") |
 | Coberturas | ICS GC (x/n) · Novos Negócios (x/n) · Todos a Bordo 3.0 (itens na meta) |
-| Outros | Venda Zero (a reverter) · Estrutura comercial (n rotas) |
-| Já existentes | Tabela por categoria · Caderno de Vendas |
+| Outros | Estrutura comercial (n rotas) |
+| Matinais | Caderno de Vendas · Análise sem compra (sem compra no mês) · Venda Zero (a reverter) |
+
+**Matinais (14/12/2026).** A seção "Matinais", no fim do menu, reúne o Caderno de Vendas, a Análise sem compra e a Venda
+Zero, no lugar da antiga "Já existentes". A **Tabela por categoria saiu do menu**: nenhum item a abre (o código dela no
+`backoffice.js` não mudou e os testes da R-BO-03 a abrem pelo `BOS.vai('tabela')`). As telas, os números, os filtros e o
+Excel não mudam; o "Exportar tudo" mantém a ordem das abas de antes.
 
 Rodapé: **Exportar tudo (Excel)**, **Atualizar**, **Entrada** e o crédito. No PC o menu é fixo e recolhe («/»); abaixo
 de 1000 px vira uma faixa que rola de lado no topo (a página nunca rola de lado).

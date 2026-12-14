@@ -1041,9 +1041,13 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   Nada do `app.js` mudou para as telas; o `app.js` mudou só na entrada (abaixo).
   **Integração mínima no `backoffice.js`** (`temStaff()`): `pintaAbas` chama `BOS.menu(ST.aba, trocaAba, ctx)` no
   lugar da barra; `trocaAba` aceita as telas do BOS (`BOS.ehTela`); `render` sai cedo nelas; `entra` abre em
-  `BOS.TELA_INICIAL` ('resumo') e chama `BOS.entra`; `sai` chama `BOS.sai`. Os itens "Tabela por categoria" e "Caderno
-  de Vendas" do menu têm os ids da barra de antes (`#boAba-tabela`, `#boAba-caderno`; o `#cad` continua
-  `aria-labelledby="boAba-caderno"`), com `aria-current="page"` no aberto. Nas telas novas o `.boTopo` e o `#boRod`
+  `BOS.TELA_INICIAL` ('resumo') e chama `BOS.entra`; `sai` chama `BOS.sai`. O item "Caderno de Vendas" do menu tem o
+  id da barra de antes (`#boAba-caderno`; o `#cad` continua `aria-labelledby="boAba-caderno"`), com `aria-current="page"`
+  no aberto. **Seção "Matinais" (14/12/2026, no lugar de "Já existentes")**: Caderno de Vendas, Análise sem compra e Venda
+  Zero, no fim do menu, na ordem de `MATINAIS` (o `pintaMenu` reordena; o `TELAS` fica na ordem das abas do "Exportar
+  tudo"). A **Tabela por categoria saiu do menu** (`fora:true` no `TELAS`, fora do `telasDoMenu`); o código dela no
+  `backoffice.js` não mudou e os testes da R-BO-03 a abrem por `BOS.vai('tabela')` (`abreTabelaBo`/`vaiTabelaBo`); os
+  antes x depois do menu refazem o de antes com `menuBoHtml(page, true)`. Nas telas novas o `.boTopo` e o `#boRod`
   ganham `.bosOff`; a Tabela e o Caderno ficam com o cabeçalho de sempre.
   **Gerência = UM filtro, o do menu (`#bosGcMenu`; pedido da Karen de 02/12/2026)**, que vale para todas as páginas e
   fica no acesso guardado (`trocaEscopo` em backoffice.js: `ST.escopo`, `ACESSO.gc`, `gravaSessao`). Opções =

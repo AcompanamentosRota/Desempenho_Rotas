@@ -41,12 +41,15 @@ const BOS = (()=>{
   const TOP_PRIORIDADE = typeof PRIO!=='undefined' ? PRIO.TOP : 3;
   const TELA_INICIAL = 'resumo';
 
-  /* Telas do menu, na ordem do menu. `nativa` = uma aba de sempre do backoffice.js (a Tabela da R-BO-03 e o Caderno);
-     o id do botão delas continua boAba-<k> (o #cad aponta para ele no aria-labelledby). `arq` = o nome no arquivo. */
+  /* Telas do menu, na ordem do menu (e das abas do "Exportar tudo"). `nativa` = uma aba de sempre do backoffice.js (o
+     Caderno); o id do botão continua boAba-<k> (o #cad aponta para ele no aria-labelledby). `arq` = o nome no arquivo.
+     Seção "Matinais" (14/12/2026, no lugar de "Já existentes"): Caderno de Vendas, Análise sem compra e Venda Zero, na
+     ordem de MATINAIS e no fim do menu. A Tabela por categoria saiu do menu (`fora`: nenhum item a abre; a aba continua
+     no backoffice.js, sem mudança, e o vai('tabela') a abre só para os testes da R-BO-03). */
   const TELAS = [
     {k:'resumo', sec:'Visão geral', rot:'Resumo (ICS)', arq:'Resumo'},
     {k:'base', sec:'Clientes', rot:'Base de clientes', arq:'Base'},
-    {k:'semcompra', sec:'Clientes', rot:'Análise sem compra', arq:'SemCompra'},
+    {k:'semcompra', sec:'Matinais', rot:'Análise sem compra', arq:'SemCompra'},
     {k:'tendencia', sec:'Volume', rot:'Tendência por categoria', arq:'Tendencia'},
     {k:'dim', sec:'Volume', rot:'Cliente · canal · marca · KA', arq:'ClienteCanalKA', obra:true},
     {k:'evolucao', sec:'Volume', rot:'Evolução mês e ano', arq:'Evolucao', obra:true},
@@ -55,11 +58,12 @@ const BOS = (()=>{
     {k:'ics', sec:'Coberturas', rot:'ICS GC', arq:'ICSGC'},
     {k:'nn', sec:'Coberturas', rot:'Novos Negócios', arq:'NovosNegocios'},
     {k:'tab', sec:'Coberturas', rot:'Todos a Bordo 3.0', arq:'TodosABordo'},
-    {k:'vz', sec:'Outros', rot:'Venda Zero', arq:'VendaZero'},
+    {k:'vz', sec:'Matinais', rot:'Venda Zero', arq:'VendaZero'},
     {k:'estrutura', sec:'Outros', rot:'Estrutura comercial', arq:'Estrutura'},
-    {k:'tabela', sec:'Já existentes', rot:'Tabela por categoria', nativa:true},
-    {k:'caderno', sec:'Já existentes', rot:'Caderno de Vendas', nativa:true},
+    {k:'tabela', sec:'', rot:'Tabela por categoria', nativa:true, fora:true},
+    {k:'caderno', sec:'Matinais', rot:'Caderno de Vendas', nativa:true},
   ];
+  const MATINAIS = ['caderno', 'semcompra', 'vz'];
   const OBRA = 'em construção';
   // filtros que valem em cada tela (os outros ficam desabilitados com o title)
   const COM_DIA = new Set(['base', 'semcompra']);
@@ -105,7 +109,7 @@ const BOS = (()=>{
   const tela = k => TELAS.find(t => t.k===k);
   const ehTela = k => !!tela(k) && !tela(k).nativa;
   const temFech = () => typeof FECH!=='undefined';
-  const telasDoMenu = () => TELAS.filter(t => (t.k!=='tab' || incentivoAtivo()) && (t.k!=='caderno' || typeof CAD!=='undefined') &&
+  const telasDoMenu = () => TELAS.filter(t => !t.fora && (t.k!=='tab' || incentivoAtivo()) && (t.k!=='caderno' || typeof CAD!=='undefined') &&
     (t.k!=='fechamentos' || temFech()));
 
   /* ---------- escopo da faixa (gerência -> supervisão -> rota) ---------- */
@@ -781,7 +785,9 @@ const BOS = (()=>{
   function pintaMenu(){
     const el = menuEl(); if(!el) return;
     const foco = document.activeElement && document.activeElement.id==='bosGcMenu';
-    const nums = comSel(numerosMenu), ts = telasDoMenu();
+    const nums = comSel(numerosMenu), ts0 = telasDoMenu();
+    // a seção Matinais vai no fim do menu, na ordem de MATINAIS (o TELAS segue na ordem das abas do Excel)
+    const ts = [...ts0.filter(t => !MATINAIS.includes(t.k)), ...MATINAIS.map(k => ts0.find(t => t.k===k)).filter(Boolean)];
     const secs = [...new Set(ts.map(t => t.sec))];
     $$('bo').classList.toggle('bosRecolhido', !!S.recolhido);
     const dia = P.FECHAMENTO ? `Fechamento ${P.MES_LABEL}` : `Dia útil <b>${P.DIA_HOJE}</b> de <b>${P.TOTAL_DIAS_UTEIS}</b> · ${esc(mesCurto())}`;
