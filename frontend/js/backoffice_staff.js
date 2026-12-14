@@ -86,7 +86,10 @@ const BOS = (()=>{
      ligados no anfitrião 'dir' (faixa e corpo) rodam de novo dentro do emDir (naHost). */
   let HOST = 'bo';
   const TELAS_DIR = Object.freeze(['semcompra', 'fechamentos', 'estrutura']);
-  const DIR = {S:null, aba:TELAS_DIR[0], raiz:null, topo:null, redesenha:null};
+  const DIR = {S:null, aba:TELAS_DIR[0], raiz:null, topo:null, redesenha:null, trava:''};
+  // perfis com o item "Análises" (11/12/2026: também Gerência e Supervisão); DIR.trava = a supervisão do acesso no perfil
+  // Supervisão ('' = livre): a faixa não oferece outra e nenhum evento a troca
+  const PERFIS_DIR = Object.freeze(['dir', 'gc', 'sv']);
   function emDir(fn){
     const s0 = S, a0 = ABA, h0 = HOST, c0 = CTX, t0 = TROCA;
     S = DIR.S; ABA = DIR.aba; HOST = 'dir'; CTX = null; TROCA = null;
@@ -97,7 +100,8 @@ const BOS = (()=>{
   const raiz = () => HOST==='dir' ? DIR.raiz : document.getElementById('bo');
 
   const $$ = id => document.getElementById(id);
-  const ativo = () => !!S && !!ACESSO && ACESSO.perfil===(HOST==='dir' ? 'dir' : 'bo');
+  const ativo = () => !!S && !!ACESSO && (HOST==='dir' ? PERFIS_DIR.includes(ACESSO.perfil) : ACESSO.perfil==='bo');
+  const trava = () => HOST==='dir' ? DIR.trava : '';
   const tela = k => TELAS.find(t => t.k===k);
   const ehTela = k => !!tela(k) && !tela(k).nativa;
   const temFech = () => typeof FECH!=='undefined';
@@ -835,7 +839,7 @@ const BOS = (()=>{
     bo.insertBefore(el, corpo);
     el.onchange = ev => naHost(h, () => {
       const id = ev.target.id, v = ev.target.value;
-      if(id==='bosSv') S = {...S, sv:v, rota:''};
+      if(id==='bosSv'){ if(trava()) return render(); S = {...S, sv:v, rota:''}; }
       else if(id==='bosRota') S = {...S, rota:v};
       else if(id==='bosDia') S = {...S, dia:v};
       else if(id==='bosCanal') S = {...S, canal:v};
@@ -855,7 +859,7 @@ const BOS = (()=>{
   function pintaFaixa(){
     const el = faixaEl(); if(!el || !ehTela(ABA)) return;
     const foco = document.activeElement && el.contains(document.activeElement) ? document.activeElement.id : '';
-    const svs = opt('', 'todas', S.sv) + svsVisiveis(S.gc).slice().sort(ordemNatural).map(s => opt(s, rotuloSv(s), S.sv)).join('') +
+    const svs = trava() ? opt(trava(), rotuloSv(trava()), S.sv) : opt('', 'todas', S.sv) + svsVisiveis(S.gc).slice().sort(ordemNatural).map(s => opt(s, rotuloSv(s), S.sv)).join('') +
       (rotasNeutraliza(S.gc).length ? opt(SV_NEUTRA, SV_NEUTRA, S.sv) : '');
     const rs = (S.sv===SV_NEUTRA ? rotasNeutraliza(S.gc) : S.sv ? rotasNormais(S.gc, S.sv) : rotasDe(S.gc, '').filter(r => !ehVirtual(r)))
       .slice().sort(ordemNatural);
@@ -871,7 +875,9 @@ const BOS = (()=>{
     if(S.ka && !kas.includes(S.ka)) S.ka = '';
     const fech = !!P.FECHAMENTO;
     el.innerHTML = `<span class="bosFRot">Filtros</span>` +
-      `<span class="bosFGc" title="${HOST==='dir' ? 'A gerência se escolhe no filtro da Diretoria ou na barra da página' : 'A gerência se escolhe no menu'}">${esc(rotuloGc(S.gc))}</span>` + chipSel('bosSv', 'Supervisão', svs, true) + chipSel('bosRota', 'Rota', rotas, true) +
+      `<span class="bosFGc" title="${HOST!=='dir' ? 'A gerência se escolhe no menu' : ACESSO.perfil==='dir' ?
+        'A gerência se escolhe no filtro da Diretoria ou na barra da página' : ACESSO.perfil==='sv' ? 'A gerência e a supervisão são as do acesso' :
+        'A gerência é a do acesso'}">${esc(rotuloGc(S.gc))}</span>` + chipSel('bosSv', 'Supervisão', svs, true) + chipSel('bosRota', 'Rota', rotas, true) +
       chipSel('bosDia', 'Dia', dias, COM_DIA.has(ABA), TXT.soClientes) +
       chipSel('bosCanal', 'Canal', opt('', 'todos', S.canal) + canais.map(c => opt(c, c, S.canal)).join(''), COM_CANAL.has(ABA), TXT.soCanal) +
       chipSel('bosKa', 'Key Account', opt('', 'todas', S.ka) + kas.map(c => opt(c, c, S.ka)).join(''), COM_CANAL.has(ABA), TXT.soCanal) +
@@ -1044,13 +1050,17 @@ const BOS = (()=>{
      como o menu do Back Office. */
   function analise(o){
     DIR.raiz = o.raiz; DIR.topo = o.topo; DIR.redesenha = o.redesenha || null;
-    const k = TELAS_DIR.includes(o.tela) ? o.tela : TELAS_DIR[0];
+    const k = TELAS_DIR.includes(o.tela) ? o.tela : TELAS_DIR[0], tv = o.sv || '';
+    if(DIR.S && DIR.trava!==tv) DIR.S = null;   // outra supervisão travada (outra entrada): começa do zero
+    DIR.trava = tv;
     if(!DIR.S){
-      DIR.S = {gc:o.gc, sv:'', rota:'', dia:'Todos', canal:'', ka:'', sc:'Todos', q:'', dim:'canal', cat:GROUPS.VOLUME[0],
+      DIR.S = {gc:o.gc, sv:tv, rota:'', dia:'Todos', canal:'', ka:'', sc:'Todos', q:'', dim:'canal', cat:GROUPS.VOLUME[0],
         recolhido:false, fm:''};
       if(temFech()) FECH.zera();        // como a entrada do Back Office: a 1ª abertura lê o arquivo de novo
     }
-    else if(DIR.S.gc!==o.gc) DIR.S = {...DIR.S, gc:o.gc, sv:'', rota:'', dia:'Todos', canal:'', ka:'', q:''};
+    else if(DIR.S.gc!==o.gc) DIR.S = {...DIR.S, gc:o.gc, sv:tv, rota:'', dia:'Todos', canal:'', ka:'', q:''};
+    // a trava vale sempre: a supervisão é a do acesso e a rota, uma das dela
+    if(tv && (DIR.S.sv!==tv || (DIR.S.rota && !rotasNormais(o.gc, tv).includes(DIR.S.rota)))) DIR.S = {...DIR.S, sv:tv, rota:''};
     if(k!==DIR.aba) DIR.S.q = '';       // a busca é da lista da tela aberta
     DIR.aba = k;
     emDir(render);
@@ -1058,12 +1068,12 @@ const BOS = (()=>{
   // a página saiu (outra aba): a faixa e o corpo saem com ela; o estado fica
   function analiseSai(){ DIR.raiz = DIR.topo = DIR.redesenha = null; }
   // a Diretoria saiu (casa, virada do dia, outra entrada): estado zerado
-  function analiseZera(){ analiseSai(); DIR.S = null; DIR.aba = TELAS_DIR[0]; }
+  function analiseZera(){ analiseSai(); DIR.S = null; DIR.aba = TELAS_DIR[0]; DIR.trava = ''; }
 
   // o que o backoffice.js chama (entra/sai/menu/ehTela) e o que os testes leem
   return {entra, sai, menu, render, ehTela, ativo, TELA_INICIAL, TELAS, FAIXAS_MAPA, AMBAR_PP, TOP_PRIORIDADE,
     TELAS_DIR, analise, analiseSai, analiseZera,
-    estadoDir:() => DIR.S ? {...DIR.S, tela:DIR.aba} : null,
+    estadoDir:() => DIR.S ? {...DIR.S, tela:DIR.aba, trava:DIR.trava} : null,
     montaDir:k => DIR.S ? emDir(() => monta(k)) : null, abasDir:() => DIR.S ? emDir(() => abasDe(false)) : null,
     estado:() => S ? {...S, tela:ABA} : null, escopo:() => S ? comSel(escopo) : null,
     prioridades:() => S ? comSel(prioridades) : [], monta, abasDe, nomeArquivo, escopoRitmo, vai};
