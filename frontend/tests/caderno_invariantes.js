@@ -67,6 +67,11 @@ const FONTES = {itv: {campo: 'v', tab: 'IND_VOL'}, itc: {campo: 'c', tab: 'IND_C
                 itf: {campo: 'f', tab: 'IND_FAT'}};
 // segmento da folha: o da unidade dona dela; supervisão com null na planilha herda o da gerência (premissa de 30/11)
 const segmentoDe = (PL, gc, sv) => ((sv ? PL.escopos[sv] : null) || PL.escopos[gc] || null);
+/* segmento que vale para UMA linha da planilha (KO, 11/12/2026: "no ICS, os supervisores e as rotas são sempre
+   iguais ao gerente", R-ESC-15): o ICS GC usa o da GERÊNCIA em qualquer folha; os outros programas, o da folha.
+   Sem segmento na gerência, o da folha. Recriado aqui, sem nenhuma função do front. */
+const PROGS_SEG_GC = ['ICS GC'];
+const segDaLinha = (l, segFolha, segGc) => PROGS_SEG_GC.includes(l.programa) && segGc ? segGc : segFolha;
 
 /* itens de cada folha, na ordem em que o Caderno os desenha: um cartão por par fonte+chave, com os programas do
    escopo como selos, os 5 macros de volume na frente (R-VOL-04) e o resto pelo 1º programa e pela ordem da planilha.
@@ -82,12 +87,12 @@ function itensFolha(P, tipo, rotasEscopo, nodo, PL, gc, sv){
     return [...new Set(cob)].filter(k => !FORA_COB.includes(k))
       .map(k => ({fonte: 'ind', chave: k, tipo: 'COBERTURA', progs: []}));
   }
-  const cargo = sv ? 'SUPERVISOR' : 'GERENTE COMERCIAL', seg = segmentoDe(PL, gc, sv);
+  const cargo = sv ? 'SUPERVISOR' : 'GERENTE COMERCIAL', seg = segmentoDe(PL, gc, sv), segGc = segmentoDe(PL, gc, '');
   const pos = p => { const i = PL.ordemProgramas.indexOf(p); return i < 0 ? PL.ordemProgramas.length : i; };
   const mapa = new Map();
   PL.itens.forEach((l, i) => {
     if(l.cargo !== cargo && l.cargo !== 'TODOS') return;
-    if(l.segmento !== seg && l.segmento !== 'TODOS') return;
+    if(l.segmento !== segDaLinha(l, seg, segGc) && l.segmento !== 'TODOS') return;
     const id = l.fonte + '|' + l.chave;
     if(!mapa.has(id)) mapa.set(id, {fonte: l.fonte, chave: l.chave, tipo: l.tipo, i, progs: []});
     const c = mapa.get(id);
@@ -545,6 +550,6 @@ async function confereCaderno(page, P, escopo, onde, dirJs){
 }
 
 module.exports = {COLUNAS, DEFINICOES, tiraRma, semRmaHtml, confereCaderno, confereComposicaoPdf, LE_CAD, LE_GEO, escopoDe, soma, somaChave, itensFolha,
-  lePlanilha, somaItem, somaCart, seloDe, segmentoDe, PROGRAMAS,
+  lePlanilha, somaItem, somaCart, seloDe, segmentoDe, segDaLinha, PROGRAMAS,
   indices, num, br, arred, pctTxt, ordemNatural, ehVirtual, primeiroNome, TAGS,
   svsComFolha, svsSoNeutraliza, soNeutraliza, soEventual};

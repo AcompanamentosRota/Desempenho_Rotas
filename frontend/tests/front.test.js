@@ -14037,6 +14037,11 @@ const MAX_CV = CV_INV.maxClientes(DIR_JS), MAX_CV_VERSO = CV_INV.maxClientesVers
 const PL_GC = () => CAD_INV.lePlanilha(DIR_JS);
 const ROT_CV = () => CV_INV.rotulos(DIR_JS);
 // main no início desta etapa: o Caderno de GC e de SV tem de sair IDÊNTICO ao dela (tela, PDF e montaCaderno)
+// a main antes do ICS GC pelo segmento da gerência no Caderno (11/12/2026): Parte AS (11)
+const REF_PRE_ICS = 'db0a360';
+const FRONT_PRE_ICS = (() => { try {
+  return execSync(`git show ${REF_PRE_ICS}:frontend/js/caderno.js`, {cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore']}).toString();
+} catch(e) { return null; } })();
 const REF_PRE_CV = 'a070d16';
 const FRONT_PRE_CV = (() => {
   try {
@@ -14295,22 +14300,92 @@ describe('Parte AS — Caderno do vendedor: montaCadernoVendedor (função pura,
   test('(10) o Caderno de GC e de SV fica IDÊNTICO ao da main: montaCaderno e cadernoCompleto, nas 16 gerências',
     {skip: !FRONT_PRE_CV && `sem o commit ${REF_PRE_CV}`}, () => {
     const atual = contextoCad(), antes = contextoCad(FRONT_PRE_CV.caderno);
-    let n = 0;
+    // a supervisão de segmento diferente do da gerência (SV.AN.1, segmentada na AN mista) muda DE PROPÓSITO desde
+    // 11/12/2026 (o ICS GC segue o segmento da GERÊNCIA; a Parte AS (11) confere essas folhas): fica fora daqui
+    const PL = CAD_INV.lePlanilha(path.join(FRONT, 'js'));
+    const icsMuda = (gc, sv) => { const g = CAD_INV.segmentoDe(PL, gc, ''), s = CAD_INV.segmentoDe(PL, gc, sv);
+      return !!(g && s && g !== s); };
+    let n = 0, fora = 0;
     for(const nome of ['normal', 'cadvend', 'fech', 'semcad']){
       const p = payloadCad(nome);
       for(const gc of Object.keys(p.DATA)){
         // a R. M.A saiu em 09/12/2026: o lado de antes perde essa coluna (CAD_INV.tiraRma) e o resto é byte a byte
         const j = (ctx, e) => JSON.stringify(CAD_INV.tiraRma(JSON.parse(JSON.stringify(ctx.montaCaderno(vigiaCad(p), e)))));
         for(const sv of Object.keys(p.DATA[gc])){
+          if(icsMuda(gc, sv)){ fora++; continue; }
           assert.equal(j(atual, {nivel: 'sv', gc, sv}), j(antes, {nivel: 'sv', gc, sv}), `${nome}/${sv}`); n++;
         }
         assert.equal(j(atual, {nivel: 'gc', gc}), j(antes, {nivel: 'gc', gc}), `${nome}/${gc}`);
-        const jc = ctx => JSON.stringify(CAD_INV.tiraRma(JSON.parse(JSON.stringify(ctx.cadernoCompleto(vigiaCad(p), gc)))));
+        const jc = ctx => JSON.stringify(CAD_INV.tiraRma(JSON.parse(JSON.stringify(
+          ctx.cadernoCompleto(vigiaCad(p), gc).filter(x => !icsMuda(gc, x.sv))))));
         assert.equal(jc(atual), jc(antes), `${nome}/${gc}: cadernoCompleto`);
         n++;
       }
     }
-    console.log(`# Caderno de GC e SV contra a main ${REF_PRE_CV}: ${n} escopos idênticos (JSON inteiro de montaCaderno)`);
+    assert.ok(fora > 0, 'o sintético tem supervisão de segmento diferente do da gerência');
+    console.log(`# Caderno de GC e SV contra a main ${REF_PRE_CV}: ${n} escopos idênticos (JSON inteiro de montaCaderno); ` +
+      `${fora} folhas de SV com o ICS GC da gerência ficam para a (11)`);
+  });
+
+  /* ICS GC da supervisão e da rota = o da GERÊNCIA (KO, 11/12/2026; R-ESC-15 no Caderno): "no ICS, os supervisores e
+     as rotas são sempre iguais ao gerente". No sintético, a SV.AN.1 é SEGMENTADA na AN MISTA (planilha real) e a
+     G221 é SEGMENTADA na SV.G2.2 / G2 MISTA (planilha do vendedor de teste). Antes x depois contra a main REF_PRE_ICS. */
+  test('(11) ICS GC da SV segmentada numa GC mista e da rota segmentada = o ICS GC da GC; o resto pelo segmento da unidade',
+    () => {
+    const PL = CAD_INV.lePlanilha(path.join(FRONT, 'js'));
+    const p = payloadCad('cadvend'), ctx = contextoCad();
+    // a LISTA de itens do ICS GC (conjunto, com a folha): a ordem dentro da folha segue o 1º programa de cada cartão,
+    // que depende dos outros programas daquele cargo, então não precisa coincidir
+    const ics = folhas => Array.from(folhas.flatMap(f => f.cartoes.filter(c => c.programas.includes('ICS GC'))
+      .map(c => `${f.tipo}|${c.fonte}|${c.k}`))).sort();
+    const nIcs = folhas => folhas.flatMap(f => f.cartoes.map(c => ({tipo: f.tipo, k: c.k, fonte: c.fonte,
+      progs: c.programas.filter(x => x !== 'ICS GC')})).filter(c => c.progs.length));
+    const gcF = ctx.montaCaderno(vigiaCad(p), {nivel: 'gc', gc: 'AN'}).folhas;
+    const svM = ctx.montaCaderno(vigiaCad(p), {nivel: 'sv', gc: 'AN', sv: 'SV.AN.1'});
+    assert.equal(svM.segmento, 'SEGMENTADA', 'o cabeçalho continua com o segmento da supervisão');
+    assert.equal(CAD_INV.segmentoDe(PL, 'AN', ''), 'MISTA');
+    // (a) a mesma lista de itens do ICS GC, na mesma folha, que a folha da gerência
+    assert.ok(ics(gcF).length >= 10, `ICS GC da GC.AN (${ics(gcF).length})`);
+    assert.deepEqual(ics(svM.folhas), ics(gcF), 'ICS GC da SV.AN.1 = ICS GC da GC.AN');
+    // (b) os outros programas, pelo segmento da SUPERVISÃO (recontagem direta da planilha, sem o front)
+    const esperado = [];
+    PL.itens.forEach(l => { if(l.programa === 'ICS GC' || !['SUPERVISOR', 'TODOS'].includes(l.cargo)) return;
+      if(l.segmento !== 'SEGMENTADA' && l.segmento !== 'TODOS') return;
+      if(!['VOLUME', 'FATURAMENTO', 'COBERTURA'].includes(l.tipo)) return;
+      esperado.push(`${l.fonte}|${l.chave}|${l.programa}`); });
+    const visto = nIcs(svM.folhas).flatMap(c => c.progs.map(x => `${c.fonte}|${c.k}|${x}`));
+    assert.deepEqual([...new Set(visto)].sort(), [...new Set(esperado)].sort(), 'programas fora do ICS GC = SEGMENTADA');
+    // (c) antes da correção a SV.AN.1 tinha o ICS GC da segmentada (só volume): o teste pega o defeito
+    if(FRONT_PRE_ICS){
+      const velho = contextoCad(FRONT_PRE_ICS).montaCaderno(vigiaCad(p), {nivel: 'sv', gc: 'AN', sv: 'SV.AN.1'});
+      assert.notDeepEqual(ics(velho.folhas), ics(gcF), 'na main o ICS GC da SV.AN.1 era outro');
+      assert.ok(ics(velho.folhas).every(x => x.startsWith('vol|')), 'na main era só volume');
+      // toda célula de cartão que continua é igual
+      const cel = folhas => new Map(folhas.flatMap(f => f.cartoes.map(c => [`${f.tipo}|${c.fonte}|${c.k}`,
+        JSON.stringify(c.linhas.map(l => [l.cod, l.rotulo, l.semMeta, l.semDado, l.atras, l.cels]))])));
+      const a = cel(CAD_INV.tiraRma(JSON.parse(JSON.stringify(velho))).folhas), b = cel(svM.folhas);
+      let n = 0;
+      for(const [k, v] of a) if(b.has(k)){ assert.equal(b.get(k), v, `célula de ${k}`); n++; }
+      assert.ok(n >= 10, `cartões que continuam (${n})`);
+    }
+    // (d) gerência segmentada (AT) e supervisão mista na gerência mista: o ICS GC é o de sempre (= o da GC)
+    for(const [gc, sv] of [['AT', Object.keys(p.DATA.AT)[0]], ['AN', 'SV.AN.2']]){
+      const g = ctx.montaCaderno(vigiaCad(p), {nivel: 'gc', gc}).folhas;
+      const s = ctx.montaCaderno(vigiaCad(p), {nivel: 'sv', gc, sv}).folhas;
+      assert.deepEqual(ics(s), ics(g), `${gc}/${sv}`);
+    }
+    // (e) caderno do vendedor: a G221 (segmentada, G2 mista) tem o ICS GC da GC.G2; a cobertura dele no placar
+    const cv = contextoCv(), r = rotaCv(p, 'G2', 'G221', cv);
+    const g2 = ctx.montaCaderno(vigiaCad(p), {nivel: 'gc', gc: 'G2'}).folhas;
+    const icsCv = Array.from(r.placar.flatMap(b => b.linhas.filter(l => /ICS GC/.test(l.selo || ''))
+      .map(l => `${l.tipo === 'COBERTURA' ? 'cob' : 'vol'}|${l.fonte}|${l.k}`))).sort();
+    assert.equal(r.segmento, 'SEGMENTADA');
+    assert.deepEqual(icsCv, ics(g2), 'ICS GC da G221 = ICS GC da GC.G2');
+    assert.ok(icsCv.some(x => x.startsWith('cob|')), 'o ICS GC da mista entra no POSITIVAR (cobertura)');
+    // a rota mista na mesma gerência continua igual à da GC também
+    const r2 = rotaCv(p, 'G2', 'G211', cv);
+    assert.deepEqual(Array.from(r2.placar.flatMap(b => b.linhas.filter(l => /ICS GC/.test(l.selo || ''))
+      .map(l => `${l.tipo === 'COBERTURA' ? 'cob' : 'vol'}|${l.fonte}|${l.k}`))).sort(), ics(g2), 'G211 (mista)');
   });
 });
 

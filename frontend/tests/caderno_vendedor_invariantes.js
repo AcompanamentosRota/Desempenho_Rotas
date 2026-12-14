@@ -178,12 +178,12 @@ function planilhaCvTeste(texto){
 /* ---------- recontagem da folha de uma rota (sem nenhuma função do front) ---------- */
 function itensVendedor(P, PL, PLCV, gc, sv, rota){
   const e = (PLCV.escoposRota || {})[rota] || {};
-  const seg = e.segmento || CI.segmentoDe(PL, gc, sv);
+  const seg = e.segmento || CI.segmentoDe(PL, gc, sv), segGc = CI.segmentoDe(PL, gc, '');
   const linhas = [...PLCV.itens.filter(l => l.cargo === 'CONSULTOR'), ...PL.itens.filter(l => l.cargo === 'TODOS')];
   const pos = p => { const i = PL.ordemProgramas.indexOf(p); return i < 0 ? PL.ordemProgramas.length : i; };
   const mapa = new Map();
   linhas.forEach((l, i) => {
-    if(l.segmento !== seg && l.segmento !== 'TODOS') return;
+    if(l.segmento !== CI.segDaLinha(l, seg, segGc) && l.segmento !== 'TODOS') return;
     if(!['VOLUME', 'FATURAMENTO', 'COBERTURA'].includes(l.tipo)) return;
     const id = l.fonte + '|' + l.chave;
     if(!mapa.has(id)) mapa.set(id, {fonte: l.fonte, chave: l.chave, tipo: l.tipo, i, progs: []});

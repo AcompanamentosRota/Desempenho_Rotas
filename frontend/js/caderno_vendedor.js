@@ -132,7 +132,8 @@ function cadCvItens(gc, sv, rota, macros){
   const CV = cadCvPlanilha(), PL = typeof CAD_PLANILHA !== 'undefined' ? CAD_PLANILHA : null;
   if(!CV || !PL || !Array.isArray(CV.itens) || !Array.isArray(PL.itens) || !Array.isArray(PL.ordemProgramas)) return null;
   const linhas = [...CV.itens.filter(l => l.cargo === 'CONSULTOR'), ...PL.itens.filter(l => l.cargo === 'TODOS')];
-  return cadCartoesDe(linhas, () => true, cadCvSegmento(gc, sv, rota), macros, PL.ordemProgramas);
+  // o ICS GC segue o segmento da GERÊNCIA (CAD_PROG_SEG_GC, a mesma regra das folhas de GC e SV); o resto, o da rota
+  return cadCartoesDe(linhas, () => true, cadCvSegmento(gc, sv, rota), macros, PL.ordemProgramas, cadSegmento(gc));
 }
 // 'AAAA-MM-DD' -> 'dd/mm/aaaa' (vazio fora do formato)
 const cadCvDataBR = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
