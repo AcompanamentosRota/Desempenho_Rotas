@@ -2264,7 +2264,7 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
 - **Decisões aceitas** (diferem do arquivo antigo, montado à mão): visitas de hoje pelo campo `VISITA_HOJE` do SAP.
 - **Semana**: `SEMANA_NUM` conta a partir da 1ª segunda-feira do mês; dias antes dela são da última semana do mês anterior.
 - **Arquivos por gerência** (Etapa A, 14/12/2026; `backend/gerador/por_gerencia.py`, README "Arquivos por gerência";
-  nenhuma tela lê ainda — a Etapa B faz o front usá-los): `frontend/data/gc/` com UM `payload_<GC>.json` e UM
+  quem lê, desde a Etapa B: o bloco "O front lê o arquivo da sua gerência", abaixo): `frontend/data/gc/` com UM `payload_<GC>.json` e UM
   `online_<GC>.json` por opção da ENTRADA (as 8 gerências sozinhas AN AP AT G1 G2 G3 RV SL e os 4 pares de
   `M.GC_GRUPOS` num arquivo só: `payload_IT-MO.json`, o `+` vira `-`), mais o `indice.json`. Motivo: hoje todo mundo
   baixa o payload inteiro (1,8 MB compactado) a cada rodada, inclusive quem só vê uma rota; o maior arquivo por
@@ -2312,6 +2312,30 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   tendência" já a traz; chamada de "E20" no pedido, mas a E20 já existia, do `VOLUME_CLIENTE_ITENS`).
   Medido em 14/12/2026 (246 rotas): a etapa custou **0,7 s** num `gerar.py` de 112 s; pasta `gc/` 7,86 MB. Os 25
   arquivos de uma rodada boa não mudaram com o selo (remontados byte a byte do mesmo payload).
+- **O front lê o arquivo da sua gerência** (Etapa B, KO, 14/12/2026; só front; README "O front lê o arquivo da sua
+  gerência (Etapa B)"; `app.js` seção "arquivo por gerência", `main.js`, `config.js` `GC_DIR`/`GC_INDICE`): os perfis
+  Gerência, Supervisão e Rota, DEPOIS de entrar, leem `gc/indice.json` + `gc/payload_<opção>.json` +
+  `gc/online_<opção>.json` (nomes pelo `ARQUIVOS[opção]` do índice; Supervisão e Rota = a opção cujo `gerencias` tem a
+  gerência delas). Com acesso guardado, `iniciar` (`guardadoGc`) já abre neles, sem o completo; entrando pela caixa (o
+  completo já carregado), a troca é na PRÓXIMA carga do payload. `carregaPayload(a, completo)` (a única carga do payload;
+  `FONTE` = {gc: {chave, payload, online} | null, carga, band}; uma carga mais nova descarta a anterior),
+  `buscaOnline` (online da fonte; o da opção que falhar = o completo), `opcaoDoIndice`, `buscaGc`, `voltaAoCompleto(fn)`.
+  **Volta para o completo** (`avisaGc` = um `console.warn` "Arquivo por gerência: ...", nada na tela) sem índice (é o
+  SELO: a rodada que falha o apaga), índice sem a opção, payload da opção com HTTP ≠ 200 / JSON inválido / sem a gerência
+  em `DATA`, ou acesso que não vale nele (`validaAcesso`); vale até a próxima carga do payload. Ficam no COMPLETO: a
+  entrada (`mostraEntrada` chama `voltaAoCompleto`, a `#carga` cobre), Diretoria e Back Office (guarda no `aplicaAcesso`),
+  `?resumo=` e o **BAND** da Gerência (`pintaEscopo`: carrega payload e online completos ANTES de desenhar, `aria-busy` no
+  `#exEsc`; falhou = fica na GC; `querGc` = falso com o BAND; ao voltar para a GC desenha na hora e `FONTE.band` traz o
+  arquivo da opção de volta). Nenhum outro ponto lê outra gerência nesses perfis (Passo 0 do PR; o `#fgc` escondido da
+  Gerência sozinha lista as outras como "sem dados", sem efeito). `atualizaPainel` recarrega os arquivos EM USO (os da
+  opção e o índice; se falharem, os completos, sem "Sem conexão"). `main.js` usa `cargaPayload` (com um `app.js` antigo
+  dos "antes x depois", sem `carregaPayload`, carrega o completo como antes). A fonte que muda não puxa o online na hora
+  (o da outra fonte tem a gerência inteira; o próximo `puxaOnline` traz o da fonte nova). Testes: Parte GC do
+  front.test.js; o `before()` grava `gc/` em todo conjunto de dados (`frontend/tests/por_gerencia_teste.py` = o
+  `por_gerencia.gravar` do back-end) e `GC_TESTE=0` roda a suíte SEM a pasta (as duas têm de passar); no `abre()`,
+  `nega` (404), `avisos` (console.warn), `trocaDe` (a troca de `/data/online.json`/`payload.json` vale para o arquivo por
+  gerência que o substitui; o `hojeNoOnline` também) e `gc404` (o 404 de `data/gc/` não é erro do painel). Medido com
+  dado real de 14/12/2026 (gzip): G2 200 KB por rodada contra 1.972 KB; AT 23; IT+MO 202; PA-DI 252.
 - O gerador só grava quando o conteúdo muda (JSON compacto e determinístico) e não grava nada se `validacao.py` reprovar.
 - `backend/tests/dados/*_ref.json` é uma amostra congelada do payload manual (16 rotas): não regenerar a partir de `frontend/data`.
 

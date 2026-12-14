@@ -89,6 +89,13 @@ const MEDE_TEXTO_FORA_DO_CI = process.env.CI ? 'mede largura de texto renderizad
 
 let browser, tmp;
 const DADOS = {};
+// arquivos por gerência (data/gc/) ao lado de cada conjunto de dados; GC_TESTE=0 = a variante sem a pasta
+const COM_GC = process.env.GC_TESTE !== '0';
+/* a troca de um arquivo completo (`troca` do abre(): '/data/online.json', '/data/payload.json') vale também para o
+   arquivo por gerência que o substitui (online_<opção>.json, payload_<opção>.json); a troca exata do caminho vence */
+const trocaDe = (troca, p) => troca[p] || (/^\/data\/gc\/online_/.test(p) ? troca['/data/online.json']
+  : /^\/data\/gc\/payload_/.test(p) ? troca['/data/payload.json'] : undefined);
+const ehOnlineArq = p => p === '/data/online.json' || /^\/data\/gc\/online_/.test(p);
 
 before(async () => {
   if(pular) return;
@@ -460,6 +467,12 @@ before(async () => {
     if(fs.existsSync(pl) && !fs.existsSync(f))
       fs.writeFileSync(f, JSON.stringify(FECH_INV.sintetico(JSON.parse(fs.readFileSync(pl, 'utf-8')))));
   }
+  /* Arquivos por gerência (Etapa B; Parte GC): todo conjunto de dados ganha a pasta gc/ que o back-end publica ao lado do
+     payload (por_gerencia_teste.py chama o mesmo gerador.por_gerencia.gravar do gerar.py), e quem entra com acesso
+     guardado de Gerência, Supervisão ou Rota abre com o arquivo da opção. COM_GC = false (variável GC_TESTE=0) = a
+     variante SEM a pasta: os testes têm de passar nas duas. */
+  if(COM_GC) execFileSync('python3', [path.join(FRONT, 'tests', 'por_gerencia_teste.py'), ...Object.values(DADOS)],
+                          {cwd: RAIZ, stdio: ['ignore', 'ignore', 'inherit']});
   browser = await pw.chromium.launch(CHROMIUM ? {executablePath: CHROMIUM} : {});
 });
 after(async () => {
@@ -504,24 +517,29 @@ const SEM_SEG = {'/js/caderno_planilha.js': semSegmento};
 let TROCA_PADRAO = {};
 const comTrocaPadrao = troca => { before(() => { TROCA_PADRAO = troca; }); after(() => { TROCA_PADRAO = {}; }); };
 async function abre(nome, {armazenado = {}, largura = 1200, altura = 1000, entrar = 'gc', busca = '', fuso, antes,
-                           troca = {}, toque = false, aba = 'ICS_GC', liberadas = null, nomes = {}, onlineCru = false} = {}){
+                           troca = {}, toque = false, aba = 'ICS_GC', liberadas = null, nomes = {}, onlineCru = false,
+                           nega = []} = {}){
   // toque = tela de toque (page.tap; os ponteiros chegam como pointerType 'touch')
   const ctx = await browser.newContext({viewport: {width: largura, height: altura}, ...(fuso ? {timezoneId: fuso} : {}),
                                         ...(toque ? {hasTouch: true} : {})});
   const page = await ctx.newPage();
-  const erros = [], fonte = {nome};     // fonte.nome pode mudar no meio do teste (payload novo)
+  const erros = [], avisos = [], fonte = {nome};     // fonte.nome pode mudar no meio do teste (payload novo)
   page.on('pageerror', e => erros.push(String(e)));
-  page.on('console', m => { if(m.type() === 'error') erros.push(m.text()); });
+  page.on('console', m => { if(m.type() === 'error' && !gc404(m)) erros.push(m.text());
+                            if(m.type() === 'warning') avisos.push(m.text()); });
   // https: contexto seguro, como o GitHub Pages (a senha da Diretoria usa crypto.subtle, que o http não tem)
   troca = comMoldePreMapa({...TROCA_PADRAO, ...troca});
   await page.route('https://painel.test/**', async rota => {
     const url = new URL(rota.request().url());
     let arq = url.pathname.startsWith('/data/') ? path.join(DADOS[fonte.nome], url.pathname.slice(6))
                                                  : path.join(FRONT, url.pathname);
-    if(!fs.existsSync(arq)) return rota.fulfill({status: 404, body: ''});
+    // `nega` = caminhos (texto ou RegExp; a lista pode mudar no meio do teste) servidos com 404
+    if(!fs.existsSync(arq) || nega.some(n => n instanceof RegExp ? n.test(url.pathname) : n === url.pathname))
+      return rota.fulfill({status: 404, body: ''});
     // `troca` = {'/js/config.js': texto => texto alterado} (ex.: CONFIG.INCENTIVO_ATIVO = false)
-    let corpo = troca[url.pathname] ? troca[url.pathname](fs.readFileSync(arq, 'utf-8')) : fs.readFileSync(arq);
-    if(url.pathname === '/data/online.json' && !onlineCru)
+    const tr = trocaDe(troca, url.pathname);
+    let corpo = tr ? tr(fs.readFileSync(arq, 'utf-8')) : fs.readFileSync(arq);
+    if(ehOnlineArq(url.pathname) && !onlineCru)
       corpo = hojeNoOnline(corpo, await diaDaPagina(page).catch(() => null));
     // senhas (Diretoria e Back Office): o config.js servido leva os hashes das senhas de teste (senha_teste.js), nunca
     // as reais; e as gerências liberadas na entrada de `liberadas`
@@ -538,9 +556,15 @@ async function abre(nome, {armazenado = {}, largura = 1200, altura = 1000, entra
   await esperaCarga(page);
   // sem acesso guardado a página abre na entrada; entrar = 'gc' | 'dir' | {perfil, ...} entra, null fica na entrada
   if(entrar) await entra(page, entrar, aba);
-  return {page, ctx, erros, fonte};
+  return {page, ctx, erros, avisos, fonte};
 }
 module.exports = {abre};
+/* "Failed to load resource" (404) de um arquivo de data/gc/: é o caminho de volta para o completo (variante sem a pasta
+   gc/, conjunto sem o selo), não um erro do painel */
+function gc404(m){
+  const u = (m.location() || {}).url || '';
+  return /\/data\/gc\//.test(u) && /404/.test(m.text());
+}
 
 /* Espera o payload e o fim da tela de carga (entrada, acesso guardado ou link do Resumo já resolvidos): os cards da aba
    ou, na Executiva (aba inicial desde a Etapa 5), os medidores desenhados.
@@ -4747,7 +4771,9 @@ async function abreVersao({local = VERSAO_LOCAL, srv = {versao: VERSAO_LOCAL}, a
       });
       if(antes) await antes(page);
     }});
-  const conta = nome => pedidos.filter(p => p.endsWith(nome)).length;
+  // o arquivo por gerência (data/gc/payload_<opção>.json, online_<opção>.json) conta como o completo que ele substitui
+  const conta = nome => pedidos.filter(p => p.endsWith(nome) || (nome === '/payload.json' && /\/gc\/payload_/.test(p))
+    || (nome === '/online.json' && /\/gc\/online_/.test(p))).length;
   return {...r, pedidos, conta, srv};
 }
 const faixa = page => page.evaluate(() => {
@@ -19048,5 +19074,205 @@ describe('Parte DB — aba "Análises" na Gerência e na Supervisão, com o esco
         assert.deepEqual(erros, [], `${JSON.stringify(entrar)} ${largura}`);
         await ctx.close();
       }
+  });
+});
+
+/* ---------- Parte GC: o front lê o arquivo da sua gerência (Etapa B, KO, 14/12/2026) ----------
+   README, "Arquivos por gerência". Gerência, Supervisão e Rota com acesso guardado abrem com data/gc/payload_<opção>.json
+   e online_<opção>.json (nomes pelo indice.json, o selo), SEM pedir os completos; Diretoria, Back Office, a entrada e o
+   BAND da Gerência ficam no completo; qualquer falha volta para o completo com um console.warn. A tela é a MESMA do
+   completo: cada caso é comparado com a mesma abertura servida SEM a pasta gc/ (nega SEM_GC). Só com a pasta (COM_GC). */
+describe('Parte GC — arquivo por gerência no front (Etapa B)', {skip: pular || (!COM_GC && 'variante sem a pasta gc/')}, () => {
+  const SEM_GC = [/^\/data\/gc\//];
+  const dados = pedidos => pedidos.filter(u => u.startsWith('/data/')).map(u => u.slice(6));
+  // abre com o acesso guardado e registra os arquivos de dados pedidos
+  async function abreGc(a, op = {}){
+    const pedidos = [];
+    const r = await abre(op.nome || 'normal', {entrar: null, antes: fixo(), armazenado: {drotas_sessao: sessao(a)}, ...op,
+      antes: async p => { p.on('request', q => pedidos.push(new URL(q.url()).pathname)); await fixo()(p); }});
+    await r.page.waitForLoadState('networkidle');
+    return {...r, pedidos};
+  }
+  const fonteGc = page => page.evaluate(() => ({gc: FONTE.gc && FONTE.gc.chave, ngc: Object.keys(DATA).length,
+    acesso: ACESSO && ACESSO.perfil}));
+  // o que a tela mostra: Executiva, cards de cada aba e o cabeçalho
+  async function tela(page){
+    const out = {};
+    for(const g of ['EXEC', 'VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
+      await vaiAba(page, g);
+      // o cabeçalho da aba pelo texto: a ordem dos atributos de um nó muda com a história da página, não com o dado
+      out[g] = await page.evaluate(g => g === 'EXEC' ? document.getElementById('exec').innerHTML
+        : document.getElementById('lista').innerHTML + document.getElementById('abaTopo').textContent, g);
+    }
+    out.sub = await page.$eval('#sub', e => e.innerHTML);
+    return out;
+  }
+  const ACESSOS_GC = [
+    [{perfil: 'gc', gc: 'G2'}, 'G2', ['gc/indice.json', 'gc/payload_G2.json', 'gc/online_G2.json']],
+    [{perfil: 'gc', gc: 'IT+MO'}, 'IT+MO', ['gc/indice.json', 'gc/payload_IT-MO.json', 'gc/online_IT-MO.json']],
+    [{perfil: 'sv', gc: 'MO', sv: 'SV.MO.1'}, 'IT+MO', ['gc/indice.json', 'gc/payload_IT-MO.json', 'gc/online_IT-MO.json']],
+    [{perfil: 'rota', gc: 'AT', rota: '411'}, 'AT', ['gc/indice.json', 'gc/payload_AT.json', 'gc/online_AT.json']],
+  ];
+
+  test('(1) Gerência, grupo, Supervisão e Rota guardados: só os arquivos da opção, nenhum completo, e a mesma tela', async () => {
+    for(const [a, chave, esperados] of ACESSOS_GC){
+      const g = await abreGc(a), c = await abreGc(a, {nega: SEM_GC});
+      assert.deepEqual(await fonteGc(g.page), {gc: chave, ngc: chave.split('+').length, acesso: a.perfil}, JSON.stringify(a));
+      assert.deepEqual(dados(g.pedidos), esperados, `${JSON.stringify(a)}: pedidos`);
+      assert.equal((await fonteGc(c.page)).gc, null);
+      assert.deepEqual(await tela(g.page), await tela(c.page), `${JSON.stringify(a)}: tela igual à do completo`);
+      assert.deepEqual([g.erros, g.avisos.filter(x => /Arquivo por gerência/.test(x))], [[], []]);
+      await g.ctx.close(); await c.ctx.close();
+    }
+  });
+
+  test('(2) Diretoria guardada e o link ?resumo= ficam no completo, sem pedir a pasta gc/', async () => {
+    // (o Back Office está no (6): entra pela senha a partir de uma Gerência com o arquivo por gerência)
+    for(const [a, op] of [[{perfil: 'dir'}, {}], [{perfil: 'gc', gc: 'G1'}, {busca: '?resumo=vol&modo=gc&gc=G1'}]]){
+      const {page, ctx, erros, pedidos} = await abreGc(a, op);
+      assert.equal((await fonteGc(page)).gc, null, JSON.stringify(a));
+      assert.deepEqual(dados(pedidos).filter(u => /json$/.test(u) && u !== 'fechamentos.json'), ['payload.json', 'online.json'],
+        JSON.stringify(a));
+      assert.deepEqual(erros, []);
+      await ctx.close();
+    }
+  });
+
+  test('(3) volta para o completo: sem índice, índice sem a opção, payload 404, JSON inválido, sem a gerência, acesso que não vale', async () => {
+    const a = {perfil: 'gc', gc: 'G2'};
+    const ref = await abreGc(a, {nega: SEM_GC}), esperado = await tela(ref.page);
+    await ref.ctx.close();
+    const semOpcao = t => { const i = JSON.parse(t); delete i.ARQUIVOS.G2; return JSON.stringify(i); };
+    const semG2 = t => { const p = JSON.parse(t); delete p.DATA.G2; return JSON.stringify(p); };
+    const casos = [
+      ['sem índice', {nega: ['/data/gc/indice.json']}, /sem indice\.json/],
+      ['índice sem a opção', {troca: {'/data/gc/indice.json': semOpcao}}, /não traz a opção de G2/],
+      ['payload 404', {nega: ['/data/gc/payload_G2.json']}, /payload_G2\.json indisponível/],
+      ['JSON inválido', {troca: {'/data/gc/payload_G2.json': () => '{"DATA": {'}}, /payload_G2\.json indisponível/],
+      ['sem a gerência', {troca: {'/data/gc/payload_G2.json': semG2}}, /sem a gerência G2/],
+    ];
+    for(const [nome, op, aviso] of casos){
+      const {page, ctx, erros, avisos, pedidos} = await abreGc(a, op);
+      const f = await fonteGc(page);
+      assert.deepEqual([nome, f.gc, f.acesso], [nome, null, 'gc']);
+      assert.ok(dados(pedidos).includes('payload.json') && dados(pedidos).includes('online.json'), `${nome}: completo`);
+      const ws = avisos.filter(x => /Arquivo por gerência/.test(x));
+      assert.equal(ws.length, 1, `${nome}: um console.warn (${ws})`);
+      assert.match(ws[0], aviso, nome);
+      assert.deepEqual(await tela(page), esperado, `${nome}: mesma tela`);
+      assert.deepEqual(erros, [], nome);
+      await ctx.close();
+    }
+    // o acesso não vale no arquivo por gerência (a supervisão não está nele) mas vale no completo: o completo
+    const sv = {perfil: 'sv', gc: 'G2', sv: 'SV.G2.1'};
+    const semSv = t => { const p = JSON.parse(t); delete p.DATA.G2['SV.G2.1']; return JSON.stringify(p); };
+    const r = await abreGc(sv, {nega: SEM_GC}), esp = await tela(r.page);
+    await r.ctx.close();
+    const {page, ctx, erros, avisos} = await abreGc(sv, {troca: {'/data/gc/payload_G2.json': semSv}});
+    assert.deepEqual(await fonteGc(page), {gc: null, ngc: await page.evaluate(() => gcsComDados().length), acesso: 'sv'});
+    assert.deepEqual(avisos.filter(x => /Arquivo por gerência/.test(x)).map(x => /o acesso não vale em payload_G2\.json/.test(x)), [true]);
+    assert.deepEqual(await tela(page), esp);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(4) o índice some no meio do dia: a próxima carga do payload volta para o completo; volta ao arquivo quando ele reaparece', async () => {
+    const nega = [];
+    const {page, ctx, erros, avisos} = await abreGc({perfil: 'sv', gc: 'G2', sv: 'SV.G2.1'}, {nega});
+    const antes = await tela(page);
+    assert.equal((await fonteGc(page)).gc, 'G2');
+    nega.push('/data/gc/indice.json');
+    await page.evaluate(() => recarregaPayload());
+    assert.deepEqual(await fonteGc(page), {gc: null, ngc: await page.evaluate(() => gcsComDados().length), acesso: 'sv'});
+    assert.ok((await page.evaluate(() => gcsComDados().length)) > 1);
+    assert.deepEqual(await tela(page), antes, 'mesma tela com o completo');
+    assert.equal(avisos.filter(x => /sem indice\.json/.test(x)).length, 1);
+    nega.length = 0;
+    await page.evaluate(() => recarregaPayload());
+    assert.equal((await fonteGc(page)).gc, 'G2', 'o selo voltou: o arquivo da opção de novo');
+    assert.deepEqual(await tela(page), antes);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(5) BAND da Gerência: o completo antes de desenhar (= o BAND sem a pasta) e de volta ao arquivo da opção', async () => {
+    const a = {perfil: 'gc', gc: 'G2'};
+    const band = async page => {
+      await vaiAba(page, 'EXEC');
+      await page.click('#exEsc .fchip[data-esc="1"]');
+      await page.waitForFunction(() => document.querySelector('#exEsc .fchip[data-esc="1"]').getAttribute('aria-pressed') === 'true');
+      return page.$eval('#exec', e => e.innerHTML);
+    };
+    const c = await abreGc(a, {nega: SEM_GC}), refBand = await band(c.page);
+    await c.ctx.close();
+    const {page, ctx, erros, pedidos} = await abreGc(a);
+    const gc0 = await page.$eval('#exec', e => e.innerHTML);
+    pedidos.length = 0;
+    assert.equal(await band(page), refBand, 'BAND igual ao do completo');
+    assert.deepEqual(dados(pedidos), ['payload.json', 'online.json']);
+    assert.deepEqual(await fonteGc(page), {gc: null, ngc: await page.evaluate(() => gcsComDados().length), acesso: 'gc'});
+    // carga do payload com o BAND ligado: continua no completo
+    await page.evaluate(() => recarregaPayload());
+    assert.equal((await fonteGc(page)).gc, null);
+    assert.equal(await page.$eval('#exec', e => e.innerHTML), refBand);
+    // de volta à GC: a tela de antes e, em seguida, o arquivo da opção
+    pedidos.length = 0;
+    await page.click('#exEsc .fchip[data-esc="0"]');
+    await page.waitForFunction(() => FONTE.gc && FONTE.gc.chave === 'G2');
+    assert.equal(await page.$eval('#exec', e => e.innerHTML), gc0);
+    assert.deepEqual(dados(pedidos).filter(u => /payload/.test(u)), ['gc/payload_G2.json']);
+    // a Supervisão com "GC" fica no arquivo da opção (a gerência está nele)
+    await ctx.close();
+    const s = await abreGc({perfil: 'sv', gc: 'G2', sv: 'SV.G2.1'});
+    s.pedidos.length = 0;
+    await vaiAba(s.page, 'EXEC');
+    await s.page.click('#exEsc .fchip[data-esc="1"]');
+    await s.page.waitForLoadState('networkidle');
+    assert.deepEqual(dados(s.pedidos), []);
+    assert.equal((await fonteGc(s.page)).gc, 'G2');
+    assert.deepEqual([erros, s.erros], [[], []]);
+    await s.ctx.close();
+  });
+
+  test('(6) troca de perfil: Gerência G2 -> casa (completo) -> Diretoria -> casa -> Supervisão da AT (arquivo na próxima carga) -> Back Office', async () => {
+    const c = await abreGc({perfil: 'gc', gc: 'G2'}, {nega: SEM_GC});
+    const todas = await c.page.evaluate(() => gcsComDados().length);
+    await c.ctx.close();
+    const {page, ctx, erros} = await abreGc({perfil: 'gc', gc: 'G2'});
+    assert.deepEqual(await fonteGc(page), {gc: 'G2', ngc: 1, acesso: 'gc'});
+    await page.click('#btnCasa');
+    await page.waitForFunction(() => !FONTE.gc && document.getElementById('carga').hidden);
+    assert.equal(await page.evaluate(() => gcsComDados().length), todas, 'a entrada com o completo');
+    await entra(page, 'dir', null);
+    assert.deepEqual(await fonteGc(page), {gc: null, ngc: todas, acesso: 'dir'});
+    await page.click('#btnCasa');
+    await entra(page, {perfil: 'sv', gc: 'AT', sv: 'SV.AT.1'}, null);
+    assert.deepEqual(await fonteGc(page), {gc: null, ngc: todas, acesso: 'sv'}, 'pela caixa: o completo já carregado');
+    const svCompleto = await tela(page);
+    await page.evaluate(() => recarregaPayload());
+    assert.deepEqual(await fonteGc(page), {gc: 'AT', ngc: 1, acesso: 'sv'}, 'próxima carga: o arquivo da opção');
+    assert.deepEqual(await tela(page), svCompleto);
+    await page.click('#btnCasa');
+    await page.waitForFunction(() => !FONTE.gc && document.getElementById('carga').hidden);
+    await entra(page, 'bo');
+    assert.deepEqual(await fonteGc(page), {gc: null, ngc: todas, acesso: 'bo'});
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(7) ↻ "Atualizar o painel" recarrega os arquivos EM USO (os da opção e o índice), não os completos', async () => {
+    const {page, ctx, erros, pedidos} = await abreGc({perfil: 'rota', gc: 'G2', rota: 'G211'});
+    pedidos.length = 0;
+    const carregou = page.waitForEvent('load');
+    await page.click('#btnRecarga');
+    await carregou;
+    await esperaCarga(page);
+    await page.waitForLoadState('networkidle');
+    const d = dados(pedidos).filter(u => /json$/.test(u));
+    for(const u of ['gc/indice.json', 'gc/payload_G2.json', 'gc/online_G2.json']) assert.ok(d.includes(u), `${u} em ${d}`);
+    assert.ok(!d.includes('payload.json') && !d.includes('online.json'), String(d));
+    assert.equal((await fonteGc(page)).gc, 'G2');
+    assert.deepEqual(erros, []);
+    await ctx.close();
   });
 });

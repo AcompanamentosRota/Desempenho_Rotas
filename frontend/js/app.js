@@ -2189,13 +2189,31 @@ function pintaEscopo(){
     : [[ACESSO.sv, rotuloSv(ACESSO.sv)], ['GC.' + ACESSO.gc, rotuloGc(ACESSO.gc)]];
   box.innerHTML = bts.map(([t, tt], i)=>{ const v = i===1, ok = v===escopoAcima;
     return `<button type="button" class="fchip${ok ? ' on' : ''}" data-esc="${i}" aria-pressed="${ok}" title="${esc(tt)}">${esc(t)}</button>`; }).join('');
-  box.querySelectorAll('.fchip').forEach(el=>el.onclick = ()=>{
+  box.querySelectorAll('.fchip').forEach(el=>el.onclick = async ()=>{
     const v = el.dataset.esc==='1';
     if(v===escopoAcima) return;
+    // BAND da Gerência com o arquivo por gerência: o completo (payload e online) antes de desenhar; falhou = fica na GC
+    if(v && gc && FONTE.gc){
+      if(box.getAttribute('aria-busy')==='true') return;
+      box.setAttribute('aria-busy', 'true');
+      try{
+        await carregaPayload(ACESSO, true);
+        ONLINE_BRUTO = await buscaOnline();
+        aplicaOnline();
+      }catch(e){ console.warn('BAND: arquivo completo indisponível', e); box.removeAttribute('aria-busy'); return; }
+      box.removeAttribute('aria-busy');
+      if(!ACESSO || ACESSO.perfil!=='gc' || FONTE.gc) return;     // saiu do perfil ou outra carga trouxe a opção
+      FONTE.band = true;
+    }
     escopoAcima = v;
     render();
     const b = _exFer.querySelector(`#exEsc .fchip[data-esc="${el.dataset.esc}"]`);
     if(b) b.focus({preventScroll:true});
+    // de volta à GC: desenhou com o completo (a gerência está nele, a tela é a mesma) e volta ao arquivo da opção
+    if(!v && FONTE.band){
+      FONTE.band = false;
+      carregaPayload(ACESSO).catch(e => console.warn('payload.json indisponível', e));
+    }
   });
 }
 function pintaAbrir(){
@@ -3836,10 +3854,13 @@ function validaAcesso(a){
 // abre o painel no perfil e contexto do acesso (demais filtros e a cascata no padrão; no grupo, o Total), na aba inicial
 // do perfil: a Executiva em todos (no perfil Rota ela se chama "Rota"; até 08/12/2026 a Rota abria no Volume, R-UI-16)
 function aplicaAcesso(a){
+  // Diretoria e Back Office desenham com o completo (o arquivo por gerência só vem com Gerência, Supervisão e Rota)
+  if(FONTE.gc && !['gc', 'sv', 'rota'].includes(a.perfil)) return voltaAoCompleto(()=>aplicaAcesso(a));
   ACESSO = a;
   evoAberto.ks.clear();      // Evolução contra o mês anterior: cada entrada começa com as categorias recolhidas
   abrirPor = 'nivel';        // "Abrir por" da Executiva: cada entrada começa no nível do filtro
   escopoAcima = false;       // escopo da Executiva: cada entrada começa no do acesso
+  FONTE.band = false;
   SEGB = {chave:null, esc:{}}; // seletor Mista | Segmentada das abas: cada entrada começa na Mista
   limpaBuscaEx();
   RL.rota = '';             // tela da rota: cada entrada começa com Clientes de hoje aberto e os dias/itens no padrão
@@ -3863,6 +3884,7 @@ function mostraEntrada(msg){
   $('entMsg').textContent = msg || '';
   $('entrada').hidden = false;
   document.body.classList.add('na-entrada');
+  if(FONTE.gc) voltaAoCompleto(()=>{});    // a entrada lista as 16 gerências: o completo (a tela de carga cobre)
 }
 // casa, virada do dia ou acesso que não vale mais: apaga o acesso guardado e volta para a entrada
 function saiDoAcesso(msg){
@@ -4399,15 +4421,20 @@ async function atualizaPainel(){
   if(modoAviso==='atualizando') return;
   mostraAviso('atualizando');
   const urls = [location.origin + location.pathname,
-    ...[...document.querySelectorAll('link[rel=stylesheet], link[rel=manifest], script[src]')].map(e => e.href || e.src),
-    CONFIG.DATA_BASE + CONFIG.PAYLOAD_URL, CONFIG.DATA_BASE + CONFIG.ONLINE_URL];
+    ...[...document.querySelectorAll('link[rel=stylesheet], link[rel=manifest], script[src]')].map(e => e.href || e.src)];
   if(versaoLigada()) urls.push(CONFIG.VERSAO_URL);      // em desenvolvimento não existe
+  // os dados EM USO: os da opção (índice, payload e online em data/gc/) ou os completos; se os da opção falharem, os
+  // completos (é para eles que o painel volta ao recarregar)
+  const completos = [CONFIG.PAYLOAD_URL, CONFIG.ONLINE_URL].map(u => CONFIG.DATA_BASE + u);
+  const g = FONTE.gc, daOpcao = g && [CONFIG.GC_INDICE, g.payload, g.online].map(u => CONFIG.DATA_BASE + CONFIG.GC_DIR + u);
+  const baixa = urls => Promise.all(urls.map(async u => {
+    const r = await fetch(u, {cache:'reload'});
+    if(!r.ok) throw new Error(`${u}: HTTP ${r.status}`);
+    await r.arrayBuffer();                              // até o fim: o cache do navegador fica com o arquivo novo
+  }));
   try{
-    await Promise.all(urls.map(async u => {
-      const r = await fetch(u, {cache:'reload'});
-      if(!r.ok) throw new Error(`${u}: HTTP ${r.status}`);
-      await r.arrayBuffer();                            // até o fim: o cache do navegador fica com o arquivo novo
-    }));
+    await Promise.all([baixa(urls), daOpcao ? baixa(daOpcao).catch(e => (avisaGc(e.message), baixa(completos)))
+                                            : baixa(completos)]);
   }catch(e){ return mostraAviso('erro'); }
   location.reload();
 }
@@ -4429,8 +4456,92 @@ async function puxaOnline(){
   confereDia();      // virou o dia de trabalho com o painel aberto: volta para a entrada
   confereVersao();   // em paralelo; não atrasa o online
   try{
-    ONLINE_BRUTO = await buscaJson(CONFIG.ONLINE_URL);
+    ONLINE_BRUTO = await buscaOnline();
     aplicaOnline();    // só o online do dia de trabalho de hoje entra nos números
     render();
   }catch(e){ console.warn('online.json indisponível', e); confereOnline(); }
+}
+// o online da fonte em uso: o da opção (data/gc/) ou o completo; o da opção que falhar volta para o completo
+async function buscaOnline(){
+  const g = FONTE.gc;
+  if(g) try{ return await buscaJson(CONFIG.GC_DIR + g.online); }
+        catch(e){ avisaGc(`${g.online} indisponível (${e.message})`); }
+  return buscaJson(CONFIG.ONLINE_URL);
+}
+
+/* ---------- arquivo por gerência (Etapa B, 14/12/2026; README, "Arquivos por gerência") ----------
+   Os perfis Gerência, Supervisão e Rota leem o payload e o online da OPÇÃO da entrada em data/gc/ (a gerência sozinha,
+   ou o grupo 'IT+MO' no perfil Gerência; na Supervisão e na Rota, a opção cujo ARQUIVOS[*].gerencias tem a gerência
+   delas), com os nomes do indice.json — o selo da rodada (sem ele, a pasta não vale). O arquivo é uma cópia filtrada do
+   completo, com as mesmas chaves: nenhum número muda. Ficam no completo: a entrada, a Diretoria, o Back Office (e o
+   Caderno), o link ?resumo= e o BAND da Gerência na Executiva (soma as 16 gerências). Qualquer problema (sem índice,
+   opção fora dele, arquivo com HTTP ≠ 200, JSON inválido, sem a gerência do acesso em DATA, acesso que não vale no
+   arquivo) = console.warn e o completo, até a próxima carga do payload (que tenta de novo). O índice é revalidado a cada
+   carga do payload, não a cada online. */
+// gc = {chave, payload, online} da opção em uso (null = os completos); band = o completo veio do BAND da Gerência
+const FONTE = {gc:null, carga:0, band:false};
+const avisaGc = m => console.warn(`Arquivo por gerência: ${m}; usando o arquivo completo.`);
+// o acesso pede o arquivo da opção? (Gerência com o BAND ligado: o completo)
+const querGc = a => !!a && ['gc', 'sv', 'rota'].includes(a.perfil) && !(a.perfil==='gc' && a===ACESSO && escopoAcima);
+// a opção do acesso no índice: no perfil Gerência a própria chave (gerência ou grupo); na Supervisão e na Rota, a que
+// tem a gerência delas
+function opcaoDoIndice(ind, a){
+  const arqs = ind && typeof ind==='object' ? ind.ARQUIVOS : null;
+  if(!arqs || typeof arqs!=='object') return null;
+  const tem = k => Array.isArray((arqs[k] || {}).gerencias) && arqs[k].gerencias.includes(a.gc);
+  const chave = a.perfil==='gc' ? (Object.prototype.hasOwnProperty.call(arqs, a.gc) ? a.gc : '') : Object.keys(arqs).find(tem);
+  const e = chave ? arqs[chave] : null;
+  const nome = x => x && typeof x.arquivo==='string' && x.arquivo ? x.arquivo : '';
+  if(!e || !nome(e.payload) || !nome(e.online)) return null;
+  return {chave, payload:nome(e.payload), online:nome(e.online), gerencias:Array.isArray(e.gerencias) ? e.gerencias : []};
+}
+// índice + payload da opção; null (com o aviso) se algo falhar
+async function buscaGc(a){
+  let ind;
+  try{ ind = await buscaJson(CONFIG.GC_DIR + CONFIG.GC_INDICE); }
+  catch(e){ return avisaGc(`sem ${CONFIG.GC_INDICE} (${e.message})`), null; }
+  const op = opcaoDoIndice(ind, a);
+  if(!op) return avisaGc(`o índice não traz a opção de ${a.gc}`), null;
+  let p;
+  try{ p = await buscaJson(CONFIG.GC_DIR + op.payload); }
+  catch(e){ return avisaGc(`${op.payload} indisponível (${e.message})`), null; }
+  // a gerência do acesso tem de estar no arquivo (no grupo, pelo menos uma das duas, como o temDados)
+  const gcs = a.perfil==='gc' && op.gerencias.length ? op.gerencias : [a.gc];
+  const D = p && typeof p==='object' ? p.DATA : null;
+  if(!D || typeof D!=='object' || !gcs.some(g => D[g] && typeof D[g]==='object'))
+    return avisaGc(`${op.payload} sem a gerência ${a.gc}`), null;
+  return {p, op};
+}
+/* Carga do payload que o acesso `a` pede (ACESSO; o guardado, ao abrir; null = o completo): aplica e devolve true se a
+   FONTE mudou (o online da nova fonte chega no próximo puxaOnline: o da outra cobre a mesma gerência, a tela é a mesma);
+   só a falha do completo lança. completo = força o completo
+   (BAND). Uma carga começada depois descarta a anterior. */
+async function carregaPayload(a, completo){
+  const n = ++FONTE.carga, antes = FONTE.gc ? FONTE.gc.online : '';
+  const r = !completo && querGc(a) ? await buscaGc(a) : null;
+  if(n!==FONTE.carga) return false;
+  if(r){
+    const sel0 = sel;
+    aplicaPayload(r.p);
+    if(validaAcesso(a)){ FONTE.gc = r.op; return antes!==r.op.online; }
+    avisaGc(`o acesso não vale em ${r.op.payload}`);
+    sel = sel0;
+  }
+  const p = await buscaJson(CONFIG.PAYLOAD_URL);
+  if(n!==FONTE.carga) return false;
+  aplicaPayload(p);
+  FONTE.gc = null;
+  return antes!=='';
+}
+/* A entrada, a Diretoria e o Back Office desenham com o completo: com o arquivo por gerência em memória, a tela de carga
+   cobre a espera pelo completo (payload e online) e só então segue (fn). */
+async function voltaAoCompleto(fn){
+  $('carga').hidden = false;
+  try{
+    await carregaPayload(null, true);
+    ONLINE_BRUTO = await buscaOnline().catch(e => (console.warn('online.json indisponível', e), ONLINE_BRUTO));
+    aplicaOnline();
+  }catch(e){ $('cargaTxt').textContent = 'Não foi possível carregar os dados. Atualize a página.'; return; }
+  fn();
+  $('carga').hidden = true;
 }
