@@ -11,10 +11,14 @@ gerador/mapeamento.py (públicos).
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import logging
 import re
+import tempfile
 import unittest
 from datetime import date
+from pathlib import Path
 
 from gerador import caderno_clientes as CC, caderno_itens as CI, itens_online as IO, real_itens
 from gerador import mapeamento as M
@@ -330,6 +334,125 @@ class TestCadernoClientes(unittest.TestCase):
         self.assertIsNone(d)
         self.assertTrue(avisos and M.CHAVE_CADERNO_CLIENTES in avisos[0], avisos)
 
+
+
+# ---------------------------------------------------------------- a seção E22 do conferir (sem rede)
+# O export do SAC do item, como ele sai (vírgula, BOM, célula vazia = 0, apêndice no fim). Rotas e supervisões
+# FICTÍCIAS, com os nomes de medida do SAC.
+SAC_CSV = (
+    "﻿Nivel,Nome,Superior,Meta C Artd Ko 4 Skus,Real C Artd Ko 4 Skus,Hoje C Artd Ko 4 Skus,"
+    "Dif C Artd Ko 4 Skus\n"
+    f"Rota,{NORMAL},Gc. G1,3,1,,-2\n"
+    f"Rota,{OUTRA},Gc. G1,2,,,-2\n"
+    "Supervisão,Sv. G1. 1,Gc. G1,5,1,,-4\n"
+    "\n"
+    "Informações técnicas,,,,,,\n"
+)
+DIA_SAC = date(2026, 10, 13)
+
+
+class TestConferirE22(unittest.TestCase):
+    """A seção E22: o leitor do export do SAC, o aceite por rota e por supervisão e a parte do payload.
+
+    Só contagens, totais e códigos de rota, supervisão e gerência — nunca nome nem código de cliente.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        from tests.test_caderno_itens import _payload
+        from tests.test_conferir import conferir_tendencia as ct
+        cls.ct = ct
+        cls.medidas = ct.MEDIDAS_SAC_REAL_ITEM[ITEM]
+        cls.p = _payload()[1]
+
+    def _sac(self, texto=SAC_CSV):
+        pasta = Path(tempfile.mkdtemp())
+        arq = pasta / self.ct.ARQ_SAC_REAL_ITEM[ITEM].format(d=DIA_SAC)
+        arq.write_bytes(texto.encode("utf-8"))
+        return pasta, arq
+
+    def _aceite(self, por_rota, texto=SAC_CSV):
+        pasta, _ = self._sac(texto)
+        rel = self.ct.Relatorio()
+        with contextlib.redirect_stdout(io.StringIO()):
+            resumo = self.ct._aceite_sac_item(rel, ITEM, por_rota, {NORMAL: "SV.G1.1", OUTRA: "SV.G1.1"},
+                                              DIA_SAC, pasta)
+        return rel.texto("teste"), resumo
+
+    def _secao(self, payload, ref=None):
+        rel = self.ct.Relatorio()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.ct.secao_real_itens_payload(rel, payload, None, ref, Path(tempfile.mkdtemp()))
+        return rel.texto("teste")
+
+    def test_le_o_export_como_o_sac_exporta(self):
+        _, arq = self._sac()
+        d = self.ct.ler_export_sac_item(arq, self.medidas)
+        self.assertEqual(sorted(d), [("rota", NORMAL), ("rota", OUTRA), ("sv", "SV.G1.1")])
+        self.assertEqual(d[("rota", NORMAL)], {"meta": 3.0, "real": 1.0, "hoje": None})
+        self.assertIsNone(d[("rota", OUTRA)]["real"])        # célula VAZIA: o aceite a lê como 0
+        self.assertEqual(d[("sv", "SV.G1.1")]["meta"], 5.0)  # 'Sv. G1. 1' -> SV.G1.1
+
+    def test_export_sem_a_coluna_da_medida(self):
+        _, arq = self._sac(SAC_CSV.replace("Real C Artd Ko 4 Skus", "Outra Coisa"))
+        with self.assertRaises(self.ct.ErroTelaSac):
+            self.ct.ler_export_sac_item(arq, self.medidas)
+
+    def test_aceite_bate_celula_a_celula(self):
+        txt, resumo = self._aceite({NORMAL: [3.0, 1, 0], OUTRA: [2.0, 0, 0]})
+        self.assertEqual(resumo["rotas_diferentes"], 0)
+        self.assertEqual(resumo["svs_diferentes"], 0)       # 3 + 2 = 5 de Meta e 1 + 0 = 1 de Real
+        self.assertNotIn("DIVERGE", txt)
+        self.assertFalse(resumo["com_online"])
+        self.assertIn("export sem online", txt)
+
+    def test_aceite_acusa_um_cliente_de_diferenca(self):
+        """Tolerância 0: um cliente a mais no Real já é DIVERGE (na rota e na supervisão)."""
+        txt, resumo = self._aceite({NORMAL: [3.0, 2, 0], OUTRA: [2.0, 0, 0]})
+        self.assertEqual(resumo["rotas_diferentes"], 1)
+        self.assertEqual(resumo["svs_diferentes"], 1)
+        self.assertIn("DIVERGE", txt)
+
+    def test_aceite_confere_o_online_quando_o_export_tem_a_coluna(self):
+        com_hoje = SAC_CSV.replace(f"Rota,{NORMAL},Gc. G1,3,1,,-2", f"Rota,{NORMAL},Gc. G1,3,1,1,-2")
+        txt, resumo = self._aceite({NORMAL: [3.0, 1, 1], OUTRA: [2.0, 0, 0]}, com_hoje)
+        self.assertTrue(resumo["com_online"])
+        self.assertEqual(resumo["rotas_diferentes"], 0)
+        self.assertIn("conferida abaixo", txt)
+
+    def test_sem_o_arquivo_do_dia(self):
+        rel = self.ct.Relatorio()
+        with contextlib.redirect_stdout(io.StringIO()):
+            resumo = self.ct._aceite_sac_item(rel, ITEM, {}, {}, DIA_SAC, Path(tempfile.mkdtemp()))
+        self.assertIsNone(resumo)
+        self.assertIn("sem tela do SAC para o", rel.texto("teste"))
+
+    def test_rota_do_export_fora_da_chave(self):
+        txt, resumo = self._aceite({NORMAL: [3.0, 1, 0]})
+        self.assertIn("rota fora da chave", txt)
+        self.assertEqual(resumo["rotas_diferentes"], 1)
+
+    def test_a_secao_do_payload_traz_a_regra_e_o_item(self):
+        txt = self._secao(self.p)
+        self.assertIn(M.rotulo_item_caderno(ITEM), txt)
+        self.assertIn(REGRA.coluna, txt)
+        self.assertIn(f">= {REGRA.skus} SKUs", txt)
+        self.assertIn(AG_PLANILHA, txt)              # a META continua a do agrupador da planilha
+        self.assertIn("resíduo do Real", txt)
+
+    def test_a_secao_nao_quebra_sem_a_chave_nem_sem_payload(self):
+        sem = {k: v for k, v in self.p.items() if k != M.CHAVE_CADERNO_ITENS}
+        self.assertIn(M.CHAVE_CADERNO_ITENS, self._secao(sem))
+        self.assertIn("sem dados", self._secao(None))
+
+    def test_so_codigos_de_rota_supervisao_e_gerencia(self):
+        txt = self._secao(self.p)
+        pvs = {str(c[0]) for rs in self.p["CLIENT_ROSTER"].values() for c in rs}
+        self.assertTrue(pvs)
+        self.assertEqual([pv for pv in pvs if pv in txt], [])
+        for nome in {c[1] for rs in self.p["CLIENT_ROSTER"].values() for c in rs}:
+            if len(nome) > 4:
+                self.assertNotIn(nome, txt, nome)
 
 if __name__ == "__main__":
     unittest.main()
