@@ -226,7 +226,8 @@ class TestRodadaCompleta(unittest.TestCase):
         cls.d = cls.o[M.CHAVE_ITENS_ONLINE]
 
     def test_filtros_das_consultas(self):
-        self.assertEqual(len(self.cons.on.chamadas), 2)     # os itens com agrupador e o B2B
+        # os itens com agrupador, o B2B e uma por item com regra própria de Real (M.REAL_ITEM_CADERNO)
+        self.assertEqual(len(self.cons.on.chamadas), 2 + len(IO.REGRAS_REAL))
         for _, select, filtro in self.cons.on.chamadas:
             self.assertIn("FONTE eq 'WF Online'", filtro)
             self.assertIn(f"{CM.SITUACAO_PEDIDO} eq 'Inc. e Exp.'", filtro)
@@ -238,9 +239,18 @@ class TestRodadaCompleta(unittest.TestCase):
         itens = [c for c in self.cons.on.chamadas if CM.AGRUPADOR in c[1]][0]
         self.assertEqual(sorted(re.findall(rf"{CM.AGRUPADOR} eq '([^']*)'", itens[2])),
                          sorted(IO.AGRUPADORES))
-        b2b = [c for c in self.cons.on.chamadas if CM.AGRUPADOR not in c[1]][0]
+        b2b = [c for c in self.cons.on.chamadas
+               if CM.AGRUPADOR not in c[1] and CM.PRODUTO not in c[1]][0]
         self.assertIn(f"{CM.ORIGEM_PEDIDO} eq '{M.VALOR_ORIGEM_B2B}'", b2b[2])
         self.assertNotIn(CM.AGRUPADOR, b2b[1])              # o B2B nunca leva agrupador no groupby
+        # item com regra própria de Real (M.REAL_ITEM_CADERNO): a dimensão da META no $filter, o SKU no groupby
+        # e o agrupador da planilha em lugar nenhum
+        for k, regra in IO.REGRAS_REAL.items():
+            c = [c for c in self.cons.on.chamadas if CM.PRODUTO in c[1]][0]
+            self.assertIn(f"{regra.coluna} eq '{regra.agrupador}'", c[2])
+            self.assertIn(CM.COB_ONLINE, c[1])
+            self.assertNotIn(CM.AGRUPADOR, c[1])
+            self.assertNotIn(M.ITENS_CADERNO_COB[k], c[2])
 
     def test_volume_so_por_rota(self):
         """O volume é a soma da rota (os 12,5 + 7,5 cx de dois clientes viram 20,0): a chave NÃO traz volume
