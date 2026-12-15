@@ -388,8 +388,9 @@ class TestOnline(unittest.TestCase):
         cls.d = cls.o[M.CHAVE_ITENS_ONLINE]
 
     def test_nenhuma_consulta_nova(self):
-        """O volume por cliente sai da MESMA consulta do `itensCaderno` (duas: os itens e o B2B)."""
-        self.assertEqual(len(self.cons.on.chamadas), 2)
+        """O volume por cliente sai da MESMA consulta do `itensCaderno` (os itens e o B2B; as dos itens com
+        regra própria de Real não trazem volume e não contam aqui)."""
+        self.assertEqual(len(self.cons.on.chamadas), 2 + len(IO.REGRAS_REAL))
 
     def test_e_a_ultima_subchave_e_so_na_rota_segmentada(self):
         self.assertEqual(list(self.d)[-1], "volumeCliente")

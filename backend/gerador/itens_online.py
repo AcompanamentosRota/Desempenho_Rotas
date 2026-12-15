@@ -79,7 +79,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date
 
-from . import fontes
+from . import fontes, real_itens
 from . import mapeamento as M
 from .consulta import Consulta, e, eq, ou
 from .texto import inteiro, numero
@@ -97,7 +97,11 @@ B2B = M.ITEM_CADERNO_B2B
 SIMULTANEAS = 2
 # Agrupadores das duas medidas numa consulta só: o groupby é o mesmo (rota x cliente x agrupador) e as duas
 # medidas vêm na mesma linha, como no fontes.carregar_vendas do painel.
-AGRUPADORES = list(dict.fromkeys(M.AGRUPADORES_CADERNO_ITENS_VOL + M.AGRUPADORES_CADERNO_ITENS_COB))
+AGRUPADORES = list(dict.fromkeys(M.AGRUPADORES_CADERNO_ITENS_VOL + M.AGRUPADORES_VENDA_CADERNO_ITENS_COB))
+# Itens de cobertura cujo online NÃO é "comprou o agrupador da meta hoje" e sim a regra de `M.REAL_ITEM_CADERNO`
+# (outra dimensão e um limiar de SKUs distintos): o agrupador deles sai da lista acima e cada um ganha uma
+# consulta própria, com a MESMA medida de hoje (`FX_COBERTURA_WF_ONLINE`) e o MESMO `filtro_base`.
+REGRAS_REAL = real_itens.itens(COB)
 
 
 # ------------------------------------------------------------------ consultas
@@ -253,6 +257,10 @@ class Carga:
             return roda
 
         tarefas = {"itens": com_vaga(lambda: consulta_itens(cons, anomes, gcs, rota, data_ontem))}
+        for k, regra in REGRAS_REAL.items():
+            tarefas[f"real|{k}"] = com_vaga(
+                lambda regra=regra: real_itens.consulta(cons, anomes, gcs, rota, regra, CM.COB_ONLINE,
+                                                        filtro_base(cons, data_ontem)))
         if com_b2b:
             tarefas["b2b"] = com_vaga(lambda: consulta_b2b(cons, anomes, gcs, rota, data_ontem, com_fat))
         from .mes_anterior import _paralelo
@@ -261,6 +269,10 @@ class Carga:
         segmentadas, com_seg = self._segmentadas()
         d = Dados(com_faturamento=com_fat, com_b2b=com_b2b, com_segmentacao=com_seg)
         d.volume, d.clientes, d.volume_cliente = agregar(r["itens"], segmentadas)
+        for k, regra in REGRAS_REAL.items():
+            por_rota, _ = real_itens.pvs_por_rota(r[f"real|{k}"], regra, CM.COB_ONLINE)
+            for rota_k, pvs in por_rota.items():
+                d.clientes.setdefault(rota_k, {})[k] = pvs
         if com_b2b:
             cob_b2b, d.faturamento = agregar_b2b(r["b2b"], com_fat)
             for rota_b2b, pvs in cob_b2b.items():
