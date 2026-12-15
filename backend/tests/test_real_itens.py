@@ -440,6 +440,39 @@ class TestConferirE22(unittest.TestCase):
         self.assertIn(AG_PLANILHA, txt)              # a META continua a do agrupador da planilha
         self.assertIn("resíduo do Real", txt)
 
+    def _ref(self, extra_band=0.0):
+        """Um `e22_real_itens.json` que casa com a chave do payload, mais UMA rota que a chave tem como `null`.
+
+        É o caso real de 15/12/2026: a consulta direta acha Real em rota sem LINHA de meta do item, onde a regra de
+        sempre dos itens de cobertura deixa o item indisponível e o Real não entra na chave.
+        """
+        ch = self.p[M.CHAVE_CADERNO_ITENS]
+        i = ch["IND_COB"].index(ITEM)
+        por_rota, nula = {}, None
+        for r, vals in ch["ROTAS"].items():
+            par = ((vals or {}).get("c") or [None] * len(ch["IND_COB"]))[i]
+            if par is None:
+                nula = nula or r
+            else:
+                por_rota[r] = [par[0] or 0.0, par[1] or 0, 0]
+        self.assertIsNotNone(nula, "a fixture precisa de uma rota com o item null")
+        por_rota[nula] = [0.0, 2, 0]                      # Real na rota que a chave não traz
+        real = sum(b[1] for b in por_rota.values())
+        return nula, {"hoje": "2026-12-15", "itens": {ITEM: {
+            "por_rota": por_rota, "por_gc": {"BAND": [0.0, real + extra_band, 0]}, "ev": {}}}}
+
+    def test_o_residuo_do_real_e_explicado_rota_a_rota(self):
+        nula, ref = self._ref()
+        txt = self._secao(self.p, ref)
+        self.assertIn("com diferença de Meta ou Real: **0**", txt)     # as rotas comuns batem exatamente
+        self.assertIn("O resíduo vem das rotas fora da chave", txt)
+        self.assertIn(nula, txt)
+        self.assertNotIn("ATENÇÃO", txt)
+
+    def test_residuo_sem_explicacao_vira_atencao(self):
+        _, ref = self._ref(extra_band=5)
+        self.assertIn("ATENÇÃO", self._secao(self.p, ref))
+
     def test_a_secao_nao_quebra_sem_a_chave_nem_sem_payload(self):
         sem = {k: v for k, v in self.p.items() if k != M.CHAVE_CADERNO_ITENS}
         self.assertIn(M.CHAVE_CADERNO_ITENS, self._secao(sem))

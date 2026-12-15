@@ -6108,9 +6108,29 @@ def secao_real_itens_payload(rel: Relatorio, payload: dict | None, online: dict 
                 d_r = (direto.get("por_rota") or {}).get(r)
                 if d_r and (bloco[1] != d_r[1] or _inteiro(bloco[0]) != _inteiro(d_r[0])):
                     piores.append(f"{r} (Meta {_n(bloco[0], 0)} x {_n(d_r[0], 0)}, Real {bloco[1]} x {d_r[1]})")
-            rel.p(f"\nResíduo do Real na BAND: **{_sinal(res_real, 0)}** (esperado 0: a chave e a consulta saem da "
-                  f"MESMA agregação) · rotas com diferença de Meta ou Real: **{len(piores)}**"
+            # O resíduo tem duas parcelas: as rotas que as duas têm (que precisam bater exatamente) e as rotas
+            # que a chave tem como `null` — sem LINHA de meta do item na fonte, onde a regra de sempre dos itens de
+            # cobertura manda o item ficar indisponível e o Real da rota não entra (não é desta etapa: a conta de
+            # antes também ficava de fora ali).
+            nulas = sorted(r for r in nulos if ((direto.get("por_rota") or {}).get(r) or [0, 0, 0])[1])
+            res_nulas = sum(((direto.get("por_rota") or {}).get(r) or [0, 0, 0])[1] for r in nulas)
+            so_direto = sorted(r for r in (direto.get("por_rota") or {})
+                               if r not in por_rota and r not in nulos
+                               and ((direto.get("por_rota") or {}).get(r) or [0, 0, 0])[1])
+            rel.p(f"\nResíduo do Real na BAND: **{_sinal(res_real, 0)}** · rotas que a chave e a consulta têm e "
+                  f"com diferença de Meta ou Real: **{len(piores)}** (esperado 0: as duas saem da MESMA agregação)"
                   + ((" — " + "; ".join(piores[:E22_MAX_ROTAS])) if piores else "") + ".")
+            if nulas or so_direto:
+                rel.p(f"\nO resíduo vem das rotas fora da chave: **{len(nulas)}** com o item `null` (sem linha de "
+                      f"meta na fonte, o item fica indisponível e o Real não entra) somam Real **{res_nulas}**"
+                      + ((" — " + ", ".join(nulas[:E22_MAX_ROTAS])) if nulas else "")
+                      + (f" · **{len(so_direto)}** fora do payload (rota que o painel não traz) — "
+                         + ", ".join(so_direto[:E22_MAX_ROTAS]) if so_direto else "") + ".")
+                falta = res_real + res_nulas + sum(((direto.get("por_rota") or {}).get(r) or [0, 0, 0])[1]
+                                                   for r in so_direto)
+                if falta:
+                    rel.p(f"\n**ATENÇÃO**: {_sinal(falta, 0)} do resíduo continua sem explicação (nem rota `null`, "
+                          f"nem rota fora do payload, nem diferença nas rotas comuns).")
             ev_direto = {g: v for g, v in (direto.get("ev") or {}).items() if v[0] or v[1]}
             ev_chave = {r: por_rota[r] for r in eventuais if r in por_rota and (por_rota[r][1] or por_rota[r][2])}
             rel.p("\nRotas ocultas das EV*: na chave "
