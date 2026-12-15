@@ -530,7 +530,11 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `caderno_itens.SIMULTANEAS` (3) consultas dos itens em voo. Threads DAEMON com limite próprio
   (`M.CADERNO_ITENS_LIMITE_S`, 90 s); falha, estouro, valor não finito ou negativo onde não pode = a chave fica FORA
   com aviso e a rodada segue, sem mexer em nenhuma chave existente. Os TRÊS blocos são independentes (mês, pré-venda,
-  mês anterior inteiro). `validacao._caderno_itens` só AVISA (chave ausente, item sem nenhuma rota com dado, Real do
+  mês anterior inteiro). **O limite vale para o NÚCLEO (o mês)** (15/12/2026, `caderno._tolerante(..., prazo)` e
+  `caderno_itens.FOLGA_S`): consulta acessória (pré-venda, mês anterior inteiro ou o Real de um item de
+  `REAL_ITEM_CADERNO`) que não terminou até 5 s antes do limite vira falha DAQUELA tarefa (item `null` / fim da tabela
+  fora, com aviso) e a chave sai com o resto. Achado: depois das 3 consultas do ARTD 3 SKUS a carga foi de 52 s para
+  mais de 90 s, a chave inteira saiu do payload e os cards dos incentivos das segmentadas sumiram. `validacao._caderno_itens` só AVISA (chave ausente, item sem nenhuma rota com dado, Real do
   item maior que o do macro, pré-venda maior que o mês); erro só NaN/inf.
   Medido no payload real de 27/11/2026 (247 rotas): a chave +38,9 KB e o fim das duas do Caderno +11,3 KB
   (6,71 -> 6,76 MB); as consultas dos itens levaram 61 s em paralelo com as do mês e o `gerar.py` foi de 126 s

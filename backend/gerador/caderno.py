@@ -363,9 +363,17 @@ class Dados:
     anomes_dia: str | None = None
 
 
-def _tolerante(tarefas: dict[str, Callable[[], object]]) -> dict[str, tuple[object, BaseException | None]]:
+class TempoEsgotado(RuntimeError):
+    """A tarefa não terminou até o prazo de `_tolerante`: quem chama a trata como qualquer falha daquela tarefa."""
+
+
+def _tolerante(tarefas: dict[str, Callable[[], object]],
+               prazo: float | None = None) -> dict[str, tuple[object, BaseException | None]]:
     """Como mes_anterior._paralelo (threads DAEMON), mas guarda o erro de CADA tarefa em vez de parar na primeira:
-    a pré-venda e o mês anterior inteiro entram no payload de forma independente."""
+    a pré-venda e o mês anterior inteiro entram no payload de forma independente.
+
+    `prazo` (instante de `time.monotonic()`): a tarefa que não terminou até ele volta como (None, TempoEsgotado) e
+    a thread segue sozinha (daemon, morre com o processo). Sem `prazo`, espera todas, como antes."""
     res: dict[str, tuple[object, BaseException | None]] = {}
 
     def roda(nome, fn):
@@ -379,8 +387,14 @@ def _tolerante(tarefas: dict[str, Callable[[], object]]) -> dict[str, tuple[obje
     for t in threads:
         t.start()
     for t in threads:
-        t.join()
-    return res
+        t.join(None if prazo is None else max(0.0, prazo - time.monotonic()))
+    if prazo is None:
+        return res
+    out = dict(res)   # cópia: quem passou do prazo ainda pode escrever em `res` depois
+    for n in tarefas:
+        if n not in out:
+            out[n] = (None, TempoEsgotado(f"não terminou no prazo da carga ({n})"))
+    return out
 
 
 def _exige_dia_pre(dia_pre) -> None:
