@@ -93,7 +93,7 @@ const BOS = (()=>{
      dela só durante a chamada e devolve tudo no fim (os dois nunca estão abertos juntos: perfis diferentes). Os eventos
      ligados no anfitrião 'dir' (faixa e corpo) rodam de novo dentro do emDir (naHost). */
   let HOST = 'bo';
-  const TELAS_DIR = Object.freeze(['semcompra', 'fechamentos', 'estrutura']);
+  const TELAS_DIR = Object.freeze(['semcompra', 'fechamentos', 'estrutura', 'vz']);
   const DIR = {S:null, aba:TELAS_DIR[0], raiz:null, topo:null, redesenha:null, trava:''};
   // perfis com o item "Análises" (11/12/2026: também Gerência e Supervisão); DIR.trava = a supervisão do acesso no perfil
   // Supervisão ('' = livre): a faixa não oferece outra e nenhum evento a troca
@@ -694,12 +694,74 @@ const BOS = (()=>{
         cls:q.revertido ? 'bosRisc' : '', cel:[esc(q.nome), esc(q.pv), esc(r), esc(q.tipo || '—'), esc(q.dia || 'sem agenda'),
           n0(q.vdz), q.revertido ? 'Sim' : 'Não']})), new Set([5])) +
       (eq.length > LIM ? `<p class="bosVazio">+ ${n0(eq.length - LIM)} equipamentos — a lista inteira sai no Excel.</p>` : '') + '</details>';
+    // nas Análises (Diretoria, Gerência, Supervisão) a tela é o PAINEL com gavetas; o Excel é o mesmo do Back Office
+    if(HOST==='dir') html = cabTela(`Venda Zero · ${e.cod}`) + painelVz(e, vz, rs);
     const abas = [aba('Venda Zero', ['Rota', 'Consultor', 'Meta', 'Real', 'Reverter', 'Peso %'], rs.map(x => [x.r,
       primeiro(consultor(x.r)), x.b.meta, x.b.real, x.b.gap, peso(x)==null ? null : r1(peso(x))]),
       [['Reverter', 'gap da Venda Zero da rota (o "reverter N" do Painel de Ritmo)'], ['Peso %', 'reverter da rota ÷ soma das rotas']]),
       aba('VZ equipamentos', ['Cliente', 'PV', 'Rota', 'Tipo', 'Dia', 'Geladeiras', 'Revertido hoje'], eq.map(([r, q]) =>
         [q.nome, q.pv, r, q.tipo || null, q.dia || null, q.vdz, q.revertido ? 'Sim' : 'Não']))];
     return {html:html + rodXls(abas), abas};
+  }
+
+  /* ---------- Venda Zero em painel, com gavetas (Análises; KO, 15/12/2026) ----------
+     Só nas Análises (HOST 'dir'): o Back Office segue com a tabela de sempre. Nenhuma conta nova: cada número é o
+     NUCLEO.agrega das rotas da unidade (o mesmo da tabela, do card e do "reverter N" do Painel de Ritmo) e a lista de
+     clientes é a listaVendaZero da cascata. Unidades = as supervisões da gerência (sem a Neutraliza, que não tem Venda
+     Zero) ou as rotas da supervisão; numa rota, ela só. Do pior (mais a reverter) para o melhor; empate pelo código.
+     Clique na unidade = gaveta com o resumo, as rotas dela (clique numa rota = a gaveta da rota) e os clientes. Os dados
+     da gaveta são guardados aqui na montagem (dentro do comSel): o clique roda fora dele. */
+  let _vzG = new Map();
+  const vzNum = b => ({meta:b.meta, real:b.real, gap:b.gap, rev:b.revertidoHoje || 0, opo:b.oportunidadeHoje || 0});
+  function painelVz(e, vz, rs){
+    _vzG = new Map();
+    const nRev = rs.reduce((s, x) => s + (VENDAZERO_CLIENTES[x.r] || []).length, 0);
+    const rotasUn = rotas => rotas.filter(r => rs.some(x => x.r===r)).sort(ordemNatural);
+    const un = e.nivel==='gc' ? unidades(e).filter(u => !u.neutra) : e.nivel==='sv' ? unidades(e).filter(u => !u.neutra)
+      : [{cod:e.cod.replace(/^Rota /, ''), rot:e.cod, nome:primeiro(consultor(S.rota)), rotas:[S.rota]}];
+    const tiles = un.map(u => { const rotas = rotasUn(u.rotas), b = rotas.length ? A(rotas).ind.VENDAZERO : null;
+      return b && !b.unavailable ? {...u, rotas, ...vzNum(b)} : null; }).filter(Boolean)
+      .sort((a, b) => b.gap - a.gap || ordemNatural(a.cod, b.cod));
+    const guarda = (id, tit, x, rotas) => _vzG.set(id, {tit, x, rotas,
+      filhos:rotas.length > 1 ? rotas.map(r => ({r, nome:primeiro(consultor(r)), ...vzNum(rs.find(y => y.r===r).b)})) : []});
+    guarda('tot', `Venda Zero · ${e.cod}`, vzNum(vz), rotasUn(e.rotas));
+    tiles.forEach((t, i) => guarda('u' + i, `Venda Zero · ${t.rot}`, t, t.rotas));
+    rs.forEach(x => guarda('r' + x.r, `Venda Zero · Rota ${x.r}`, vzNum(x.b), [x.r]));
+    const pctB = t => t.meta > 0 ? Math.min(100, t.real / t.meta * 100) : (t.real > 0 ? 100 : 0);
+    const k = (l, v, c, x) => `<div class="vzdK${c ? ' ' + c : ''}"><span class="vzdKL">${esc(l)}</span><b class="vzdKN">${n0(v)}</b>` +
+      (x ? `<span class="vzdKX">${esc(x)}</span>` : '') + '</div>';
+    let h = `<div class="vzdKs" id="vzdKs">` + k('A reverter', vz.gap, vz.gap > 0 ? 'vzdNo' : 'vzdOk', 'equipamentos acima da meta') +
+      k('Meta', vz.meta, '', 'máximo de equipamentos com venda zero') + k('Real', vz.real, '', 'equipamentos com venda zero') +
+      k('Revertidos hoje', vz.revertidoHoje || 0, 'vzdOk', 'pelo online de hoje') +
+      k('Na agenda hoje', vz.oportunidadeHoje || 0, '', 'clientes a reverter com visita hoje') + '</div>';
+    const tile = (t, id) => `<button type="button" class="vzdT ${t.gap > 0 ? 'vzdTNo' : 'vzdTOk'}" data-vz-u="${id}" ` +
+      `data-meta="${t.meta}" data-real="${t.real}" data-gap="${t.gap}" aria-label="${esc(`${t.rot}: reverter ${n0(t.gap)}; abrir os clientes`)}">` +
+      `<span class="vzdTCab"><b>${esc(t.cod)}</b><span>${esc(t.nome || '')}</span></span>` +
+      `<span class="vzdTN">${t.gap > 0 ? n0(t.gap) : '✓'}<small>${t.gap > 0 ? 'a reverter' : 'dentro da meta'}</small></span>` +
+      `<span class="vzdBar" aria-hidden="true"><i style="width:${pctB(t).toFixed(1)}%"></i>` +
+      (t.meta > 0 && t.real > t.meta ? `<em style="left:${(t.meta / t.real * 100).toFixed(1)}%"></em>` : '') + '</span>' +
+      `<span class="vzdTX">Meta ${n0(t.meta)} · Real ${n0(t.real)}</span>` +
+      `<span class="vzdTX">revertidos hoje ${n0(t.rev)} · na agenda ${n0(t.opo)}</span></button>`;
+    h += bloco(e.nivel==='rota' ? 'A rota' : `Por ${nomeNivel(e)}`, e.nivel==='rota' ? 'Toque para abrir os clientes'
+      : `Do maior para o menor a reverter · Neutraliza fora · toque para abrir os clientes`,
+      tiles.length ? `<div class="vzdGrade" id="vzdGrade">${tiles.map((t, i) => tile(t, 'u' + i)).join('')}</div>`
+        : '<p class="bosVazio">Nenhuma unidade com Venda Zero neste escopo.</p>', ' id="vzdUn"');
+    h += `<div class="vzdAcoes"><button type="button" class="bosIr" data-vz-u="tot">Todos os clientes ${esc(e.rot)} (${n0(nRev)}) →</button></div>`;
+    return h;
+  }
+  // a gaveta de uma unidade (ou de todas): resumo, as rotas (com mais de uma) e a lista de clientes da cascata
+  function abreVz(id, pai){
+    const g = _vzG.get(id); if(!g || typeof abre!=='function') return;
+    const x = g.x, volta = pai && _vzG.get(pai);
+    abre(g.tit, `reverter ${n0(x.gap)} · meta ${n0(x.meta)} · real ${n0(x.real)} · revertidos hoje ${n0(x.rev)}`,
+      (volta ? `<div class="vzdGRotas"><button type="button" class="vzdGR vzdVolta" id="vzdVolta">← ${esc(volta.tit.replace(/^Venda Zero · /, ''))}</button></div>` : '') +
+      (g.filhos.length ? `<div class="vzdGRotas" id="vzdGRotas" role="group" aria-label="Rotas">${g.filhos.slice()
+        .sort((a, b) => b.gap - a.gap || ordemNatural(a.r, b.r)).map(f => `<button type="button" class="vzdGR ${f.gap > 0 ? 'vzdTNo' : 'vzdTOk'}" ` +
+        `data-vz-r="${esc(f.r)}" data-gap="${f.gap}"><b>${esc(f.r)}</b><span>${esc(f.nome)}</span><em>${f.gap > 0 ? n0(f.gap) : '✓'}</em></button>`).join('')}</div>` : '') +
+      '<div id="dLista"></div>');
+    listaVendaZero(g.rotas);
+    document.querySelectorAll('#vzdGRotas [data-vz-r]').forEach(b => { b.onclick = () => abreVz('r' + b.dataset.vzR, id); });
+    const v = document.getElementById('vzdVolta'); if(v) v.onclick = () => abreVz(pai);
   }
 
   /* ================= ESTRUTURA ================= */
@@ -1029,6 +1091,7 @@ const BOS = (()=>{
     const h = HOST, em = fn => (...xs) => naHost(h, () => fn(...xs));
     corpo.querySelectorAll('[data-ir]').forEach(b => { b.onclick = em(() => vai(b.dataset.ir, {sc:b.dataset.sc})); });
     corpo.querySelectorAll('[data-sc]:not([data-ir])').forEach(b => { b.onclick = em(() => { S.sc = b.dataset.sc; render(); }); });
+    corpo.querySelectorAll('[data-vz-u]').forEach(b => { b.onclick = () => abreVz(b.dataset.vzU); });
     corpo.querySelectorAll('[data-dim]').forEach(b => { b.onclick = em(() => { if(b.disabled) return; S.dim = b.dataset.dim; render(); }); });
     const cat = $$('bosCat'); if(cat) cat.onchange = em(() => { S.cat = cat.value; render(); });
     // abas dos meses dos Fechamentos (clique e ← → Home End); o foco vai para a aba escolhida

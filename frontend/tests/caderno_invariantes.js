@@ -281,10 +281,14 @@ const LE_CAD = () => [...document.querySelectorAll('#cadFolhas .cadFolha')].map(
   linhasGrade: Number(getComputedStyle(f).getPropertyValue('--cad-linhas')),
   pagina: (f.querySelector('.cadPg') || {}).textContent || '',
   notas: [...f.querySelectorAll('.cadNota')].map(n => n.textContent),
-  colunas: [...f.querySelectorAll('.cadCart:first-child thead th')].map(t => t.textContent),
+  // as colunas da folha = as do 1º cartão de item (o de Reversão, Venda Zero, tem colunas próprias)
+  colunas: [...((f.querySelector('.cadCart:not(.cadCartRev)') || {querySelectorAll: () => []}).querySelectorAll('thead th'))].map(t => t.textContent),
   definicoes: (f.querySelector('.cadDef') || {}).textContent || '',
   cartoes: [...f.querySelectorAll('.cadCart')].map(c => ({
     k: c.dataset.k,
+    rev: c.classList.contains('cadCartRev'),
+    colsRev: c.classList.contains('cadCartRev') ? [...c.querySelectorAll('thead th')].map(t => t.textContent) : null,
+    novaLinha: getComputedStyle(c).gridColumnStart === '1',
     rotulo: c.querySelector('.cadNome').textContent,
     selo: (c.querySelector('.cadSelo') || {}).textContent || '',
     tag: (c.querySelector('.cadCartTit .cadTag') || {}).textContent || '',
@@ -325,6 +329,84 @@ const LE_GEO = () => [...document.querySelectorAll('#cadFolhas .cadFolha')].map(
     sobreRodape: fundo > rod.top + 0.5, transborda: fundo > rf.bottom + 0.5,
     rodapeDentro: rod.bottom <= rf.bottom + 0.5};
 });
+
+/* ---------- a linha de Reversão (Venda Zero; KO, 15/12/2026) ----------
+   Recontagem INDEPENDENTE: o cartão existe só fora do fechamento e com a Venda Zero em alguma rota do escopo; é o
+   ÚLTIMO da última folha de Cobertura, começa numa linha nova da grade (abaixo das coberturas) e vai para uma folha
+   própria só quando não cabe; colunas Unid. · Meta · Real · Reverter · %, com TOTAL + as unidades da folha.
+   Reverter = teto(Real − Meta), nunca negativo (o gap invertido do agrega); % = Real ÷ Meta, 1 casa. */
+const COLUNAS_REV = ['Unid.', 'Meta', 'Real', 'Reverter', '%'];
+const REV_K = 'VENDAZERO';
+function confereReversao(P, nodo, folhas, unidades, rotasEscopo, onde){
+  const cob = folhas.filter(f => f.tipo === 'cob');
+  const revs = cob.flatMap((f, i) => f.cartoes.map((c, j) => ({c, i, j, n: f.cartoes.length})).filter(x => x.c.rev));
+  const tot = soma(P, nodo, REV_K, rotasEscopo);
+  if(P.FECHAMENTO || !tot){
+    assert.equal(revs.length, 0, `${onde}: sem Venda Zero no escopo (ou fechamento), sem o cartão de Reversão`);
+    return null;
+  }
+  assert.equal(revs.length, 1, `${onde}: um cartão de Reversão`);
+  const {c, i, j, n} = revs[0];
+  assert.equal(i, cob.length - 1, `${onde}: a Reversão na última folha de Cobertura`);
+  assert.equal(j, n - 1, `${onde}: a Reversão é o último cartão`);
+  assert.equal(c.k, REV_K);
+  assert.equal(c.rotulo, 'VENDA ZERO');
+  assert.equal(c.selo, 'Reversão');
+  assert.equal(c.novaLinha, true, `${onde}: a Reversão começa numa linha nova da grade`);
+  assert.deepEqual(c.colsRev, COLUNAS_REV, `${onde}: as colunas da Reversão`);
+  // folha própria só quando não cabia: os itens da folha anterior + a casa vazia + ela passariam do limite
+  const porFolha = cob[i].linhasGrade * 2, antes = i > 0 ? cob[i - 1].cartoes.length : 0;
+  const folhaPropria = n === 1;
+  if(folhaPropria) assert.ok(antes + antes % 2 + 1 > porFolha, `${onde}: a Reversão foi para outra folha sem precisar`);
+  else assert.ok((n - 1) + (n - 1) % 2 + 1 <= porFolha, `${onde}: a Reversão passou do limite da folha`);
+  assert.deepEqual(c.linhas.map(l => l.cod), ['TOTAL', ...unidades.map(u => u.rotulo)], `${onde}: linhas da Reversão`);
+  let celulas = 0;
+  const confere = (l, rotas, quem) => {
+    const s = soma(P, nodo, REV_K, rotas);
+    if(!s){ assert.ok(l.semMeta, `${onde}/Reversão/${quem}: "sem meta" sem a Venda Zero`); return null; }
+    const gap = Math.max(0, Math.ceil(s.real - s.meta));
+    assert.deepEqual(l.cels.map(x => x.txt), [num(s.meta, 0), num(s.real, 0), num(gap, 0), pctTxt(s.real, s.meta, 1)],
+      `${onde}/Reversão/${quem}: Meta · Real · Reverter · %`);
+    assert.equal(l.atras, gap > 0, `${onde}/Reversão/${quem}: % em fundo preto com algo a reverter`);
+    celulas += 4;
+    return {s, gap};
+  };
+  const t = confere(c.linhas[0], rotasEscopo, 'TOTAL');
+  unidades.forEach((u, k) => confere(c.linhas[k + 1], u.rotas, u.cod));
+  assert.equal(c.situacao, t.gap > 0 ? 'atras' : 'ritmo', `${onde}/Reversão: caixa de situação`);
+  assert.equal(c.pct, pctTxt(t.s.real, t.s.meta, 1), `${onde}/Reversão: % do cartão`);
+  return {folhaPropria, celulas, reverter: t.gap};
+}
+/* montaCaderno sem o cartão de Reversão (para as conferências que são só dos itens): a folha que só tinha ele sai e
+   as partes das folhas de Cobertura são renumeradas. */
+function semRev(m){
+  const x = JSON.parse(JSON.stringify(m));
+  const cob = x.folhas.filter(f => f.tipo === 'cob').map(f => ({...f, cartoes: f.cartoes.filter(c => !c.rev)}))
+    .filter((f, i, xs) => f.cartoes.length || xs.length === 1);
+  const todas = x.folhas.filter(f => f.tipo === 'cob');
+  if(cob.length < todas.length) cob[cob.length - 1].notas = todas[todas.length - 1].notas;
+  cob.forEach((f, i) => { f.parte = i + 1; f.partes = cob.length; });
+  x.folhas = [...x.folhas.filter(f => f.tipo !== 'cob'), ...cob];
+  return x;
+}
+
+/* cadernoCompleto sem o cartão de Reversão: cada folha sem ele, a folha que só tinha ele sai e as partes de cada
+   conjunto (nível, supervisão, tipo) são renumeradas */
+function semRevCompleto(lista){
+  const xs = JSON.parse(JSON.stringify(lista)).map(x => ({...x, folha: {...x.folha,
+    cartoes: x.folha.cartoes.filter(c => !c.rev)}}));
+  const fica = xs.filter((x, i) => x.folha.cartoes.length || !xs.some((y, j) => j !== i && y.nivel === x.nivel &&
+    y.sv === x.sv && y.tipo === x.tipo && y.folha.cartoes.length));
+  const grupos = {};
+  xs.forEach(x => { if(!fica.includes(x)){ const g = fica.filter(y => y.nivel === x.nivel && y.sv === x.sv && y.tipo === x.tipo);
+    g[g.length - 1].folha.notas = x.folha.notas; } });
+  fica.forEach(x => (grupos[`${x.nivel}|${x.sv}|${x.tipo}`] = grupos[`${x.nivel}|${x.sv}|${x.tipo}`] || []).push(x));
+  Object.values(grupos).forEach(g => g.forEach((x, i) => { x.folha.parte = i + 1; x.folha.partes = g.length; }));
+  return fica;
+}
+/* HTML do #cadFolhas sem o cartão de Reversão (antes x depois contra fronts de antes dele). Só serve quando ele coube
+   na última folha de Cobertura (o teste confere que nada mais sobrou dele). */
+const semRevHtml = h => String(h).replace(/<article class="cadCart cadCartRev"[\s\S]*?<\/article>/g, '');
 
 /* ---------- supervisões com folha própria (R-BO-12) ----------
    Recontagem INDEPENDENTE, do payload: a supervisão só de rotas ocultas das EV* nunca foi uma supervisão de
@@ -398,8 +480,15 @@ async function confereCaderno(page, P, escopo, onde, dirJs){
   assert.deepEqual(folhas.map(f => f.tipo), [...folhas].sort((a, b) =>
     (a.tipo === 'cob') - (b.tipo === 'cob')).map(f => f.tipo), `${onde}: as folhas de um tipo ficam juntas`);
 
+  // (k) a linha de Reversão (Venda Zero, 15/12/2026): um cartão no FIM da folha de Cobertura, numa linha nova da grade
+  res.rev = confereReversao(P, nodo, folhas, unidades, rotasEscopo, onde);
+
   for(const tipo of tipos){
-    const minhas = folhas.filter(f => f.tipo === tipo);
+    // o cartão de Reversão já foi conferido: daqui para baixo, só os itens (a folha que só tinha ele sai)
+    const todas = folhas.filter(f => f.tipo === tipo).map(f => ({...f, cartoes: f.cartoes.filter(c => !c.rev)}));
+    const minhas = todas.filter((f, i, xs) => f.cartoes.length || xs.length === 1);
+    // a nota do resíduo vai na última folha: se ela era a da Reversão sozinha, a conferência a lê na anterior
+    if(minhas.length < todas.length) minhas[minhas.length - 1] = {...minhas[minhas.length - 1], notas: todas[todas.length - 1].notas};
     const ks = itensFolha(P, tipo, rotasEscopo, nodo, PL, escopo.gc, escopo.nivel === 'sv' ? escopo.sv : '');
     // (quebra) a 1ª folha é preenchida até o limite e só o que passa vai para a seguinte
     const porFolha = minhas[0].linhasGrade * 2;
@@ -409,7 +498,7 @@ async function confereCaderno(page, P, escopo, onde, dirJs){
     minhas.forEach((f, i) => {
       const esperados = ks.slice(i * porFolha, (i + 1) * porFolha).length;
       assert.equal(f.cartoes.length, esperados, `${onde}/${tipo}: cartões da folha ${i + 1}`);
-      assert.equal(f.pagina.split(' ')[1].split(' ')[0], `${i + 1}/${minhas.length}`,
+      assert.equal(f.pagina.split(' ')[1].split(' ')[0], `${i + 1}/${minhas.length + (res.rev && res.rev.folhaPropria && tipo === 'cob' ? 1 : 0)}`,
         `${onde}/${tipo}: "${f.pagina}" na folha ${i + 1}`);
       assert.ok(f.pagina.startsWith(escopo.nivel === 'gc' ? 'GC ' : 'SV '), `${onde}/${tipo}: sigla "${f.pagina}"`);
     });
@@ -549,7 +638,7 @@ async function confereCaderno(page, P, escopo, onde, dirJs){
   return res;
 }
 
-module.exports = {COLUNAS, DEFINICOES, tiraRma, semRmaHtml, confereCaderno, confereComposicaoPdf, LE_CAD, LE_GEO, escopoDe, soma, somaChave, itensFolha,
+module.exports = {COLUNAS, COLUNAS_REV, REV_K, semRev, semRevCompleto, semRevHtml, confereReversao, DEFINICOES, tiraRma, semRmaHtml, confereCaderno, confereComposicaoPdf, LE_CAD, LE_GEO, escopoDe, soma, somaChave, itensFolha,
   lePlanilha, somaItem, somaCart, seloDe, segmentoDe, segDaLinha, PROGRAMAS,
   indices, num, br, arred, pctTxt, ordemNatural, ehVirtual, primeiroNome, TAGS,
   svsComFolha, svsSoNeutraliza, soNeutraliza, soEventual};

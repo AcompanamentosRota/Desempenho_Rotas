@@ -77,6 +77,13 @@ const CAD_TAG_SEGMENTO = {
 };
 // itens de cobertura que NÃO entram no Caderno (R-ESC-08, R-BO-06): Imperdoáveis e Venda Zero
 const CAD_FORA_COB = ['IMPERDOAVEIS', 'VENDAZERO'];
+/* Linha de REVERSÃO (Venda Zero; KO, 15/12/2026): um cartão próprio no FIM da folha de Cobertura, sempre começando numa
+   linha nova da grade (abaixo dos cartões de cobertura), com as colunas da Venda Zero: Meta (máximo de equipamentos com
+   venda zero) · Real (equipamentos com venda zero) · Reverter (o gap do NUCLEO.agrega, o "reverter N" do Painel de
+   Ritmo) · % (Real ÷ Meta). Nada de online (R-BO-06): os revertidos de hoje ficam fora. Sem Venda Zero no escopo
+   (fechamento, só Neutraliza) = sem o cartão. O caderno do VENDEDOR não muda (ele passa `escopo.cartoes`). */
+const CAD_REV = 'VENDAZERO';
+const CAD_REV_COLS = [['un', 'Unid.'], ['meta', 'Meta'], ['real', 'Real'], ['rev', 'Reverter'], ['pct', '%']];
 /* Colunas da tabela do cartão (decisão da Karen, 27/11/2026). A "Plan. Dia" saiu; a "R. M.A" (real do mês anterior
    inteiro, chave MES_ANT_CHEIO) saiu em 09/12/2026 (KO). O 3º item é o rótulo na folha de cobertura, quando ele
    difere do da folha de volume (Tend. % -> Ritmo). */
@@ -421,6 +428,32 @@ function montaCaderno(P, escopo){
     return {k, fonte: cart.fonte, rotulo: rot, selo, programas: cart.progs, tag: seg ? seg.tag : '', pct: tot.pct,
       situacao: tot.atras == null ? '' : tot.atras ? 'atras' : 'ritmo', linhas};
   }
+  /* ---- o cartão de Reversão (Venda Zero), no fim da folha de Cobertura ---- */
+  function celulasRev(rotas){
+    const b = indDe(rotas)[CAD_REV];
+    if(!b || b.unavailable) return {semMeta: true, semDado: false, atras: null, pct: '—', cels: []};
+    const pc = pct(b.real, b.meta, 1);
+    return {semMeta: false, semDado: false, atras: b.gap > 0, pct: pc, cels: [
+      {txt: num(b.meta, 0), cls: ''}, {txt: num(b.real, 0), cls: ''},
+      {txt: num(b.gap, 0), cls: b.gap > 0 ? 'neg' : ''}, {txt: pc, cls: ''}]};
+  }
+  function cartaoRev(){
+    const b = indEscopo[CAD_REV];
+    if(e.cartoes || fech || !b || b.unavailable) return null;
+    const tot = celulasRev(rotasEscopo);
+    const linhas = [{cod: 'TOTAL', rotulo: 'TOTAL', tot: true, rev: true, ...tot},
+      ...unidades.map(u => ({cod: u.cod, rotulo: u.rotulo, tot: false, rev: true, neutraliza: !!u.neutraliza,
+        ...celulasRev(u.rotas)}))];
+    const c = {k: CAD_REV, fonte: 'ind', rotulo: 'VENDA ZERO', selo: 'Reversão', programas: [], tag: '', pct: tot.pct,
+      rev: true, situacao: tot.atras ? 'atras' : 'ritmo', linhas};
+    c.colunas = CAD_REV_COLS.map(([chave, rotulo], i) => {
+      let ch = rotulo.length * CH_CAB;
+      for(const l of linhas){ if(chave !== 'un' && l.semMeta) continue;
+        ch = Math.max(ch, (chave === 'un' ? l.rotulo : ((l.cels[i - 1] || {}).txt || '')).length * CH_CEL); }
+      return {chave, rotulo, peso: ch + FOLGA};
+    });
+    return c;
+  }
   /* ---- larguras das colunas ----
      `table-layout:fixed` com as larguras em %, calculadas pelo MAIOR texto da folha em cada coluna (a Unid. alarga
      com o rótulo, as de número com o maior número): nada é cortado e nada vira reticências. São larguras RELATIVAS,
@@ -504,14 +537,21 @@ function montaCaderno(P, escopo){
   function folhasDe(tipo){
     const ks = itens(tipo), cartoes = ks.map(cartao);
     const cols = colunas(tipo, cartoes), nts = notas(tipo, ks), leg = legendaTags(cartoes);
-    const partes = Math.max(1, Math.ceil(cartoes.length / porFolha));
-    const out = [];
-    for(let i = 0; i < partes; i++)
-      out.push({tipo, parte: i + 1, partes, cab: cabecalho(tipo), colunas: cols,
-        cartoes: cartoes.slice(i * porFolha, (i + 1) * porFolha), altura, legendas: leg,
+    const pags = [];
+    for(let i = 0; i < Math.max(1, Math.ceil(cartoes.length / porFolha)); i++)
+      pags.push(cartoes.slice(i * porFolha, (i + 1) * porFolha));
+    // a Reversão começa numa linha nova: ocupa a casa que sobrou na linha (nº ímpar de cartões) e a dela
+    const rev = tipo === 'cob' ? cartaoRev() : null;
+    if(rev){
+      const ult = pags[pags.length - 1], n = ult.length;
+      if(n + (n % CAD_PAG.colunas ? CAD_PAG.colunas - n % CAD_PAG.colunas : 0) + 1 <= porFolha) ult.push(rev);
+      else pags.push([rev]);
+    }
+    const partes = pags.length;
+    return pags.map((cs, i) => ({tipo, parte: i + 1, partes, cab: cabecalho(tipo), colunas: cols,
+        cartoes: cs, altura, legendas: leg,
         grade: {linhas: linhasGrade, colunas: CAD_PAG.colunas, porFolha, linhasTabela: linhasTab},
-        notas: i === partes - 1 ? nts : []});
-    return out;
+        notas: i === partes - 1 ? nts : []}));
   }
   return {escopo: {nivel, gc, sv}, rotulo: rotuloEscopo, exercicio, nivel,
     // segmento da folha (MISTA / SEGMENTADA da planilha; null sem a planilha): é ele que decide os cartões
@@ -739,6 +779,12 @@ const CAD = (()=>{
   function linhaCartaoHtml(l, cols){
     const cls = [l.tot ? 'tot' : '', l.neutraliza ? 'neu' : ''].filter(Boolean).join(' ');
     const un = `<th scope="row" class="cadUn">${esc(l.rotulo)}</th>`;
+    if(l.rev){
+      // a linha de Reversão (Venda Zero): Meta · Real · Reverter · %; sem a Venda Zero na unidade = "sem meta"
+      if(l.semMeta) return `<tr${cls ? ` class="${cls}"` : ''}>${un}<td class="cadSemMeta" colspan="${cols.length - 1}">sem meta</td></tr>`;
+      return `<tr${cls ? ` class="${cls}"` : ''}>${un}` + l.cels.map((c, i) => { const ch = cols[i + 1].chave;
+        return `<td class="${ch}${ch === 'pct' && l.atras ? ' atras' : ''}${c.cls ? ' ' + c.cls : ''}">${esc(c.txt)}</td>`; }).join('') + '</tr>';
+    }
     if(l.semMeta){
       // a Pré-v. continua (não depende do mês); as cinco do meio viram uma célula só, e a Dia fica vazia.
       // "sem dado" = item da planilha sem nenhuma rota com valor (payload antigo, item fora da tabela de índice):
@@ -756,9 +802,10 @@ const CAD = (()=>{
     }).join('');
     return `<tr${cls ? ` class="${cls}"` : ''}>${un}${cels}</tr>`;
   }
-  function cartaoHtml(c, cols){
+  function cartaoHtml(c, colsFolha){
+    const cols = c.colunas || colsFolha;              // o cartão de Reversão tem colunas próprias
     const total = cols.reduce((a, x) => a + x.peso, 0);
-    return `<article class="cadCart" data-k="${esc(c.k)}">
+    return `<article class="cadCart${c.rev ? ' cadCartRev' : ''}" data-k="${esc(c.k)}">
       <div class="cadCartTopo">
         <div class="cadCartTit">${tagHtml(c.tag)}<b class="cadNome">${esc(c.rotulo)}</b>${
           c.selo ? `<span class="cadSelo">${esc(c.selo)}</span>` : ''}</div>
