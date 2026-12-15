@@ -78,10 +78,11 @@ const CONFIG = Object.freeze({
   // GC_ORIGEM e GC_SIGLAS_ORIGEM em backend/gerador/mapeamento.py). Na entrada viram uma opção "GC.IT + GC.MO"
   // que abre o total das duas, com o seletor Total / uma delas no cabeçalho.
   GC_GRUPOS: [['PA', 'DI'], ['GU', 'PO'], ['IT', 'MO'], ['UR', 'RI']],
-  /* Entrada por Gerência, Supervisão e Rota: só estas gerências abrem por enquanto (27/10/2026); as demais ficam na
-     caixa desabilitadas ("em breve") e um acesso guardado delas volta para a entrada. Grupo de GC_GRUPOS: só com as
-     duas na lista. null = todas. A Diretoria vê todas. */
-  GC_LIBERADAS: ['G1', 'G2', 'G3', 'AP', 'IT', 'MO'],
+  /* Entrada por Gerência, Supervisão e Rota: gerências que abrem. Liberadas todas em 15/12/2026 (antes: G1 G2 G3 AP IT
+     MO, desde 27/10/2026). null = todas. Para travar de novo, uma lista: as de fora ficam na caixa desabilitadas
+     ("em breve") e um acesso guardado delas volta para a entrada; grupo de GC_GRUPOS só com as duas na lista. A
+     Diretoria vê todas. */
+  GC_LIBERADAS: null,
   LIMITE_LISTA: 400,
   /* Fechamentos dos 3 meses anteriores (Back Office para staff, página "Fechamentos"; fechamentos.js): a data em que o Flash
      de Vendas fechou oficialmente cada mês, {"AAAAMM": "AAAA-MM-DD"}. A Karen preenche quando o Flash fechar (entre os dias
