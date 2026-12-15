@@ -1,0 +1,26 @@
+﻿Nivel,Nome,Superior,Meta C Artd Ko 4 Skus,Real C Artd Ko 4 Skus,Hoje C Artd Ko 4 Skus,Dif C Artd Ko 4 Skus
+Rota,131,Gc. G1,10,0,,-10
+Rota,132,Gc. G1,10,,,-10
+Rota,133,Gc. G1,10,0,,-10
+Rota,231,Gc. G2,10,0,,-10
+Rota,232,Gc. G2,10,1,,-9
+Rota,233,Gc. G2,10,0,,-10
+Rota,234,Gc. G2,10,0,,-10
+Rota,411,Gc. At,4,,,-4
+Rota,421,Gc. At,14,0,,-14
+Rota,511,Gc. Ap,10,4,,-6
+Rota,512,Gc. Ap,10,2,,-8
+Rota,513,Gc. Ap,10,1,,-9
+Rota,514,Gc. Ap,10,0,,-10
+Rota,515,Gc. Ap,10,0,,-10
+Rota,A11,Gc. An,12,0,,-12
+Rota,A12,Gc. An,12,3,,-9
+Rota,G11,Gc. Gu_Po,1,0,,-1
+Rota,P11,Gc. Pa_Di,11,2,,-9
+Rota,R11,Gc. Rv,10,0,,-10
+Supervisão,Sv. An. 1,Gc. An,28,3,,-25
+Supervisão,Sv. Ap.1,Gc. Ap,50,7,,-43
+Supervisão,Sv. At. 1,Gc. At,4,,,-4
+Supervisão,Sv. At. 2,Gc. At,14,0,,-14
+Supervisão,Sv. G1.3,Gc. G1,30,0,,-30
+Supervisão,Sv. G2.3,Gc. G2,40,1,,-39
