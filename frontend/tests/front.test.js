@@ -14227,11 +14227,14 @@ describe('Parte AS — Caderno do vendedor: montaCadernoVendedor (função pura,
       const m = rotaCv(p, gc, r), sv = svDa(p, gc, r);
       assert.equal(m.segmento, seg, `${r}: segmento`);
       const esp = CV_INV.itensVendedor(p, PL, PLCV, gc, sv, r);
-      assert.deepEqual(m.placar.map(b => b.tipo), ['VOLUME', 'FATURAMENTO', 'COBERTURA'].filter(t => esp[t].length),
-        `${r}: os blocos Volume, Faturamento e Cobertura, nessa ordem`);
-      for(const b of m.placar) assert.deepEqual(b.linhas.map(l => l.k), esp[b.tipo].map(c => c.chave), `${r}/${b.tipo}`);
-      // selos = todos os programas do item; Venda Zero fora
-      assert.ok(!m.placar.some(b => b.linhas.some(l => /VENDA ?ZERO/i.test(l.k))), `${r}: sem Venda Zero`);
+      // + o bloco Reversão (Venda Zero; 15/12/2026) por último, quando a supervisão tem a Venda Zero (= o cartão da SV)
+      const rev = CV_INV.temReversao(p, gc, sv);
+      assert.deepEqual(m.placar.map(b => b.tipo), [...['VOLUME', 'FATURAMENTO', 'COBERTURA'].filter(t => esp[t].length),
+        ...(rev ? ['REVERSAO'] : [])], `${r}: os blocos Volume, Faturamento, Cobertura e Reversão, nessa ordem`);
+      for(const b of m.placar) assert.deepEqual(b.linhas.map(l => l.k), b.tipo === 'REVERSAO' ? ['VENDAZERO']
+        : esp[b.tipo].map(c => c.chave), `${r}/${b.tipo}`);
+      // selos = todos os programas do item; a Venda Zero só no bloco Reversão
+      assert.ok(!m.placar.some(b => b.tipo !== 'REVERSAO' && b.linhas.some(l => /VENDA ?ZERO/i.test(l.k))), `${r}: Venda Zero só na Reversão`);
     }
     // a Cokenet G222 (segmento null) usa o da SV.G2.2 (MISTA) e a AT21 o da SV.AT.2 (SEGMENTADA)
     assert.equal(PLCV.escoposRota.G222.segmento, null);

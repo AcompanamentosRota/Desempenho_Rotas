@@ -100,7 +100,19 @@ function cadCvSegTexto(s){
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 // a linha do cliente embaixo do nome: "PV 123456 · Boteco"; sem segmento, só o PV
-const cadCvIdCliente = (pv, seg) => { const t = cadCvSegTexto(seg); return `PV ${pv}${t ? ' · ' + t : ''}`; };
+/* a linha do cliente embaixo do nome: "PV 123456 · Boteco · 2 geladeiras"; sem segmento, sem ele; a quantidade de
+   geladeiras (15/12/2026) = o 4º valor do COMODATO_CLIENTE do cliente (as geladeiras Total Ko em comodato, a mesma da
+   tag da busca), só com 1 ou mais */
+const cadCvGelTexto = n => { const q = Math.round(Number(n)); return q >= 1 ? `${q} ${q === 1 ? 'geladeira' : 'geladeiras'}` : ''; };
+const cadCvIdCliente = (pv, seg, gel) => {
+  const t = cadCvSegTexto(seg), g = cadCvGelTexto(gel);
+  return `PV ${pv}${t ? ' · ' + t : ''}${g ? ' · ' + g : ''}`;
+};
+/* Venda Zero na carteira (15/12/2026): o cliente da rota no VENDAZERO_CLIENTES do payload (equipamento sem venda no
+   mês, R-ESC-08) ganha "• VDZ" antes do nome e a forma VDZ no POSITIVAR. Matinal (R-BO-06): o `revertido` (online de
+   hoje) não é lido; quando o cliente compra, ele sai da lista na atualização seguinte e a marca e a forma saem juntas.
+   O VDZ não entra no positivado / total (que é dos itens de cobertura da folha). */
+const CAD_CV_VDZ = 'VDZ';
 // primeiro + último nome capitalizados; "ROTA SEM VENDEDOR" (qualquer caixa) ou vazio = "Sem vendedor" (R-ESC-14)
 function cadNomeCurto(s){
   const n = String(s == null ? '' : s).trim();
@@ -153,28 +165,31 @@ function cadCvRota(P, alvo, memo){
   const D = (P && P.DATA) || {}, nodo = ((D[gc] || {})[sv] || {})[rota] || {};
   const T = P.TOTAL_DIAS_UTEIS, fech = !!P.FECHAMENTO, G = P.GROUPS || {};
   const its = cadCvItens(gc, sv, rota, G.VOLUME || []);
+  const REV = typeof CAD_REV !== 'undefined' ? CAD_REV : 'VENDAZERO';
   const seg = its ? its.segmento : cadCvSegmento(gc, sv, rota);
   const tipoDe = new Map();                       // fonte|chave -> VOLUME / FATURAMENTO / COBERTURA
   if(its) for(const c of [...its.vol, ...its.cob]) tipoDe.set(c.fonte + '|' + c.chave, c.tipo);
+  tipoDe.set('ind|' + REV, 'REVERSAO');
 
   /* ---- placar: a linha desta rota em cada cartão da folha da supervisão, com os itens do consultor ----
      O montaCaderno é chamado no nível Supervisão com `cartoes` = os itens desta folha; cada célula da linha da rota
-     é, por construção, a célula da rota no cartão daquele item (R-BO-09). */
+     é, por construção, a célula da rota no cartão daquele item (R-BO-09). `reversao` traz também o cartão de
+     Reversão (Venda Zero; 15/12/2026), que vira o último bloco do placar: Meta · Real · Reverter · %. */
   let placar = [];
   if(its){
     const chave = sv + '|' + seg;
     let m = memo && memo.get(chave);
-    if(!m){ m = montaCaderno(P, {nivel: 'sv', gc, sv, cartoes: its}); if(memo) memo.set(chave, m); }
+    if(!m){ m = montaCaderno(P, {nivel: 'sv', gc, sv, cartoes: its, reversao: true}); if(memo) memo.set(chave, m); }
     const cartoes = m.folhas.flatMap(f => f.cartoes);
     const linha = c => {
       const l = c.linhas.find(x => x.cod === rota);
       const tipo = tipoDe.get(c.fonte + '|' + c.k);
-      return {k: c.k, fonte: c.fonte, tipo, rotulo: c.rotulo, selo: c.selo, tag: c.tag,
+      return {k: c.k, fonte: c.fonte, tipo, rotulo: c.rotulo, selo: c.rev ? '' : c.selo, tag: c.tag,
         semMeta: !l || !!l.semMeta, semDado: !!(l && l.semDado),
         atras: l ? l.atras : null, cels: l ? l.cels.map(x => ({txt: x.txt, cls: x.cls})) : []};
     };
     const linhas = cartoes.map(linha);
-    placar = [['VOLUME', 'Volume'], ['FATURAMENTO', 'Faturamento'], ['COBERTURA', 'Cobertura']]
+    placar = [['VOLUME', 'Volume'], ['FATURAMENTO', 'Faturamento'], ['COBERTURA', 'Cobertura'], ['REVERSAO', 'Reversão']]
       .map(([t, titulo]) => ({tipo: t, titulo, cob: t !== 'VOLUME', linhas: linhas.filter(l => l.tipo === t)}))
       .filter(b => b.linhas.length);
   }
@@ -188,6 +203,8 @@ function cadCvRota(P, alvo, memo){
   if(disponivel){
     const ivol = Array.isArray(CC.IND_VOL) ? CC.IND_VOL : [], icob = Array.isArray(CC.IND_COB) ? CC.IND_COB : [];
     const nomeDe = new Map(), segDe = new Map();
+    const gelDe = (P.COMODATO_CLIENTE || {})[rota] || {};
+    const vdzDe = new Set((((P.VENDAZERO_CLIENTES || {})[rota]) || []).map(x => String(x && x.pv)));
     for(const c of [...(P.CLIENT_ROSTER || {})[rota] || [], ...(P.CLIENTES_HOJE || {})[rota] || []]){
       nomeDe.set(String(c[0]), c[1]); segDe.set(String(c[0]), (P.SEGS || [])[c[2]]);
     }
@@ -222,7 +239,8 @@ function cadCvRota(P, alvo, memo){
       const segCli = cadSemAcento(segDe.get(pv) || '').toUpperCase();
       const validos = cob.filter(it => it.k !== 'KS TT' || CAD_CV_KSTT.has(segCli));
       const feitos = validos.filter(it => bitDe(bits, it.bit));
-      clientes.push({pv, nome: nomeDe.get(pv) || 'PV ' + pv, id: cadCvIdCliente(pv, segDe.get(pv)), b2b: b2b === 1 ? 1 : b2b === 0 ? 0 : null,
+      clientes.push({pv, nome: nomeDe.get(pv) || 'PV ' + pv, id: cadCvIdCliente(pv, segDe.get(pv), (gelDe[pv] || [])[3]),
+        vdz: vdzDe.has(pv), b2b: b2b === 1 ? 1 : b2b === 0 ? 0 : null,
         vender: vend, positivar: validos.filter(it => !bitDe(bits, it.bit)).map(it => ({k: it.k, rotulo: it.rotulo})),
         positivado: feitos.length, total: validos.length});
     }
@@ -240,6 +258,7 @@ function cadCvRota(P, alvo, memo){
     : f.qtd != null ? F.pad + cadCvLargura(f.rotulo + ' ' + f.qtd, F.px)
     : F.pad + cadCvLargura(f.rotulo, F.px);
   const formasVender = c => c.vender == null ? [{txt: CAD_CV_SEM_META_DIA}] : c.vender;
+  const formasPositivar = c => c.vdz ? [...c.positivar, {rotulo: CAD_CV_VDZ}] : c.positivar;
   // linhas de um texto que quebra nas palavras numa faixa de largura W (x0 = o que já ocupa a 1ª linha: o ícone)
   function linhasTexto(txt, px, W, x0){
     const pal = String(txt).split(/\s+/).filter(Boolean);
@@ -254,10 +273,12 @@ function cadCvRota(P, alvo, memo){
     return n;
   }
   function alturaCli(c, larg){
-    const A = mista ? formasVender(c) : c.positivar, B = mista ? c.positivar : formasVender(c);
+    const A = mista ? formasVender(c) : formasPositivar(c), B = mista ? formasPositivar(c) : formasVender(c);
     const la = cadCvLinhas(A.map(largForma), larg - K.nome - K.posTot - 2 * K.gapCol, F.gap);
     const lb = cadCvLinhas(B.map(largForma), larg - K.posTot - K.gapCol, F.gap);
-    const ln = linhasTexto(c.nome, NM.px, K.nome, c.b2b === 1 ? NM.icone : 0), li = linhasTexto(c.id, ID.px, K.nome, 0);
+    // o que vem antes do nome na 1ª linha: o ícone do B2B e a marca "• VDZ" (com o espaço depois dela)
+    const x0 = (c.b2b === 1 ? NM.icone : 0) + (c.vdz ? cadCvLargura('• ' + CAD_CV_VDZ + ' ', NM.px) : 0);
+    const ln = linhasTexto(c.nome, NM.px, K.nome, x0), li = linhasTexto(c.id, ID.px, K.nome, 0);
     return {linhas: {nome: ln, id: li, a: la, b: lb},
       altura: K.pad + Math.max(ln * K.linha + li * ID.linha, la * K.linha, K.linha) + lb * K.linha};
   }
@@ -367,8 +388,18 @@ const CV = (()=>{
       <div class="cadCvBarra">${esc(c.barra)}</div>
     </header>`;
   }
+  /* a linha de Reversão (Venda Zero): as 4 células do cartão de Reversão da folha da SV (Meta · Real · Reverter · %)
+     nas 4 primeiras colunas do placar; as outras 3 ficam vazias */
+  const REV_COLS = ['Meta', 'Real', 'Reverter', '%'];
+  function linhaRev(l){
+    const nome = `<th scope="row" class="cadCvItem"><b>${esc(l.rotulo)}</b></th>`;
+    const vazias = '<td class="tend"></td><td class="pv"></td><td class="dia"></td>';
+    if(l.semMeta) return `<tr data-k="${esc(l.k)}" class="cadCvRev">${nome}<td class="cadCvSemMeta" colspan="4">sem meta</td>${vazias}</tr>`;
+    return `<tr data-k="${esc(l.k)}" class="cadCvRev">${nome}${l.cels.map((x, i) => `<td class="${COLS[i][0]}">${esc(x.txt)}${COLS[i][0] === 'pct' ? seta(l.atras) : ''}</td>`).join('')}${vazias}</tr>`;
+  }
   function placarHtml(f){
     const linha = l => {
+      if(l.tipo === 'REVERSAO') return linhaRev(l);
       const nome = `<th scope="row" class="cadCvItem">${tagHtml(l.tag)}<b>${esc(l.rotulo)}</b>${
         l.selo ? `<small class="cadCvSelos">${esc(l.selo)}</small>` : ''}</th>`;
       if(l.semMeta){
@@ -381,8 +412,9 @@ const CV = (()=>{
         COLS[i][0] === 'pct' ? seta(l.atras) : ''}</td>`).join('')}</tr>`;
     };
     const blocos = f.placar.map(b => `<tbody class="cadCvBloco" data-tipo="${esc(b.tipo)}">
-      <tr class="cadCvBlocoCab"><th scope="col" class="cadCvItem">${esc(b.titulo)}</th>${
-        COLS.map(([k, r, rc]) => `<th scope="col" class="${k}">${esc(b.cob && rc ? rc : r)}</th>`).join('')}</tr>
+      <tr class="cadCvBlocoCab"><th scope="col" class="cadCvItem">${esc(b.titulo)}</th>${b.tipo === 'REVERSAO'
+        ? COLS.map(([k], i) => `<th scope="col" class="${k}">${esc(REV_COLS[i] || '')}</th>`).join('')
+        : COLS.map(([k, r, rc]) => `<th scope="col" class="${k}">${esc(b.cob && rc ? rc : r)}</th>`).join('')}</tr>
       ${b.linhas.map(linha).join('')}</tbody>`).join('');
     return `<div class="cadCvPlacar"><h4 class="cadCvTit">Desempenho da rota no mês</h4>
       <table class="cadCvTab"><colgroup><col class="cadCvCItem">${COLS.map(([k]) =>
@@ -390,13 +422,15 @@ const CV = (()=>{
   }
   const formaV = x => `<span class="cadCvF cadCvVender">${esc(x.rotulo)} <b>${esc(x.qtd)}</b></span>`;
   const formaP = x => `<span class="cadCvF cadCvPositivar">${esc(x.rotulo)}</span>`;
+  const VDZ_F = `<span class="cadCvF cadCvPositivar cadCvVdzF" title="cliente na Venda Zero">${CAD_CV_VDZ}</span>`;
+  const VDZ_M = `<span class="cadCvVdz" title="cliente na Venda Zero">• <u>${CAD_CV_VDZ}</u></span> `;
   function clienteHtml(c, mista, verso){
     const vend = c.vender == null ? `<span class="cadCvNada">${esc(CAD_CV_SEM_META_DIA)}</span>`
       : c.vender.map(formaV).join('');
-    const posi = c.positivar.map(formaP).join('');
+    const posi = c.positivar.map(formaP).join('') + (c.vdz ? VDZ_F : '');
     const [a, b] = mista ? [vend, posi] : [posi, vend];
     return `<div class="cadCvCli" data-pv="${esc(c.pv)}" data-alt="${verso ? c.alturaVerso : c.altura}">
-      <div class="cadCvNome">${c.b2b === 1 ? CELULAR : ''}${esc(c.nome)}<span class="cadCvId">${esc(c.id)}</span></div>
+      <div class="cadCvNome">${c.b2b === 1 ? CELULAR : ''}${c.vdz ? VDZ_M : ''}${esc(c.nome)}<span class="cadCvId">${esc(c.id)}</span></div>
       <div class="cadCvA">${a}</div>
       <div class="cadCvPos"><b>${c.positivado}</b> / ${c.total}</div>
       ${b ? `<div class="cadCvB">${b}</div>` : ''}
@@ -416,7 +450,8 @@ const CV = (()=>{
       <p class="cadCvLeg"><span class="cadCvF cadCvVender">VENDER <b>0,0</b></span> meta do dia do cliente, em caixas ·
         <span class="cadCvF cadCvPositivar">POSITIVAR</span> item de cobertura que falta no mês ·
         ▼ atrás · △ no ritmo (tendência/ritmo do mês) · ${CELULAR} compra pelo B2B (digitalizado) ·
-        positivado / total = itens de cobertura da folha já comprados no mês${tags ? ' · ' + tags : ''}</p>
+        positivado / total = itens de cobertura da folha já comprados no mês ·
+        <span class="cadCvVdz">• <u>VDZ</u></span> cliente na Venda Zero (sai quando o cliente compra)${tags ? ' · ' + tags : ''}</p>
       <p class="cadCvDef">${esc(CAD_DEFINICOES)}</p>
       <p class="cadCvPe"><span>Visitas realizadas ______ / ${r.visitas}</span>` +
         `<span class="cadCvPg">${esc(r.rotulo)} · folha ${f.parte}/${f.partes}</span></p>

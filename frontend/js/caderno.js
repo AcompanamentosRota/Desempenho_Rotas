@@ -81,7 +81,8 @@ const CAD_FORA_COB = ['IMPERDOAVEIS', 'VENDAZERO'];
    linha nova da grade (abaixo dos cartões de cobertura), com as colunas da Venda Zero: Meta (máximo de equipamentos com
    venda zero) · Real (equipamentos com venda zero) · Reverter (o gap do NUCLEO.agrega, o "reverter N" do Painel de
    Ritmo) · % (Real ÷ Meta). Nada de online (R-BO-06): os revertidos de hoje ficam fora. Sem Venda Zero no escopo
-   (fechamento, só Neutraliza) = sem o cartão. O caderno do VENDEDOR não muda (ele passa `escopo.cartoes`). */
+   (fechamento, só Neutraliza) = sem o cartão. Com `escopo.cartoes` (o caderno do VENDEDOR) o cartão só entra com
+   `escopo.reversao` (15/12/2026: a linha de Reversão do placar da rota é a linha da rota NESTE cartão). */
 const CAD_REV = 'VENDAZERO';
 const CAD_REV_COLS = [['un', 'Unid.'], ['meta', 'Meta'], ['real', 'Real'], ['rev', 'Reverter'], ['pct', '%']];
 /* Colunas da tabela do cartão (decisão da Karen, 27/11/2026). A "Plan. Dia" saiu; a "R. M.A" (real do mês anterior
@@ -403,7 +404,8 @@ function montaCaderno(P, escopo){
   const incentivo = CONFIG.INCENTIVO_ATIVO !== false && !!G.INCENTIVO;
   /* `escopo.cartoes` (opcional, {segmento, vol, cob} na forma do cadCartoesPlanilha) troca a lista da planilha por
      outra: é como o Caderno do VENDEDOR pede a folha da supervisão com os itens do CONSULTOR, para ler a linha da
-     rota de cada cartão por ESTA função (R-BO-09: nenhuma conta nova). Sem ele, nada muda. */
+     rota de cada cartão por ESTA função (R-BO-09: nenhuma conta nova). Sem ele, nada muda. Com ele, o cartão de
+     Reversão só entra com `escopo.reversao` (o placar do vendedor pede). */
   const daPlanilha = e.cartoes || cadCartoesPlanilha(gc, nivel === 'sv' ? sv : '', G.VOLUME || []);
   function itensFixos(tipo){
     if(tipo === 'vol') return [...(G.VOLUME || []),
@@ -439,7 +441,7 @@ function montaCaderno(P, escopo){
   }
   function cartaoRev(){
     const b = indEscopo[CAD_REV];
-    if(e.cartoes || fech || !b || b.unavailable) return null;
+    if((e.cartoes && !e.reversao) || fech || !b || b.unavailable) return null;
     const tot = celulasRev(rotasEscopo);
     const linhas = [{cod: 'TOTAL', rotulo: 'TOTAL', tot: true, rev: true, ...tot},
       ...unidades.map(u => ({cod: u.cod, rotulo: u.rotulo, tot: false, rev: true, neutraliza: !!u.neutraliza,

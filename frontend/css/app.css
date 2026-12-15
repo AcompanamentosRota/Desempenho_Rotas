@@ -1841,6 +1841,9 @@ body.boAtivo{padding-left:0}
 .cadCvVender{background:#d6d6d6;color:#111;font-weight:500}
 .cadCvVender b{font-weight:800}
 .cadCvPositivar{background:#111;color:#fff;font-weight:700}
+/* Venda Zero na carteira (15/12/2026): a marca "• VDZ" (sublinhada) antes do nome e a forma VDZ no POSITIVAR */
+.cadCvVdz{font-weight:800;white-space:nowrap}
+.cadCvVdz u{text-decoration-thickness:1px;text-underline-offset:1px}
 .cadCvNada{font-size:6.5px;line-height:10px;color:#555;font-style:italic;white-space:nowrap}
 .cadCvIndisp{margin:8px 0 0;font-size:8px;color:#555;font-style:italic}
 .cadCvRod{align-self:end;border-top:.5px solid #cfccc5;padding-top:4px;font-size:6.5px;line-height:1.35;color:#333}

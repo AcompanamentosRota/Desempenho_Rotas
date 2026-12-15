@@ -1359,7 +1359,7 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `montaCaderno` = o ÚLTIMO cartão da última folha de Cobertura (`rev: true`, `k` 'VENDAZERO', selo "Reversão",
   `colunas` próprias = `CAD_REV_COLS` Unid. · Meta · Real · Reverter · %; `.cadCartRev{grid-column-start:1}` =
   linha nova da grade), números do `indDe(rotas).VENDAZERO` (Reverter = `gap`); fora no fechamento, sem Venda Zero
-  no escopo e com `escopo.cartoes` (vendedor). Paginação: cabe se itens + casa vazia + 1 <= `porFolha`, senão
+  no escopo e com `escopo.cartoes` sem `escopo.reversao` (o vendedor pede com ele, abaixo). Paginação: cabe se itens + casa vazia + 1 <= `porFolha`, senão
   folha própria. Nos testes dos ITENS: `CAD_INV.semRev` (montaCaderno), `semRevCompleto` (cadernoCompleto),
   `semRevHtml` (HTML) e o `confereCaderno` separa o cartão (`confereReversao`); o `monta` da Parte AR já o tira
   (`montaCru` = com ele, teste (35)).
@@ -1508,6 +1508,14 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `carteiraSimulada`) e o bloco "Caderno do vendedor com dado real" do `conferencia_real.test.js` ((1)-(8): células = a folha
   da SV em G2, AT, GU, RI e PO, as 213 rotas com página, 360-1440 px, composição do PDF, pior caso simulado e o antes x
   depois).
+  **Venda Zero e geladeiras no vendedor (KO, 15/12/2026; README, "Venda Zero e geladeiras no caderno do vendedor")**:
+  (1) bloco `REVERSAO` ("Reversão") no fim do placar: `montaCaderno(P, {nivel:'sv', gc, sv, cartoes, reversao: true})` e
+  a linha `cod === rota` do cartão `VENDAZERO` (`linhaRev`: Meta · Real · Reverter · % nas 4 primeiras colunas, 3
+  vazias; `tr.cadCvRev`; selo vazio); (2) `CAD_CV_VDZ`: cliente no `VENDAZERO_CLIENTES[rota]` (PV como texto) = `c.vdz`,
+  `span.cadCvVdz` "• <u>VDZ</u>" antes do nome e `span.cadCvF.cadCvPositivar.cadCvVdzF` no fim do POSITIVAR (fora do
+  positivado / total; matinal, sem o `revertido`); a altura do cliente conta a marca no `x0` do nome; (3)
+  `cadCvIdCliente(pv, seg, gel)` + " · N geladeira(s)" do `COMODATO_CLIENTE[rota][pv][3]` (>= 1). Testes: Parte AS (2)
+  e `caderno_vendedor_invariantes.js` (`temReversao`, `revEsperado`, `vdzEsperado`, `gelEsperado`; `LE_CV` lê o `vdz`).
 - **Impressão por gerência: "Caderno GC e SV" e "Caderno das rotas" (KO, 07/12/2026; R-BO-07, R-BO-09, R-BO-10, R-BO-12;
   README, "Impressão por gerência")**: só front, `caderno.js` (barra de ações e exportação) + CSS no bloco do Caderno.
   `#cadImpGcSv` e `#cadImpRotas` (este só com o nível Vendedor disponível) na `.cadAcoes`, visíveis com gerência em

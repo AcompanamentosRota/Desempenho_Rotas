@@ -579,7 +579,8 @@ Meta = o máximo de equipamentos com venda zero, Real = os equipamentos com vend
 `NUCLEO.agrega` (teto(Real − Meta), nunca negativo; o mesmo "reverter N" do Painel de Ritmo e do card) e % = Real ÷
 Meta (1 casa). ATRÁS / % em fundo preto = algo a reverter. Mesmas linhas do resto da folha (TOTAL, unidades, a
 Neutraliza com "sem meta", porque a Venda Zero não vale nela). **Sem online** (caderno matinal, R-BO-06: os revertidos
-de hoje ficam fora). Não aparece no **fechamento** (a Venda Zero é indisponível) nem no **caderno do vendedor**. Se a
+de hoje ficam fora). Não aparece no **fechamento** (a Venda Zero é indisponível). No **caderno do vendedor** ela vira
+o último bloco do placar (abaixo). Se a
 última folha de Cobertura estiver cheia, ele vai para uma folha só dele (o PDF ganha uma página). Testes: Parte AR (35)
 e `confereReversao` em `caderno_invariantes.js`.
 
@@ -819,6 +820,18 @@ Desde 07/12/2026 há também o botão **Caderno das rotas**, em qualquer nível,
 
 **Matinal**, como o Caderno: só o `payload.json` (nada do `online.json` nem dos campos de hoje) e nenhum relógio — a
 data vem do payload. `montaCadernoVendedor(P, escopo)` é pura (sem DOM, sem `ONLINE`, sem `Date`).
+
+**Venda Zero e geladeiras no caderno do vendedor (15/12/2026).** Três acréscimos, nenhum dado novo do back-end:
+- **Reversão no placar**: o último bloco do "Desempenho da rota no mês" é **Reversão**, com a linha **VENDA ZERO** e as
+  colunas **Meta · Real · Reverter · %** (as três últimas colunas do placar ficam vazias). Cada célula é a da linha da
+  rota no cartão de Reversão da folha da SUPERVISÃO (o `montaCaderno` da SV com `escopo.reversao`), como o resto do
+  placar; ▼ com algo a reverter, △ sem. Fora no fechamento e quando a supervisão não tem a Venda Zero.
+- **Cliente na Venda Zero**: quem está no `VENDAZERO_CLIENTES` da rota ganha **"• VDZ"** (VDZ sublinhado) antes do nome
+  e a forma **VDZ** no fim do POSITIVAR. A marca e a forma saem quando o cliente compra e deixa a lista do payload, na
+  atualização seguinte (o caderno é matinal: o `revertido` do online de hoje não é lido). O VDZ não entra no
+  positivado / total, que é dos itens de cobertura.
+- **Geladeiras**: a linha embaixo do nome ficou "PV 123 · Boteco · 2 geladeiras" — o 4º valor do `COMODATO_CLIENTE`
+  do cliente (as geladeiras Total Ko em comodato, o mesmo número da tag da busca), só com 1 ou mais.
 
 **Como validar o formato** (sugestão para a Karen, quando houver carteira no payload): uma **mista** (ex.: 211, na
 SV.G2.1), uma **segmentada** (ex.: 411, na AT) e uma **Cokenet** (ex.: T07 na SV.G3.3, que herda o segmento da G3,
