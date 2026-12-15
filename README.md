@@ -3832,7 +3832,7 @@ usa).
 O online a cada 5 min: 169 KB (completo) contra 15 KB (G2). **Custo da entrada no completo** (decisão desta etapa):
 quem entra pela caixa baixa o completo uma vez por dia de trabalho (o acesso guardado vale até as 05:00), cerca de
 2,0 MB + até 3 onlines completos (~0,5 MB) até a próxima carga do payload, ou seja ~2,5 MB por pessoa por dia, contra
-~90 MB por dia de quem fica com o painel aberto o dia inteiro no completo (48 rodadas). Usar o `indice.json` na entrada
+~95 MB por dia de quem fica com o painel aberto o dia inteiro no completo (48 rodadas). Usar o `indice.json` na entrada
 fica para depois, se o tráfego pedir.
 
 **Testes.** Parte GC do `front.test.js` (Gerência, grupo, Supervisão e Rota guardados com só os arquivos da opção e
