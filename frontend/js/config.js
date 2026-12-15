@@ -6,6 +6,11 @@ const CONFIG = Object.freeze({
   DATA_BASE: 'data/',
   PAYLOAD_URL: 'payload.json',
   ONLINE_URL: 'online.json',
+  /* Arquivos por gerência (Etapa B, 14/12/2026): Gerência, Supervisão e Rota leem o payload e o online da opção da
+     entrada em DATA_BASE + GC_DIR; os nomes dos arquivos vêm do índice (GC_INDICE, ARQUIVOS[opção]), que é o selo da
+     rodada: sem ele, ou com qualquer falha, o painel usa os completos acima. */
+  GC_DIR: 'gc/',
+  GC_INDICE: 'indice.json',
   ONLINE_POLL_MS: 5 * 60 * 1000,      // busca online.json a cada 5 min
   PAYLOAD_POLL_MS: 15 * 60 * 1000,    // revalida payload.json a cada 15 min (mesmo ritmo do back-end)
   STATUS_TICK_MS: 60 * 1000,          // reavalia a tag "Online" a cada 1 min

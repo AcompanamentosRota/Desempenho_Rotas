@@ -45,7 +45,8 @@ desempenho/
    a execução aparece como falha no GitHub (com o log anexado).
 3b. Depois do completo, o gerador grava **um payload e um online por gerência** em `frontend/data/gc/`, cópia
    filtrada do mesmo dado, para quem entra por Gerência, Supervisão ou Rota baixar só a sua parte (ver
-   "Arquivos por gerência"). Nenhuma tela lê ainda: isso é a Etapa B.
+   "Arquivos por gerência"). Desde a Etapa B o painel os lê nos perfis Gerência, Supervisão e Rota, com volta
+   automática para o completo.
 4. O navegador revalida o `online.json` a cada 5 min e o `payload.json` a cada 15 min
    (com ETag, só baixa quando mudou). Ao voltar para a aba ou reabrir o app da tela inicial, o online é
    buscado na hora e o payload também, se o último tiver mais de 15 min (no iPhone os temporizadores param
@@ -3670,9 +3671,9 @@ cliente.
 
 ### Arquivos por gerência (`frontend/data/gc/`; seção E21)
 
-**Etapa A de 14/12/2026 (KO). Nenhuma tela lê ainda**: o painel continua baixando o `payload.json` completo; a
-Etapa B faz o front usar o arquivo da gerência (com volta automática para o completo), e Diretoria, Back Office e
-Caderno seguem no completo.
+**Etapa A de 14/12/2026 (KO)** grava os arquivos; **Etapa B (mesmo dia)** faz o front lê-los nos perfis Gerência,
+Supervisão e Rota, com volta automática para o completo (ver "O front lê o arquivo da sua gerência", abaixo).
+Diretoria, Back Office (e o Caderno) e a tela de entrada seguem no completo.
 
 **Por quê.** Toda pessoa baixa hoje o payload inteiro a cada rodada — 7,3 MB, **1,8 MB compactados na rede** —,
 inclusive quem só vê uma rota. Com as outras gerências liberadas e janeiro sem ninguém de manutenção, o tráfego
@@ -3819,6 +3820,82 @@ bruto e compactado (E21b) —, a união das rotas (E21c), os cards da Etapa B pe
   branch e `--replay` da mesma pasta nos dois lados; o `online.json` só difere no `updatedAt`, que é o relógio).
 - Conferência com dado real: **sem divergências** — 384 células (gerência × indicador) do `NUCLEO.agrega` iguais,
   246 rotas na união sem rota repetida, e todos os sha256 do índice conferindo.
+
+#### O front lê o arquivo da sua gerência (Etapa B)
+
+Só front (`frontend/js/app.js`, seção "arquivo por gerência"; `main.js`; `config.js` com `GC_DIR: 'gc/'` e
+`GC_INDICE: 'indice.json'`). **Nenhum número, texto ou layout muda**: para o mesmo dado, a tela de cada perfil com o
+arquivo por gerência é a mesma do completo.
+
+**Quem lê o quê.**
+
+| quem | arquivos |
+|---|---|
+| Gerência (gerência sozinha ou grupo, como `IT+MO`), Supervisão e Rota, **depois de entrar** | `gc/indice.json` + `gc/payload_<opção>.json` + `gc/online_<opção>.json` |
+| Supervisão e Rota | a opção cujo `ARQUIVOS[*].gerencias` tem a gerência delas (pelo índice; nenhuma tabela no front): a Supervisão da PA lê `payload_PA-DI.json` |
+| tela de entrada, Diretoria, Back Office (e o Caderno), link `?resumo=` | `payload.json` + `online.json` (os completos, como antes) |
+| BAND da Gerência na Executiva (soma as 16) | os completos, carregados ao ligar o BAND (abaixo) |
+
+- **Com acesso guardado** (recarregar a página no mesmo dia de trabalho), o painel já abre com os arquivos da opção,
+  **sem baixar o completo**.
+- **Entrando pela caixa**, o completo já está carregado (a entrada o usa) e a troca para o arquivo da opção acontece
+  na **próxima carga do payload** (rodada nova, a cada 15 min, ou ao voltar para a aba depois disso), sem baixar de
+  novo na hora. Até lá o online também vem do completo.
+- `recarregaPayload` e `puxaOnline` seguem no mesmo ritmo e com o mesmo ETag de antes, com os arquivos da opção; o
+  **índice é revalidado a cada carga do payload**, não a cada online.
+- **↻ / "Atualizar"** recarrega os arquivos EM USO: os da opção e o índice, ou os completos. Se os da opção falharem,
+  baixa os completos (é para eles que o painel volta ao recarregar), sem a mensagem "Sem conexão".
+
+**Volta para o completo (a regra de ouro: nunca quebrar, nunca dado velho).** O painel usa os completos, com um
+`console.warn` ("Arquivo por gerência: ...; usando o arquivo completo.") e nada na tela, quando: não há
+`gc/indice.json` (404 ou erro — é o selo: a rodada que falhou na etapa por gerência o apaga), o índice não traz a
+opção, o `payload_<opção>.json` falha (HTTP ≠ 200 ou JSON inválido) ou não tem a gerência do acesso em `DATA`, ou o
+acesso não vale no arquivo da opção (o `validaAcesso`) — aí o completo decide, como sempre. Se só o
+`online_<opção>.json` falhar, o online vem do completo. A volta vale **até a próxima carga do payload**, que tenta o
+arquivo da opção de novo (o selo que volta põe tudo de volta sozinho).
+
+**Trocar de perfil.** A casa (a entrada lista as 16 gerências) e a entrada como Diretoria ou Back Office desenham com
+o COMPLETO: se o payload em memória é o de uma gerência, a tela de carga (`#carga`) cobre a espera pelo completo
+(`voltaAoCompleto`). Entrar como Gerência, Supervisão ou Rota de outra gerência = o arquivo da opção nova, na próxima
+carga do payload.
+
+**BAND da Gerência.** O botão BAND do escopo do nível acima (Executiva) soma as 16 gerências: ao ligá-lo, o painel
+carrega o payload e o online completos e só então desenha (enquanto carrega, o botão fica com `aria-busy`; se o completo
+falhar, fica na GC). As cargas do payload com o BAND ligado continuam no completo. Ao voltar para a GC, a tela é
+desenhada na hora (o completo tem a gerência inteira: é a mesma tela) e o arquivo da opção volta em seguida. A
+Supervisão com "GC" fica no arquivo da opção (a gerência está nele).
+
+**O que mais leria outra gerência** (o Passo 0 do PR da Etapa B): só o BAND. Os outros pontos que listam gerências
+(`todasGcs`, `gcsComDados`, a Diretoria das Análises, o "puxa a média" entre gerências, as Prioridades e o Resumo da
+Diretoria, o Painel de Ritmo da BAND) só existem na Diretoria ou no BAND; a busca de cliente, as Análises da Gerência e
+da Supervisão, o Resumo, o Painel de Ritmo, as Prioridades, a Prêmia Band e a Evolução da Gerência, da Supervisão e da
+Rota leem só as rotas do escopo do acesso, que estão no arquivo da opção. O único detalhe fora da tela é o `<select
+id="fgc">` ESCONDIDO da Gerência sozinha, que lista as 16 e marca as outras como "sem dados" (nenhum perfil o vê nem o
+usa).
+
+**Rede (dado real de 14/12/2026, KB compactados com gzip; abertura com acesso guardado = uma rodada nova)**:
+
+| perfil | antes (completo) | depois |
+|---|---|---|
+| Gerência G2 / Supervisão e Rota da G2 | 1.972 KB | 200 KB (índice 6 + payload 187 + online 15) |
+| Gerência AT / Rota da AT | 1.972 KB | 23 KB |
+| Gerência IT+MO | 1.972 KB | 202 KB |
+| Supervisão da PA (arquivo PA-DI) | 1.972 KB | 252 KB |
+| Diretoria, Back Office | 1.972 KB | 1.972 KB (igual) |
+
+O online a cada 5 min: 169 KB (completo) contra 15 KB (G2). **Custo da entrada no completo** (decisão desta etapa):
+quem entra pela caixa baixa o completo uma vez por dia de trabalho (o acesso guardado vale até as 05:00), cerca de
+2,0 MB + até 3 onlines completos (~0,5 MB) até a próxima carga do payload, ou seja ~2,5 MB por pessoa por dia, contra
+~95 MB por dia de quem fica com o painel aberto o dia inteiro no completo (48 rodadas). Usar o `indice.json` na entrada
+fica para depois, se o tráfego pedir.
+
+**Testes.** Parte GC do `front.test.js` (Gerência, grupo, Supervisão e Rota guardados com só os arquivos da opção e
+a mesma tela do completo; Diretoria e `?resumo=` no completo; os 6 casos de volta; o índice que some e volta; o BAND;
+a troca de perfil; o ↻). O `before()` grava a pasta `gc/` ao lado de cada conjunto de dados com o próprio
+`gerador.por_gerencia.gravar` (`frontend/tests/por_gerencia_teste.py`); `GC_TESTE=0` roda a suíte inteira **sem** a
+pasta (todos os testes antigos passam nas duas). No `abre()`: `nega` (caminhos servidos com 404), `avisos` (os
+`console.warn`), a troca de `/data/online.json`/`/data/payload.json` vale também para o arquivo por gerência que o
+substitui, e o 404 de `data/gc/` não conta como erro do painel (é o caminho de volta).
 
 ### ARTD 3 SKUS pelo agrupador da META e o aceite contra o SAC (seção E22)
 
