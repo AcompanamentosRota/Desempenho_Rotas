@@ -454,5 +454,37 @@ class TestConferirE22(unittest.TestCase):
             if len(nome) > 4:
                 self.assertNotIn(nome, txt, nome)
 
+class TestValidacaoItens(unittest.TestCase):
+    """O aviso da pré-venda casa item com valor pela POSIÇÃO: a tabela passada ao `_soma_item` tem de ser a INTEIRA.
+
+    O B2B está no MEIO da `IND_COB` da CADERNO_ITENS e NÃO entra na PRE_VENDA: uma lista filtrada desalinharia tudo
+    o que vem depois dele e o "mês" de um item sairia o de outro (achado de 15/12/2026, com dado real: o Real novo
+    do ARTD 3 SKUS virou o "mês" do SKYY e o aviso disparou sem motivo).
+    """
+
+    def test_o_mes_de_cada_item_e_o_dele(self):
+        from gerador import validacao as V
+        from tests.test_caderno_itens import _payload
+        p = _payload()[1]
+        ch, pre = p[M.CHAVE_CADERNO_ITENS], p[M.CHAVE_PRE_VENDA]
+        self.assertTrue(V._pre_venda_no_mes_ref(p))          # senão a comparação nem roda
+        ind = ch["IND_COB"]
+        self.assertLess(ind.index(M.ITEM_CADERNO_B2B), ind.index(ITEM))   # o B2B no meio é o que desalinha
+        i_item, i_skyy = ind.index(ITEM), ind.index("SKYY")
+        j_skyy = pre["IND_COB"].index("SKYY")
+        for vals in ch["ROTAS"].values():
+            if vals.get("c"):
+                vals["c"][i_item] = [1, 0]                   # o item logo antes do SKYY, sem Real no mês
+                vals["c"][i_skyy] = [1, 1]                   # SKYY com 1 cliente no mês
+        for vals in pre["ROTAS"].values():
+            if vals.get("c"):
+                vals["c"][j_skyy] = 0
+        primeira = next(v for v in pre["ROTAS"].values() if v.get("c"))
+        primeira["c"][j_skyy] = 1                            # 1 no dia <= 1 no mês: nada a avisar
+        erros, avisos = V._caderno_itens(p)
+        self.assertEqual(erros, [])
+        self.assertEqual([a for a in avisos if "pré-venda do item maior" in a], [])
+
+
 if __name__ == "__main__":
     unittest.main()

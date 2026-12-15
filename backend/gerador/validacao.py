@@ -361,8 +361,11 @@ def _caderno_itens(p: dict) -> tuple[list[str], list[str]]:
     # data dela está no mês de referência (_pre_venda_no_mes_ref)
     pre = (p.get(M.CHAVE_PRE_VENDA) or {}) if _pre_venda_no_mes_ref(p) else {}
     dia_acima = []
-    for campo, ks in (("v", ind_vol), ("c", [k for k in ind["cob"] if k in (pre.get("IND_COB") or [])])):
+    for campo, ks in (("v", ind_vol), ("c", ind["cob"])):
         pos = {"v": (pre.get("IND_VOL") or []), "c": (pre.get("IND_COB") or [])}[campo]
+        # `ks` é a tabela INTEIRA da chave: o `_soma_item` casa item com valor por POSIÇÃO, então uma lista
+        # filtrada (sem o B2B, que não entra na PRE_VENDA) desalinharia tudo o que vem depois dele e o "mês" de um
+        # item sairia o de outro. Quem não está na PRE_VENDA é descartado aqui dentro, pelo `pos`.
         for k in ks:
             if k not in pos:
                 continue
