@@ -934,11 +934,13 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `pintaCaixa`, diálogo com foco, Tab preso, setas, ESC, × e clique fora). 1ª etapa (`opcoesGc`): as 16 na ordem de
   `GC_NOMES`/`GC_ATIVAS` com os grupos de `CONFIG.GC_GRUPOS` (PA+DI, GU+PO, IT+MO, UR+RI, os pares que o Datasphere
   junta) numa opção só, na posição do 1º membro; sem dados = desabilitada (grupo: se nenhuma das duas tiver).
-  **Gerências liberadas** (pedido da Karen, 27/10/2026, "por enquanto"): `CONFIG.GC_LIBERADAS` = G1 G2 G3 AP IT MO
-  (`gcLiberada`: grupo só com as duas na lista; null = todas); fora dela, desabilitada com "· em breve" (antes do
-  "· sem dados") e `validaAcesso` recusa (acesso guardado volta para a entrada). A Diretoria (`fgc`) vê todas. Os
-  testes servem o config.js com todas liberadas (`trocaLiberadas` em senha_teste.js; `abre(nome, {liberadas})`:
-  'config' = a lista real; Parte AD). 2ª etapa
+  **Gerências liberadas**: desde **15/12/2026 TODAS** (pedido da Karen; `CONFIG.GC_LIBERADAS: null`); de 27/10 a
+  15/12/2026 era G1 G2 G3 AP IT MO. A lista continua funcionando se for preciso travar alguma (`gcLiberada`: grupo só
+  com as duas na lista; null = todas); fora dela, desabilitada com "· em breve" (antes do "· sem dados") e
+  `validaAcesso` recusa (acesso guardado volta para a entrada). Sem dados continua "· sem dados". A Diretoria (`fgc`)
+  vê todas. Os testes servem o config.js com todas liberadas (`trocaLiberadas` em senha_teste.js; `abre(nome,
+  {liberadas})`: 'config' = o config.js como está, null). Parte AD: o 1º teste prova o config.js (null, as 16
+  habilitadas, nenhuma "em breve"); os outros provam a regra da lista com a lista antiga EXPLÍCITA (`LIBERADAS`). 2ª etapa
   (Supervisão e Rota): `svsDaEntrada`/`rotasDaEntrada` da gerência (no grupo, das duas, por gerência), só o que
   aparece no painel (`svNoPainel`: sem SV.G3.3 nem "Neutraliza"; `rotaNoPainel`: Neutraliza sim, virtual e '-EV' não).
   Grupo = "gerência" com a chave 'IT+MO': `membrosGc`/`ehGrupo`/`temDados`, e `rotasDe`, `svsDe`, `svsVisiveis`,

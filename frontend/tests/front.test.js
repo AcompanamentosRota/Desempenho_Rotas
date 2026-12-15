@@ -478,7 +478,7 @@ const TIPOS = {'.html':'text/html', '.js':'text/javascript', '.css':'text/css', 
    `armazenado` = localStorage inicial; `busca` = query string (ex.: link do Resumo); `fuso` = fuso do navegador;
    `antes(page)` roda antes de abrir (ex.: relógio simulado); `entrar` = como entra pela entrada (ver entra()); `aba` = a
    aba depois de entrar (padrão ICS GC, a aba inicial de antes da Executiva; null = fica na aba inicial do perfil);
-   `liberadas` = CONFIG.GC_LIBERADAS servido (padrão null = todas; 'config' = a do config.js; ver trocaLiberadas);
+   `liberadas` = CONFIG.GC_LIBERADAS servido (padrão null = todas; 'config' = a do config.js, null desde 15/12/2026; ver trocaLiberadas);
    `nomes` = CONFIG.DIRETORIA_NOMES servido (padrão {} = só "Diretoria"; NOMES_TESTE = os nomes fictícios das senhas de teste). */
 /* Online de outro dia (Parte BA): o front só conta o online do dia de trabalho de hoje. O online sintético é de 13/10
    (03/11 no fechamento) e a maioria dos testes roda com o relógio real, então o abre() serve o online.json com a DATA do
@@ -8780,15 +8780,46 @@ describe('Parte AC — gaveta "Categoria por unidade" na Executiva', {skip: pula
   });
 });
 
-/* ---------- Parte AD: gerências liberadas na entrada (CONFIG.GC_LIBERADAS, 27/10/2026) ----------
-   Gerência, Supervisão e Rota só abrem nas gerências da lista (grupo: com as duas); as demais ficam na caixa desabilitadas
-   ("· em breve") e um acesso guardado delas volta para a entrada. A Diretoria vê todas. Os outros testes servem o
-   config.js com todas liberadas (trocaLiberadas); aqui, a lista do config.js ('config') ou uma lista do teste. */
-const LIBERADAS = ['G1', 'G2', 'G3', 'AP', 'IT', 'MO'];
+/* ---------- Parte AD: gerências liberadas na entrada (CONFIG.GC_LIBERADAS, 27/10/2026; todas desde 15/12/2026) ----------
+   Com uma lista, Gerência, Supervisão e Rota só abrem nas gerências dela (grupo: com as duas); as demais ficam na caixa
+   desabilitadas ("· em breve") e um acesso guardado delas volta para a entrada. A Diretoria vê todas. Desde 15/12/2026 o
+   config.js traz null (todas): o 1º teste prova o config.js como está ('config'); os outros provam a REGRA da lista com a
+   lista antiga servida EXPLÍCITA (LIBERADAS), para quando alguém precisar travar de novo. Os demais testes do arquivo servem
+   o config.js com todas liberadas (trocaLiberadas). */
+const LIBERADAS = ['G1', 'G2', 'G3', 'AP', 'IT', 'MO'];      // a lista de 27/10 a 15/12/2026
 const ABREM = ['AP', 'G1', 'G2', 'G3', 'IT+MO'];
 describe('Parte AD — gerências liberadas na entrada', {skip: pular}, () => {
-  test('config.js: só G1, G2, G3, AP e IT+MO abrem por Gerência, Supervisão e Rota; as demais "em breve"; a Diretoria vê todas', async () => {
+  test('config.js: todas liberadas (null); as 16 (com os grupos) abrem por Gerência, Supervisão e Rota, nenhuma "em breve"; a Diretoria igual', async () => {
     const {page, ctx, erros} = await abre('normal', {entrar: null, antes: fixo(), liberadas: 'config'});
+    assert.equal(await page.evaluate(() => CONFIG.GC_LIBERADAS), null);
+    for(const perfil of ['gc', 'sv', 'rota']){
+      await page.click(`#entrada [data-perfil="${perfil}"]`);
+      const c = await caixa(page);
+      assert.deepEqual(c.gcs, OPCOES_GC, perfil);
+      assert.ok(c.gcs.every(o => !o[1].includes('em breve')), perfil);
+      assert.equal(c.foco, 'AN', `${perfil}: foco na primeira opção`);
+      await page.click('#entFechar');
+    }
+    // as que eram travadas até 15/12/2026 abrem nos três perfis (grupos inclusive)
+    for(const [entrar, sel] of [[{perfil: 'gc', gc: 'AN'}, ['gc', 'AN', '', '']], [{perfil: 'gc', gc: 'PA+DI'}, ['gc', 'PA+DI', '', '']],
+      [{perfil: 'gc', gc: 'UR+RI'}, ['gc', 'UR+RI', '', '']], [{perfil: 'sv', gc: 'SL', sv: 'SV.SL.1'}, ['gc', 'SL', 'SV.SL.1', '']],
+      [{perfil: 'sv', gc: 'UR+RI', sv: 'SV.RI.1'}, ['gc', 'RI', 'SV.RI.1', '']], [{perfil: 'rota', gc: 'GU+PO', rota: 'PO11'}, ['gc', 'PO', 'SV.PO.1', 'PO11']]]){
+      if(!(await estado(page)).entrada) await page.click('#btnCasa');
+      await entra(page, entrar, null);
+      const e = await estado(page);
+      assert.deepEqual([e.entrada, e.sel], [false, sel], JSON.stringify(entrar));
+    }
+    // Diretoria: as 16 no filtro (só a DI, sem dados, desabilitada) e qualquer uma abre
+    await vaiPara(page, 'dir', null);
+    assert.deepEqual((await opcoesGc(page)).filter(o => o[2]).map(o => o[0]), ['DI']);
+    await page.selectOption('#fgc', 'AN');
+    assert.deepEqual((await estado(page)).sel, ['dir', 'AN', '', '']);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('lista G1 G2 G3 AP IT MO: só G1, G2, G3, AP e IT+MO abrem por Gerência, Supervisão e Rota; as demais "em breve"; a Diretoria vê todas', async () => {
+    const {page, ctx, erros} = await abre('normal', {entrar: null, antes: fixo(), liberadas: LIBERADAS});
     assert.deepEqual(await page.evaluate(() => CONFIG.GC_LIBERADAS), LIBERADAS);
     for(const perfil of ['gc', 'sv', 'rota']){
       await page.click(`#entrada [data-perfil="${perfil}"]`);
@@ -8822,7 +8853,7 @@ describe('Parte AD — gerências liberadas na entrada', {skip: pular}, () => {
     const TRAVADOS = [{perfil: 'gc', gc: 'AN'}, {perfil: 'gc', gc: 'PA+DI'}, {perfil: 'sv', gc: 'SL', sv: 'SV.SL.1'},
                       {perfil: 'sv', gc: 'RI', sv: 'SV.RI.1'}, {perfil: 'rota', gc: 'PO', rota: 'PO11'}];
     for(const a of TRAVADOS){
-      for(const liberadas of [null, 'config']){      // com todas liberadas o acesso vale: quem trava é a lista
+      for(const liberadas of [null, LIBERADAS]){      // com todas liberadas o acesso vale: quem trava é a lista
         const {page, ctx, erros} = await abre('normal', {entrar: null, antes: fixo(), liberadas,
                                                          armazenado: {drotas_sessao: sessao(a)}});
         const e = await estado(page);
@@ -8835,7 +8866,7 @@ describe('Parte AD — gerências liberadas na entrada', {skip: pular}, () => {
     for(const [a, sel] of [[{perfil: 'gc', gc: 'G2'}, ['gc', 'G2', '', '']], [{perfil: 'gc', gc: 'IT+MO'}, ['gc', 'IT+MO', '', '']],
       [{perfil: 'sv', gc: 'MO', sv: 'SV.MO.1'}, ['gc', 'MO', 'SV.MO.1', '']], [{perfil: 'rota', gc: 'AP', rota: 'AP11'}, ['gc', 'AP', 'SV.AP.1', 'AP11']],
       [{perfil: 'dir'}, ['dir', '', '', '']]]){
-      const {page, ctx, erros} = await abre('normal', {entrar: null, antes: fixo(), liberadas: 'config',
+      const {page, ctx, erros} = await abre('normal', {entrar: null, antes: fixo(), liberadas: LIBERADAS,
                                                        armazenado: {drotas_sessao: sessao(a)}});
       const e = await estado(page);
       assert.deepEqual([e.entrada, e.sel], [false, sel], JSON.stringify(a));
@@ -8857,7 +8888,7 @@ describe('Parte AD — gerências liberadas na entrada', {skip: pular}, () => {
       assert.deepEqual(erros, []);
       await ctx.close();
     }
-    const {page, ctx, erros} = await abre('semdados', {entrar: null, antes: fixo(), liberadas: 'config'});
+    const {page, ctx, erros} = await abre('semdados', {entrar: null, antes: fixo(), liberadas: LIBERADAS});
     await page.click('#entrada [data-perfil="gc"]');
     const c = await caixa(page);
     assert.deepEqual(c.gcs.find(o => o[0] === 'G3'), ['G3', ROTULO('G3') + ' · sem dados', true]);
