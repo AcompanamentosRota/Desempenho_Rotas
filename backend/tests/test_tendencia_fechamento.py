@@ -12,7 +12,7 @@ import unittest
 from datetime import date, datetime
 
 from gerador import calendario as calmod
-from gerador import caderno, fontes, itens_online, modelo
+from gerador import caderno, fontes, modelo
 from gerador import mapeamento as M
 from gerador.online import montar_online
 from gerador.payload import montar_payload
@@ -448,10 +448,9 @@ class TestPayloadFechamento(unittest.TestCase):
         self.assertEqual(len(busca), 1)
         hoje = [c for c in hoje if c not in busca]
         # desde 09/12/2026 o online dos itens da planilha (itens_online.py) também consulta o mês de HOJE, no
-        # fechamento como fora dele: os itens com agrupador, o B2B e uma por item com regra própria de Real
-        # (M.REAL_ITEM_CADERNO, 15/12/2026), todas também só 'WF Online'
+        # fechamento como fora dele: duas consultas (os itens com agrupador e o B2B), também só 'WF Online'
         itens = [c for c in hoje if M.ColMeta.COB_ONLINE in c[1] and M.ColMeta.COB_MES not in c[1]]
-        self.assertEqual(len(itens), 2 + len(itens_online.REGRAS_REAL))
+        self.assertEqual(len(itens), 2)
         hoje = [c for c in hoje if c not in itens]
         self.assertEqual(len(hoje), 1)
         self.assertTrue(all("FONTE eq 'WF Online'" in c[2] for c in hoje + itens))

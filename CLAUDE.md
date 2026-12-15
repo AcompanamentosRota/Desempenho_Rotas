@@ -187,24 +187,6 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
 - Arquivos por gerência (`frontend/data/gc/`, Etapa A): saem do próprio `gerar.py` (nenhum comando novo). Conferir
   sem rede: `python scripts/conferir_tendencia.py --e21 DIR --saida DIR_REL` (DIR = a pasta do `--saida` do gerar.py,
   com `payload.json`, `online.json` e `gc/`); a E21 também roda junto da `--e11`. Ver "Arquivos por gerência".
-- E22 do conferir (Real dos itens pelo agrupador da META, `M.REAL_ITEM_CADERNO`; com rede, depois da E20; a parte
-  dos arquivos gerados por `--e22 DIR/payload.json`, sem rede, que também roda junto da `--e11`): **genérica sobre a
-  tabela** (nenhum nome de item no código da seção, então um item novo nela entra sozinho). E22a as medidas "1 e 0" do
-  `$metadata` (colunas `FX_COBERTURA*`) TODAS medidas no MESMO filtro da META, com os clientes distintos > 0 na BAND e
-  por gerência e quais o gerador usa; E22b os valores da dimensão da regra com o radical do agrupador e os
-  `CD_PRODUTO_Produto` de cada lado (meta x produto da planilha x produto do card), com o que há em comum; E22c por
-  gerência e BAND Meta x Real pela regra x Real sem o limiar x Real pelo agrupador de PRODUTO (a conta de antes) x o
-  Real do card, com o online de hoje, as EV* e as rotas em que as duas contas divergem. A parte sem rede: a chave
-  gravada e o `itensCaderno` do online.json x a consulta direta (resíduo esperado 0) e o **aceite opcional** contra o
-  export do SAC em `backend/conferencia/sac/artd3_AAAA_MM_DD.csv` (como o SAC exporta: vírgula, BOM, célula vazia = 0,
-  apêndice; **nunca mexer no arquivo**; cabeçalho `Nivel,Nome,Superior,Meta C Artd Ko 4 Skus,Real ...,Hoje ...,Dif
-  ...`; linhas `Rota` e `Supervisão`): por ROTA Meta e Real com tolerância 0 cliente (OK/DIVERGE), por SUPERVISÃO a Σ
-  das rotas do payload x a linha do SAC (o export soma a supervisão inteira; as linhas `Rota` dele podem ser amostra),
-  a coluna `Hoje` só conferida se tiver valor ("export sem online" quando vazia em todas) e as rotas da chave com o
-  item e fora do export. Sem o arquivo: "sem tela do SAC para o <item> nesta data". Grava `e22_real_itens.json`
-  (`ARQ_E22`). Só contagens, totais e códigos de rota, supervisão e gerência: nunca nome nem código de cliente (a Parte
-  `TestConferirE22` prova varrendo os PVs e os nomes do payload). Como ler: README, "ARTD 3 SKUS pelo agrupador da
-  META". Testes: `test_real_itens.py`.
 - Front local: `cd frontend && python -m http.server 8765`.
 - **Versão do código e aviso de versão nova** (README, "Versão do código e aviso de versão nova"): versão = hash de 12
   caracteres de `frontend/` sem `frontend/data/**` e sem `frontend/tests/**` (`.github/scripts/versao-front.sh`; nunca o
@@ -488,26 +470,6 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   rota nas 243 conferidas. As duas consultas do B2B **não levam agrupador no groupby** (com agrupador a venda se
   repete nos ~750 agrupadores sobrepostos e o faturamento sairia somado muitas vezes). Sem `ORIGEM_Pedido` no
   `$metadata`, os dois itens de B2B ficam `null` em todas as rotas, com aviso — nunca outra conta.
-  **ARTD 3 SKUS: o Real e o online pelo agrupador da META** (decisão da Karen de 15/12/2026, copiada do cálculo do
-  SAC "Real C Artd Ko 4 Skus"; `M.REAL_ITEM_CADERNO`, `gerador/real_itens.py`, README "ARTD 3 SKUS pelo agrupador da
-  META"): **tabela única** `REAL_ITEM_CADERNO = {"ARTD 3 SKUS": RealItemCaderno(ColMeta.META_AGRUPADOR, "Artd Ko",
-  4)}` (coluna do `$filter`, valor exato, nº mínimo de SKUs) — nada de `if` com o nome do item espalhado. A **Meta
-  continua** a `META_COBERTURA` do agrupador de produto da planilha ('Artd 5 Skus'); o **Real e o online** contam o
-  cliente com **4 ou mais `CD_PRODUTO_Produto` distintos** cujo `AGRUPADOR_PRODU_Chave_Meta_SAP` é 'Artd Ko'.
-  Medido em 15/12/2026 antes do código: sem limiar o Real da BAND é 1.779 e o SAC mostra 13 nas 19 rotas do export;
-  com >= 4 SKUs bate célula a célula nas 19 (os `CD_PRODUTO_Produto` dos três lados são os MESMOS 12, então só o
-  limiar separa as contas). Vale em TODO lugar que conta o Real/online do item, com a mesma medida e os filtros de
-  hoje (sem NF cancelada, rota da venda, EV* na oculta `<GC>-EV`): `CADERNO_ITENS`, `itensCaderno.clientes` do
-  online.json, o bit do `cobertos` da `CADERNO_CLIENTES` e `PRE_VENDA`/`MES_ANT_CHEIO`. **Consultas próprias** (o SKU
-  no groupby multiplica as linhas): nenhum `$select`/`$filter` existente muda; 'Artd 5 Skus' saiu das consultas de
-  VENDA dos itens (`M.AGRUPADORES_VENDA_CADERNO_ITENS_COB`) e **continua inteiro nas de META**. Falha = o item fica
-  `null` (CADERNO_ITENS, PRE_VENDA, MES_ANT_CHEIO) ou a chave inteira fica fora (online e caderno do vendedor, onde
-  não existe `null` por item), com aviso — **nunca a conta antiga no lugar**; `validacao._caderno_itens` avisa se o
-  Real do item passar o nº de clientes com compra no mês na BAND. **Nada mais muda**: o card ARTD KO do ICS GC e dos
-  Novos Negócios, o macro Dest+Art+Cnd, o item de VOLUME ARTD KO e as metas ficam como estão — no antes x depois do
-  mesmo cache (15/12/2026), 46 das 50 chaves do payload saíram byte a byte iguais e nas 4 que mudaram só a posição do
-  ARTD 3 SKUS (CADERNO_ITENS 1.779 -> 21 em 100 rotas, PRE_VENDA 162 -> 2, MES_ANT_CHEIO 2.993 -> 89,
-  CADERNO_CLIENTES 593 clientes com só o bit do item trocado, 605 -> 12 cobertos).
   **A meta do dia é assinada de propósito**: `metaDia` <= 0 é "Meta batida!" (R-UI-11) e no payload real de 27/11 é
   negativa em 239 blocos dos macros; só Meta, Real, Neg Restante e tendência têm de ser >= 0
   (`caderno_itens.NEGATIVO_OK`, espelhado em `validacao.NEGATIVO_OK_ITENS`). Rejeitá-la tirava a chave inteira

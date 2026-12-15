@@ -14,7 +14,6 @@ automaticamente em tempo de execução.
 from __future__ import annotations
 
 import re
-from typing import NamedTuple
 
 from .texto import normalizar
 
@@ -38,8 +37,6 @@ class ColMeta:
     SEGMENTO = "DS_SEGMENTO_Clien"                   # segmento na venda: vale também para quem saiu da base
     AGRUPADOR = "DS_AGRUPADOR_Agrupador_Prod"        # 'Cctm 2l Pet', 'Ks Tt', 'Refrigerantes'... (748 valores)
     AGRUPADOR_VOLUME = "DS_AGRUPADOR_Agrupador_Prod"  # os 5 grupos de volume estão na mesma coluna
-    PRODUTO = "CD_PRODUTO_Produto"                # SKU: só o Real por nº de SKUs distintos usa
-    #                                              (REAL_ITEM_CADERNO; nunca nas consultas de hoje)
     DATA = "DATA_MOVIMENTO"
     FONTE = "FONTE"                                  # 'Basis', 'WF Online', 'Meta NEG'
     SITUACAO_PEDIDO = "SITUACAO_Pedido"              # 'Inc. e Exp.', 'Cancelado', 'Reprovado', 'Meta NEG'
@@ -400,40 +397,6 @@ VALOR_ORIGEM_B2B = "B2B"
 MEDIDAS_CADERNO_ITENS = ("vol", "cob", "fat")
 
 
-# ---------------------------------------------------------------------------------------------------------------
-# Real e online de COBERTURA por OUTRA dimensão que a da meta, e com limiar de SKUs distintos. Tabela ÚNICA: o nome
-# do item não aparece em `if` nenhum do gerador (REGRA DA KAREN, 15/12/2026).
-#
-# O caso que a criou: o item ARTD 3 SKUS (programa Novos Negócios, só nas rotas SEGMENTADAS da planilha). A META
-# dele continua sendo a `META_COBERTURA` do agrupador 'Artd 5 Skus' (a entrada de ITENS_CADERNO acima, intocada;
-# é o "Meta C Artd Ko 4 Skus" do SAC, conferida: 184 = 184 nas 19 rotas do export de 15/12/2026). O **Real** e o
-# **online**, porém, são o cálculo do SAC "Real C Artd Ko 4 Skus": cliente que comprou no mês **4 ou mais
-# `CD_PRODUTO_Produto` distintos** cujo AGRUPADOR DA CHAVE DE META é 'Artd Ko' — a dimensão do lado da meta
-# (`ColMeta.META_AGRUPADOR`), não a `DS_AGRUPADOR_Agrupador_Prod` do produto.
-#
-# Medido com dado real em 15/12/2026 (202612, dia útil 10 de 22), nas 19 rotas do export do SAC:
-#   >= 1 SKU   216 clientes      >= 3 SKUs    91          SAC "Real C Artd Ko 4 Skus"   13
-#   >= 2 SKUs  111 clientes      >= 4 SKUs    13  <-- bate célula a célula nas 19 rotas
-# É ">= 4", não "= 4" (na rota 511 o SAC diz 4, com >= 4 = 4 e >= 5 = 2). Na BAND inteira: 3.333 clientes com
-# >= 1 SKU e **32** com >= 4; nas 102 rotas em que o item tem linha de meta, 21.
-#
-# Achado do mesmo dia, que explica por que a troca de dimensão SOZINHA não resolveria: META/'Artd Ko',
-# PRODUTO/'Artd 5 Skus' e PRODUTO/'Artd Ko' têm EXATAMENTE os mesmos 12 produtos, e a contagem de clientes com
-# compra dá o mesmo 3.333 nas três — quem muda o número é o LIMIAR DE SKUs, não a coluna.
-#
-# `skus = 1` = qualquer compra (o comportamento de sempre): a entrada serve então só para trocar a dimensão.
-class RealItemCaderno(NamedTuple):
-    """Como contar o Real/online de um item de cobertura, quando não é "comprou o agrupador da meta"."""
-    coluna: str       # dimensão do $filter (ColMeta.META_AGRUPADOR = o lado da chave de meta)
-    agrupador: str    # valor EXATO nessa coluna
-    skus: int         # nº mínimo de CD_PRODUTO_Produto distintos para o cliente contar (1 = qualquer compra)
-
-
-REAL_ITEM_CADERNO: dict[str, RealItemCaderno] = {
-    "ARTD 3 SKUS": RealItemCaderno(ColMeta.META_AGRUPADOR, "Artd Ko", 4),
-}
-
-
 def _itens_caderno(medida: str) -> list[str]:
     """Os itens de uma medida, na ordem da tabela (a ordem do payload)."""
     return [k for k, m, _, _ in ITENS_CADERNO if m == medida]
@@ -659,17 +622,11 @@ AGRUPADORES_CADERNO_COB = [AGRUPADORES_COBERTURA[k] for k in INDICADORES_CADERNO
 AGRUPADORES_CADERNO_ITENS_VOL = list(ITENS_CADERNO_VOL.values())
 AGRUPADORES_CADERNO_ITENS_COB = list(ITENS_CADERNO_COB.values())
 AGRUPADORES_CADERNO_ITENS = {**ITENS_CADERNO_VOL, **ITENS_CADERNO_COB}
-# Os agrupadores de cobertura das consultas de VENDA (Real do mês, online de hoje, pré-venda, mês anterior inteiro
-# e cobertura por cliente do caderno do vendedor): os itens de REAL_ITEM_CADERNO saem daqui, porque o Real deles
-# vem de uma consulta própria, por outra dimensão e com limiar de SKUs (gerador/real_itens.py). A lista das METAS
-# (AGRUPADORES_CADERNO_ITENS_COB, acima) continua inteira: a meta de todos eles é a do agrupador da planilha.
-AGRUPADORES_VENDA_CADERNO_ITENS_COB = [ag for k, ag in ITENS_CADERNO_COB.items() if k not in REAL_ITEM_CADERNO]
 # caderno do vendedor (CADERNO_CLIENTES): os agrupadores das duas tabelas de índice dele, sem repetir
 # ('Del Valle Frut' é ao mesmo tempo o extra do painel e o item da planilha). São consultas PRÓPRIAS: nenhuma
 # consulta de hoje muda de $select ou $filter.
 AGRUPADORES_CADERNO_CLIENTES_VOL = list(dict.fromkeys(AGRUPADORES_CADERNO_VOL + AGRUPADORES_CADERNO_ITENS_VOL))
-AGRUPADORES_CADERNO_CLIENTES_COB = list(dict.fromkeys(AGRUPADORES_CADERNO_COB
-                                                      + AGRUPADORES_VENDA_CADERNO_ITENS_COB))
+AGRUPADORES_CADERNO_CLIENTES_COB = list(dict.fromkeys(AGRUPADORES_CADERNO_COB + AGRUPADORES_CADERNO_ITENS_COB))
 
 APELIDOS_COBERTURA: dict[str, list[str]] = {k: [v] for k, v in AGRUPADORES_COBERTURA.items()}
 APELIDOS_VOLUME: dict[str, list[str]] = {k: [v] for k, v in

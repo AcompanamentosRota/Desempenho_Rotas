@@ -52,24 +52,6 @@ class TestConferir(unittest.TestCase):
         dia = [c for c in self.cons.chamadas if CM.META_RECUPERAVEL in c[1]]
         self.assertTrue(dia and all(CM.DATA not in c[1] for c in dia))
 
-    def test_e22_real_pelo_agrupador_da_meta(self):
-        """E22 (com rede): as três partes, a dimensão da regra no $filter e o SKU só no groupby dela."""
-        from gerador import mapeamento as Map
-        regra = Map.REAL_ITEM_CADERNO["ARTD 3 SKUS"]
-        for t in ["## E22. Real dos itens pelo agrupador da META", "E22a ·", "E22b ·", "E22c ·"]:
-            self.assertIn(t, self.txt)
-        self.assertIn(f"`{regra.coluna}` eq '{regra.agrupador}'", self.txt)
-        self.assertIn(f"Meta ('{Map.ITENS_CADERNO_COB['ARTD 3 SKUS']}')", self.txt)   # a meta não muda
-        self.assertLess(self.txt.index("## E22."), self.txt.index("## 9."))
-        # a consulta do item: SKU e cliente no groupby, a dimensão da regra no $filter e nenhum agrupador de
-        # PRODUTO no select (a E15c também pede o SKU, mas pelo agrupador de produto: por isso o filtro aqui)
-        suas = [c for c in self.cons.chamadas
-                if CM.PRODUTO in c[1] and CM.CLIENTE in c[1]
-                and f"{regra.coluna} eq '{regra.agrupador}'" in (c[2] or "")]
-        self.assertTrue(suas)
-        for _, select, _ in suas:
-            self.assertNotIn(CM.AGRUPADOR, select)
-
     def test_privacidade(self):
         for v in ["1007382", "1011537", "1015300", "1200000", "PIRATAS", "Piratas", "DUTRA", "Dutra",
                   "Giro Zero", "WARLEY", "Warley Rodrigues", "MARCOS", "Marcos Neves"]:

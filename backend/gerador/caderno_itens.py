@@ -91,7 +91,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Callable
 
-from . import caderno, fontes, modelo, real_itens
+from . import caderno, fontes, modelo
 from . import mapeamento as M
 from .consulta import Consulta, e, eq, ou
 from .mes_anterior import _linhas, _paralelo, corte_mes_anterior
@@ -112,9 +112,6 @@ FAT = M.INDICADORES_CADERNO_ITENS_FAT      # B2B
 COB_AG = list(M.ITENS_CADERNO_COB)         # os de cobertura que têm agrupador (sem o B2B), p/ PRE_VENDA/MES_ANT_CHEIO
 B2B = M.ITEM_CADERNO_B2B
 CHAVE = M.CHAVE_CADERNO_ITENS
-# itens de cobertura cujo Real/online NÃO é "comprou o agrupador da meta" (gerador/real_itens.py): o
-# agrupador deles sai das consultas de VENDA e o Real vem de uma consulta própria, por item.
-REGRAS_REAL = real_itens.itens(COB)
 
 
 # ------------------------------------------------------------------ consultas (mês de referência)
@@ -164,7 +161,7 @@ def consulta_cobertura(cons: Consulta, anomes: str, gcs: list[str], rota: str | 
     FILTRO_PEDIDOS_ONLINE e FILTRO_SEM_NF_CANCELADA). Por cliente porque o Real é de clientes DISTINTOS e a rota
     oculta das EV* precisa dos PVs."""
     sel = fontes._colunas(cons, M.OBJ_META, [CM.ROTA, CM.CLIENTE, CM.AGRUPADOR, CM.COB_MES], [CM.GC_COMERCIAL])
-    filtro = e(eq(CM.ANOMES, anomes), ou(CM.AGRUPADOR, M.AGRUPADORES_VENDA_CADERNO_ITENS_COB),
+    filtro = e(eq(CM.ANOMES, anomes), ou(CM.AGRUPADOR, M.AGRUPADORES_CADERNO_ITENS_COB),
                M.FILTRO_PEDIDOS_ONLINE, M.FILTRO_SEM_NF_CANCELADA, eq(CM.ROTA, rota) if rota else None)
     return _linhas(cons, sel, filtro, gcs, rota)
 
@@ -301,11 +298,6 @@ class Dados:
     # pré-venda e mês anterior inteiro dos itens (o FIM das tabelas de índice de PRE_VENDA e MES_ANT_CHEIO)
     pre: caderno.Bloco = field(default_factory=caderno.Bloco)
     cheio: caderno.Bloco = field(default_factory=caderno.Bloco)
-    # itens com regra própria de Real (REAL_ITEM_CADERNO) cuja consulta falhou: ficam `null`, nunca com a
-    # conta pelo agrupador da planilha no lugar (um conjunto por bloco: mês, pré-venda, mês anterior inteiro)
-    sem_real: set = field(default_factory=set)
-    pre_sem_real: set = field(default_factory=set)
-    cheio_sem_real: set = field(default_factory=set)
     erro: str | None = None                        # a chave inteira fica fora do payload
 
 
@@ -358,7 +350,7 @@ class Carga:
             "cheio_vol": lambda: caderno.consulta_volume(cons, ant, gcs, CM.ROTA, None, rota,
                                                          M.AGRUPADORES_CADERNO_ITENS_VOL),
             "cheio_cob": lambda: caderno.consulta_cobertura(cons, ant, gcs, None, rota,
-                                                            M.AGRUPADORES_VENDA_CADERNO_ITENS_COB),
+                                                            M.AGRUPADORES_CADERNO_ITENS_COB),
         }
         if not cal.fechamento:
             tarefas["neg_rest"] = lambda: consulta_neg(cons, anomes, gcs, rota, CM.META_ROTA,
@@ -378,19 +370,12 @@ class Carga:
         tarefas["pre_vol"] = lambda: pre(lambda dia, am: caderno.consulta_volume(
             cons, am, gcs, CM.META_ROTA, dia, rota, M.AGRUPADORES_CADERNO_ITENS_VOL))
         tarefas["pre_cob"] = lambda: pre(lambda dia, am: caderno.consulta_cobertura(
-            cons, am, gcs, dia, rota, M.AGRUPADORES_VENDA_CADERNO_ITENS_COB))
-        # os itens com regra própria de Real (REAL_ITEM_CADERNO): uma consulta por item em cada um dos três
-        # blocos (mês, pré-venda e mês anterior inteiro), com a MESMA regra de rota, EV* e filtros de cada um
-        for k, regra in REGRAS_REAL.items():
-            tarefas[f"real|{k}"] = (lambda regra=regra: real_itens.do_mes(cons, anomes, gcs, rota, regra))
-            tarefas[f"cheio_real|{k}"] = (lambda regra=regra: real_itens.do_mes(cons, ant, gcs, rota, regra))
-            tarefas[f"pre_real|{k}"] = (lambda regra=regra: pre(
-                lambda dia, am: real_itens.do_mes(cons, am, gcs, rota, regra, dia)))
+            cons, am, gcs, dia, rota, M.AGRUPADORES_CADERNO_ITENS_COB))
         # como o caderno.py: cada tarefa guarda o próprio erro. Uma falha nas consultas do MÊS tira a chave
         # inteira; uma falha só na pré-venda ou no mês anterior inteiro tira apenas o FIM das tabelas de índice
         # daquela chave (os três blocos são independentes).
         bruto = caderno._tolerante(_limitado(tarefas))
-        nucleo = [n for n in bruto if not n.startswith(("pre_", "cheio_", "real|"))]
+        nucleo = [n for n in bruto if not n.startswith(("pre_", "cheio_"))]
         for n in nucleo:
             if bruto[n][1] is not None:
                 raise bruto[n][1]
@@ -401,7 +386,6 @@ class Carga:
         # as duas consultas de meta juntas: cada linha traz uma medida só, e metas_por_rota lê o que existir
         d.meta_vol, d.meta_cob, d.neg_cli = metas_por_rota(r["metas_vol"] + r["metas_cob"])
         d.cob, d.cob_ev, d.segmentos = caderno.cobertos_por_rota(r["cob"], M.item_caderno_cobertura)
-        d.sem_real = _junta_real(bruto, "real", d.cob, d.cob_ev)
         d.neg_mes = _por_rota_item(r["neg_mes"], CM.META_ROTA, CM.META_NEG, M.item_caderno_volume)
         d.neg_rest = _por_rota_item(r.get("neg_rest") or [], CM.META_ROTA, CM.META_NEG, M.item_caderno_volume)
         if not any(v for ks in d.neg_mes.values() for v in ks.values()):
@@ -420,8 +404,8 @@ class Carga:
         if com_b2b:
             d.b2b_cob, d.b2b_cob_ev, d.b2b_fat, d.b2b_fat_ev = b2b_por_rota(r["b2b"])
             d.meta_b2b, d.meta_b2b_fat = metas_b2b_por_rota(r["metas_b2b"])
-        d.cheio, d.cheio_sem_real = _bloco(bruto, "cheio")
-        d.pre, d.pre_sem_real = _bloco(bruto, "pre")
+        d.cheio = _bloco(bruto, "cheio")
+        d.pre = _bloco(bruto, "pre")
         return d
 
     @property
@@ -442,43 +426,21 @@ class Carga:
         return self._res, []
 
 
-def _junta_real(bruto: dict, prefixo: str, cob: dict, cob_ev: dict) -> set[str]:
-    """Põe em `cob`/`cob_ev` os PVs dos itens com regra própria de Real e devolve os que FALHARAM.
-
-    O agrupador desses itens não está na consulta genérica, então um item que falhou aqui não tem como cair na
-    regra antiga: ele fica `null` em todas as rotas (`_cobertura`), com aviso no log, e a chave segue inteira.
-    """
-    sem: set[str] = set()
-    for k, regra in REGRAS_REAL.items():
-        linhas, erro = bruto[f"{prefixo}|{k}"]
-        if erro is not None:
-            sem.add(k)
-            log.warning("%s: o Real de %s por %s eq '%s' (>= %d SKUs) falhou (%s: %s): o item fica null "
-                        "(nunca a conta pelo agrupador da planilha no lugar).", CHAVE,
-                        M.rotulo_item_caderno(k), regra.coluna, regra.agrupador, regra.skus,
-                        type(erro).__name__, erro)
-            continue
-        real_itens.juntar(cob, cob_ev, k, *real_itens.pvs_por_rota(linhas, regra, CM.COB_MES))
-    return sem
-
-
-def _bloco(bruto: dict, prefixo: str) -> tuple[caderno.Bloco, set[str]]:
-    """(bloco da pré-venda ou do mês anterior inteiro dos itens, itens sem Real), com o índice próprio deles.
-    Com erro em uma das duas consultas, só o FIM da tabela de índice daquela chave fica fora (a CADERNO_ITENS
-    continua)."""
+def _bloco(bruto: dict, prefixo: str) -> caderno.Bloco:
+    """Bloco da pré-venda ou do mês anterior inteiro dos itens, com o índice próprio deles. Com erro em uma das
+    duas consultas, só o FIM da tabela de índice daquela chave fica fora (a CADERNO_ITENS continua)."""
     lv, erro_v = bruto[f"{prefixo}_vol"]
     lc, erro_c = bruto[f"{prefixo}_cob"]
     erro = erro_v or erro_c
     if isinstance(erro, caderno.SemNotaRecente):
-        return caderno.Bloco(erro=str(erro)), set()
+        return caderno.Bloco(erro=str(erro))
     if erro is not None:
         qual = "volume" if erro_v is not None else "cobertura"
-        return caderno.Bloco(erro=f"consulta de {qual} dos itens falhou ({type(erro).__name__}: {erro})"), set()
+        return caderno.Bloco(erro=f"consulta de {qual} dos itens falhou ({type(erro).__name__}: {erro})")
     vol, vol_ev = caderno.real_por_rota(lv, CM.META_ROTA if prefixo == "pre" else CM.ROTA,
                                         M.item_caderno_volume, VOL)
     cob, cob_ev, segs = caderno.cobertos_por_rota(lc, M.item_caderno_cobertura)
-    sem = _junta_real(bruto, f"{prefixo}_real", cob, cob_ev)
-    return caderno.Bloco(vol, vol_ev, cob, cob_ev, segs), sem
+    return caderno.Bloco(vol, vol_ev, cob, cob_ev, segs)
 
 
 def iniciar(cons: Consulta, cal: Calendario, linhas_cal: list[dict], gcs: list[str], rota: str | None = None,
@@ -565,9 +527,7 @@ def _vals(d: Dados, cal: Calendario, r: str, gc_ev: str | None, dias_restantes: 
         fat = d.b2b_fat_ev.get(gc_ev, 0.0) if gc_ev else d.b2b_fat.get(r, 0.0)
         b2b_cob = _cobertura(d.meta_b2b.get(r), len(pvs), bool(gc_ev))
         f = [_faturamento(d.meta_b2b_fat.get(r), fat, bool(gc_ev))]
-    # item com regra própria de Real cuja consulta falhou: `null`, nunca a conta pelo agrupador da planilha
-    c = [None if k in d.sem_real else
-         b2b_cob if k == B2B else _cobertura(d.meta_cob.get(r, {}).get(k), len(cob.get(k, ())), bool(gc_ev))
+    c = [b2b_cob if k == B2B else _cobertura(d.meta_cob.get(r, {}).get(k), len(cob.get(k, ())), bool(gc_ev))
          for k in COB]
     return v, c, f
 
@@ -668,8 +628,7 @@ def acrescentar(pre: dict | None, cheio: dict | None, d: Dados, rotas: list[str]
     o `unavailable` do payload. Um bloco com erro deixa as duas chaves como estavam.
     """
     avisos: list[str] = []
-    for alvo, bloco, sem, nome in ((pre, d.pre, d.pre_sem_real, M.CHAVE_PRE_VENDA),
-                                   (cheio, d.cheio, d.cheio_sem_real, M.CHAVE_MES_ANT_CHEIO)):
+    for alvo, bloco, nome in ((pre, d.pre, M.CHAVE_PRE_VENDA), (cheio, d.cheio, M.CHAVE_MES_ANT_CHEIO)):
         if alvo is None:
             continue
         if bloco.erro:
@@ -688,6 +647,5 @@ def acrescentar(pre: dict | None, cheio: dict | None, d: Dados, rotas: list[str]
             cru = bloco.cob_ev.get(gc_ev, {}) if gc_ev else bloco.cob.get(r, {})
             cob = filtra_cob(r, cru, bloco.segmentos)
             vals["v"] = list(vals["v"]) + [None if k not in ks else modelo._r1(vol.get(k, 0.0)) for k in VOL]
-            vals["c"] = list(vals["c"]) + [None if k not in ks or k in sem else len(cob.get(k, ()))
-                                           for k in COB_AG]
+            vals["c"] = list(vals["c"]) + [None if k not in ks else len(cob.get(k, ())) for k in COB_AG]
     return avisos

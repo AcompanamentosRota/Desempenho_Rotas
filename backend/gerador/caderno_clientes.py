@@ -54,7 +54,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Callable
 
-from . import caderno, fontes, modelo, real_itens
+from . import caderno, fontes, modelo
 from . import mapeamento as M
 from .consulta import Consulta, e, eq, ou
 from .mes_anterior import _linhas
@@ -75,10 +75,6 @@ B2B = M.ITEM_CADERNO_B2B
 CHAVE = M.CHAVE_CADERNO_CLIENTES
 POS_VOL = {k: i for i, k in enumerate(VOL)}
 POS_COB = {k: i for i, k in enumerate(COB)}
-# Itens de cobertura cujo "já comprou no mês" NÃO é "comprou o agrupador da meta" e sim a regra de
-# `M.REAL_ITEM_CADERNO` (outra dimensão e um limiar de SKUs distintos): o agrupador deles já sai da
-# `M.AGRUPADORES_CADERNO_CLIENTES_COB` e cada um ganha uma consulta própria, por CLIENTE e sem rota.
-REGRAS_REAL = real_itens.itens(COB)
 
 
 def chaves_volume(agrupador: object) -> list[str]:
@@ -299,14 +295,6 @@ class Carga:
         if self.com_chave:
             tarefas["meta_dia"] = lambda: consulta_meta_dia(cons, anomes, gcs, rota, cal.hoje)
             tarefas["cob"] = lambda: consulta_cobertura(cons, anomes, gcs, rota)
-            # Falha aqui tira a chave INTEIRA (como as outras consultas dela): no bitmask `cobertos` não existe
-            # "não sei" por item, e o item está no MEIO de IND_COB (índice 18), então tirá-lo de lá moveria a
-            # posição dos de trás. Um bit 0 fingindo "não comprou" seria a regra antiga calada no lugar.
-            for k, regra in REGRAS_REAL.items():
-                tarefas[f"real|{k}"] = (
-                    lambda regra=regra: real_itens.consulta(cons, anomes, gcs, rota, regra, CM.COB_MES,
-                                                            M.FILTRO_PEDIDOS_ONLINE, M.FILTRO_SEM_NF_CANCELADA,
-                                                            por_rota=False))
             if com_b2b:
                 tarefas["b2b"] = lambda: consulta_b2b(cons, anomes, gcs, rota)
             if com_dig:
@@ -341,9 +329,6 @@ class Carga:
                         "VENDER fica null em todos os clientes.", CHAVE, M.MEDIDA_META_DIA_CLIENTE)
             d.meta_dia = None
         d.cob = cobertos_por_cliente(r["cob"])
-        for k, regra in REGRAS_REAL.items():
-            for pv in real_itens.pvs_por_cliente(r[f"real|{k}"], regra, CM.COB_MES):
-                d.cob.setdefault(pv, set()).add(k)
         if com_b2b:
             d.b2b_mes = b2b_por_cliente(r["b2b"])
         if com_dig:

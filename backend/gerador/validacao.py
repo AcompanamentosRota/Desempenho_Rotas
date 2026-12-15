@@ -345,27 +345,12 @@ def _caderno_itens(p: dict) -> tuple[list[str], list[str]]:
     if acima:
         avisos.append(f"{M.CHAVE_CADERNO_ITENS}: Real do item maior que o do macro que o contém em {len(acima)} "
                       f"gerência x item (item x macro): {', '.join(acima[:20])}")
-    # itens com regra própria de Real (M.REAL_ITEM_CADERNO: outra dimensão e limiar de SKUs distintos): o Real
-    # deles na BAND não pode passar o nº de clientes que compraram ALGUMA COISA no mês — é o teto de qualquer
-    # cobertura, e é o aviso que pegaria uma consulta somando linha em vez de contar cliente distinto.
-    regras = [k for k in ind["cob"] if k in M.REAL_ITEM_CADERNO]
-    if regras:
-        compraram = sum((d_r.get("compraram") or 0) for d_r in _rotas(p).values())
-        reais_cob = _soma_item(d, _rotas(p), "c", ind["cob"])
-        passou = [f"{M.rotulo_item_caderno(k)} ({reais_cob[k]:,.0f} x {compraram:,.0f})"
-                  for k in regras if reais_cob[k] > compraram]
-        if passou:
-            avisos.append(f"{M.CHAVE_CADERNO_ITENS}: Real do item maior que o nº de clientes com compra no mês "
-                          f"na BAND (item x compraram): {', '.join(passou)}")
     # pré-venda do dia (fim de IND_VOL/IND_COB da PRE_VENDA) não pode passar o mês do próprio item — só quando a
     # data dela está no mês de referência (_pre_venda_no_mes_ref)
     pre = (p.get(M.CHAVE_PRE_VENDA) or {}) if _pre_venda_no_mes_ref(p) else {}
     dia_acima = []
-    for campo, ks in (("v", ind_vol), ("c", ind["cob"])):
+    for campo, ks in (("v", ind_vol), ("c", [k for k in ind["cob"] if k in (pre.get("IND_COB") or [])])):
         pos = {"v": (pre.get("IND_VOL") or []), "c": (pre.get("IND_COB") or [])}[campo]
-        # `ks` é a tabela INTEIRA da chave: o `_soma_item` casa item com valor por POSIÇÃO, então uma lista
-        # filtrada (sem o B2B, que não entra na PRE_VENDA) desalinharia tudo o que vem depois dele e o "mês" de um
-        # item sairia o de outro. Quem não está na PRE_VENDA é descartado aqui dentro, pelo `pos`.
         for k in ks:
             if k not in pos:
                 continue
