@@ -104,6 +104,9 @@ log = logging.getLogger(__name__)
 # anterior e as do Caderno); em 27/11/2026, com as minhas todas de uma vez, a consulta de metas do gerador levou
 # HTTP 500 depois de ~150 s. Com este limite a pressão extra sobre a view fica pequena e a rodada segue.
 SIMULTANEAS = 3
+# segundos ANTES do limite da carga em que as consultas acessórias que ainda rodam são dadas como falha (o resto
+# da chave precisa desse tempo para ser montado e o `resultado()` ainda o encontrar pronto)
+FOLGA_S = 5.0
 
 CM = M.ColMeta
 VOL = M.INDICADORES_CADERNO_ITENS_VOL      # itens de volume, na ordem do payload
@@ -389,7 +392,14 @@ class Carga:
         # como o caderno.py: cada tarefa guarda o próprio erro. Uma falha nas consultas do MÊS tira a chave
         # inteira; uma falha só na pré-venda ou no mês anterior inteiro tira apenas o FIM das tabelas de índice
         # daquela chave (os três blocos são independentes).
-        bruto = caderno._tolerante(_limitado(tarefas))
+        # PRAZO (15/12/2026): o limite da carga vale para o ESSENCIAL. Uma consulta acessória (pré-venda, mês
+        # anterior inteiro ou o Real de um item de REAL_ITEM_CADERNO) que não terminou até `FOLGA_S` antes do
+        # limite volta como falha daquela tarefa (o item fica null / o fim daquela tabela de índice fica fora,
+        # com aviso) e a CADERNO_ITENS sai com o resto. Antes, uma consulta acessória atrasada tirava a chave
+        # inteira: foi o que aconteceu depois das 3 consultas do ARTD 3 SKUS (52 s -> mais de 90 s) e os cards
+        # dos incentivos das segmentadas sumiram do painel. Só o atraso do NÚCLEO (o mês) ainda tira a chave.
+        prazo = self.inicio + max(0.0, self.limite_s - FOLGA_S)
+        bruto = caderno._tolerante(_limitado(tarefas), prazo)
         nucleo = [n for n in bruto if not n.startswith(("pre_", "cheio_", "real|"))]
         for n in nucleo:
             if bruto[n][1] is not None:
@@ -433,7 +443,8 @@ class Carga:
         """(dados, avisos). Passou do limite ou a thread quebrou: (None, [aviso]) e a chave fica fora (a thread
         segue sozinha e morre com o processo)."""
         self._thread.join(max(0.0, self.inicio + self.limite_s - time.monotonic()))
-        if self._thread.is_alive():
+        if self._thread.is_alive() or isinstance(self._erro, caderno.TempoEsgotado):
+            # o NÚCLEO (as consultas do mês) não terminou no prazo; as acessórias atrasadas não chegam aqui
             return None, [f"{CHAVE} fora do payload: as consultas dos itens da planilha passaram de "
                           f"{self.limite_s:.0f} s (a rodada segue sem ela)"]
         if self._erro is not None:

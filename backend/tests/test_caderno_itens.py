@@ -547,6 +547,54 @@ class TestFalhas(unittest.TestCase):
         self.assertIsNone(d)
         self.assertIn("passaram de", avisos[0])
 
+    # ---- prazo (15/12/2026): o limite vale para o NÚCLEO; consulta acessória atrasada fica fora, a chave não
+    def _carga_lenta(self, lenta, limite_s=1.5, folga=0.3, atraso=4.0):
+        """Carga com só as consultas que casam `lenta(select, filtro)` atrasadas de `atraso` s."""
+        class Lenta(ConsultaItens):
+            def linhas(self_, objeto, select, filtro=None, top=None, orderby=None):
+                if lenta(select, filtro or ""):
+                    time.sleep(atraso)
+                return super().linhas(objeto, select, filtro, top, orderby)
+        c_ = cal()
+        antes = CI.FOLGA_S
+        CI.FOLGA_S = folga
+        try:
+            inicio = time.monotonic()
+            carga = CI.Carga(Lenta(FATOS), c_, _dia_pre(c_), date(2026, 9, 1), ["Gc. G1"], None,
+                             limite_s=limite_s)
+            res = carga.resultado()
+            return res, time.monotonic() - inicio
+        finally:
+            CI.FOLGA_S = antes
+
+    def test_real_do_item_atrasado_nao_tira_a_chave(self):
+        """O caso de 15/12/2026: as consultas do ARTD 3 SKUS (CD_PRODUTO no select) atrasam; a chave sai com os
+        outros itens e só os itens de REAL_ITEM_CADERNO ficam sem Real (null), nos três blocos."""
+        (d, avisos), seg = self._carga_lenta(lambda sel, f: "CD_PRODUTO_Produto" in sel)
+        self.assertLess(seg, 2.5)
+        self.assertIsNotNone(d, avisos)
+        self.assertEqual(avisos, [])
+        itens = set(CI.REGRAS_REAL)
+        self.assertTrue(itens)
+        self.assertEqual((d.sem_real, d.pre_sem_real, d.cheio_sem_real), (itens, itens, itens))
+        _, normal = _carga()
+        self.assertEqual(d.vol, normal[0].vol)          # o volume dos itens não muda
+        chave = CI.chave(d, cal(), ROTAS, EVENTUAIS, lambda r, por_ind, segs: por_ind)
+        self.assertIsNotNone(chave)
+
+    def test_pre_venda_atrasada_nao_tira_a_chave(self):
+        (d, avisos), _ = self._carga_lenta(lambda sel, f: f"{CM.DATA} eq {DIA}" in f)
+        self.assertIsNotNone(d, avisos)
+        self.assertTrue(d.pre.erro)
+        self.assertIn("TempoEsgotado", d.pre.erro)
+        self.assertFalse(d.cheio.erro)
+
+    def test_nucleo_atrasado_ainda_tira_a_chave(self):
+        (d, avisos), seg = self._carga_lenta(lambda sel, f: CM.META_COBERTURA in sel)
+        self.assertLess(seg, 2.5)
+        self.assertIsNone(d)
+        self.assertIn("passaram de", avisos[0])
+
     def test_threads_daemon(self):
         """Uma consulta presa não segura o fim do processo (ThreadPoolExecutor seguraria)."""
         c_ = cal()
