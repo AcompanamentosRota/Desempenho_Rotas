@@ -11,6 +11,7 @@ agrupador do próprio modelo (que são públicos e já estão em gerador/mapeame
 """
 import contextlib
 import io
+import json
 import math
 import sys
 import threading
@@ -831,6 +832,89 @@ class TestPayload(unittest.TestCase):
                                            "f": [[1234567.89, 2345678.9]] * len(CI.FAT)}
                              for i in range(250)})
         self.assertLess(len(serializar({M.CHAVE_CADERNO_ITENS: grande})), 1_000_000)
+
+
+class TestMantemPublicado(unittest.TestCase):
+    """A CADERNO_ITENS fora desta rodada (consulta presa no Datasphere) = fica a do payload publicado do MESMO
+    dia (16/12/2026; caderno_itens.manter_publicado)."""
+
+    @classmethod
+    def setUpClass(cls):
+        _, cls.pub = _payload()
+        _, cls.sem = _payload(falha_itens=True)
+        # o falha_itens derruba também as do caderno do vendedor (as consultas dele levam os itens)
+        cls.fora = (M.CHAVE_GERENTE_NOMES, M.CHAVE_CADERNO_CLIENTES)
+
+    def _atual(self):
+        return json.loads(serializar(self.sem))
+
+    def _pub(self):
+        return json.loads(serializar(self.pub))
+
+    def test_mesmo_dia_volta_a_chave_inteira_no_lugar_dela(self):
+        atual = self._atual()
+        self.assertNotIn(M.CHAVE_CADERNO_ITENS, atual)
+        avisos = CI.manter_publicado(atual, self._pub())
+        self.assertTrue(any("mantida a do payload publicado" in a for a in avisos), avisos)
+        esperado = {k: v for k, v in self._pub().items() if k not in self.fora}
+        # chaves, ORDEM e valores: CADERNO_ITENS, o fim da PRE_VENDA/MES_ANT_CHEIO e a COBERTOS_CADERNO
+        self.assertEqual(list(atual), list(esperado))
+        self.assertEqual(serializar(atual), serializar(esperado))
+        erros, _ = validar_payload(atual)
+        self.assertEqual(erros, [])
+
+    def test_chave_desta_rodada_presente_nada_muda(self):
+        atual = self._pub()
+        outro = self._pub()
+        outro[M.CHAVE_CADERNO_ITENS]["ROTAS"] = {}
+        self.assertEqual(CI.manter_publicado(atual, outro), [])
+        self.assertEqual(serializar(atual), serializar(self.pub))
+
+    def test_sem_publicado_nada_muda(self):
+        for pub in (None, {}, self._atual()):
+            atual = self._atual()
+            self.assertEqual(CI.manter_publicado(atual, pub), [])
+            self.assertEqual(serializar(atual), serializar(self.sem))
+
+    def test_outro_dia_nada_muda(self):
+        for campo, valor in (("DIA_HOJE", 99), ("DIA_SEMANA", "Domingo"), ("MES_LABEL", "Janeiro/27"),
+                             ("FECHAMENTO", True), ("DATA_ONTEM", "2000-01-01"), ("DIA_ONTEM", 98)):
+            atual, pub = self._atual(), self._pub()
+            pub[campo] = valor
+            avisos = CI.manter_publicado(atual, pub)
+            self.assertTrue(any("outro dia" in a and campo in a for a in avisos), (campo, avisos))
+            self.assertEqual(serializar(atual), serializar(self.sem), campo)
+
+    def test_outra_tabela_de_indice_nada_muda(self):
+        atual, pub = self._atual(), self._pub()
+        pub[M.CHAVE_CADERNO_ITENS]["IND_VOL"] = pub[M.CHAVE_CADERNO_ITENS]["IND_VOL"][:-1]
+        avisos = CI.manter_publicado(atual, pub)
+        self.assertTrue(any("outras tabelas de índice" in a for a in avisos), avisos)
+        self.assertEqual(serializar(atual), serializar(self.sem))
+
+    def test_rota_nova_fica_nula_e_rota_que_saiu_fica_fora(self):
+        atual, pub = self._atual(), self._pub()
+        rotas = list(pub[M.CHAVE_CADERNO_ITENS]["ROTAS"])
+        nova = rotas[0]
+        del pub[M.CHAVE_CADERNO_ITENS]["ROTAS"][nova]
+        pub[M.CHAVE_CADERNO_ITENS]["ROTAS"]["ZZZ"] = pub[M.CHAVE_CADERNO_ITENS]["ROTAS"][rotas[1]]
+        avisos = CI.manter_publicado(atual, pub)
+        self.assertTrue(any(nova in a for a in avisos), avisos)
+        r = atual[M.CHAVE_CADERNO_ITENS]["ROTAS"]
+        self.assertEqual(list(r), rotas)
+        self.assertNotIn("ZZZ", r)
+        self.assertEqual(r[nova], {"v": [None] * len(CI.VOL), "c": [None] * len(CI.COB), "f": [None] * len(CI.FAT)})
+
+    def test_pre_venda_de_outra_data_fica_sem_os_itens(self):
+        atual, pub = self._atual(), self._pub()
+        if M.CHAVE_PRE_VENDA not in atual:
+            self.skipTest("sintético sem PRE_VENDA")
+        pub[M.CHAVE_PRE_VENDA]["DATA"] = "2000-01-01"
+        antes = serializar(atual[M.CHAVE_PRE_VENDA])
+        avisos = CI.manter_publicado(atual, pub)
+        self.assertTrue(any(M.CHAVE_PRE_VENDA in a and "outro DATA" in a for a in avisos), avisos)
+        self.assertEqual(serializar(atual[M.CHAVE_PRE_VENDA]), antes)
+        self.assertIn(M.CHAVE_CADERNO_ITENS, atual)
 
 
 class TestValidacao(unittest.TestCase):

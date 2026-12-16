@@ -752,3 +752,104 @@ def acrescentar(pre: dict | None, cheio: dict | None, d: Dados, rotas: list[str]
             vals["c"] = list(vals["c"]) + [None if k not in ks or k in sem else len(cob.get(k, ()))
                                            for k in COB_AG]
     return avisos
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# A CADERNO_ITENS publicada no MESMO DIA fica no lugar da que faltou (16/12/2026)
+#
+# Uma única consulta do núcleo presa no Datasphere (medido com dado real em 16/12/2026: a `neg_mes`, que leva 7-18
+# s, ficou ~60 s sem resposta) tira a chave inteira, e com ela os cards dos itens nas abas de incentivo. Molde do
+# `online.manter_publicado`: se a chave desta rodada ficou fora e o payload publicado é do MESMO dia (mesmo
+# calendário) e traz a chave com as MESMAS tabelas de índice, ela fica, com aviso no log. Junto vão o fim das
+# tabelas da PRE_VENDA/MES_ANT_CHEIO (só com a mesma data/mês e as mesmas posições antigas) e a COBERTOS_CADERNO
+# (que sai da mesma carga). Nenhum número é recalculado: são os do publicado, de algumas horas antes. Rota nova
+# no payload = `null` nos itens; rota que saiu = fora. Outro dia, outro mês, fechamento diferente ou índice
+# diferente = nada é mantido (a chave fica fora, como antes).
+# ---------------------------------------------------------------------------------------------------------------
+MESMO_DIA = ("MES_LABEL", "FECHAMENTO", "DIA_HOJE", "DIA_ONTEM", "DATA_ONTEM", "DIA_SEMANA")
+
+# ordem das chaves opcionais do fim do payload (CLAUDE.md, "Ordem do fim do payload"): a chave mantida entra no
+# lugar dela, nunca no fim
+ORDEM_FIM = (M.CHAVE_MES_ANTERIOR, M.CHAVE_PRE_VENDA, M.CHAVE_MES_ANT_CHEIO, M.CHAVE_CADERNO_ITENS,
+             M.CHAVE_GERENTE_NOMES, M.CHAVE_CADERNO_CLIENTES, M.CHAVE_COBERTOS_CADERNO,
+             M.CHAVE_VOLUME_CLIENTE_ITENS)
+
+
+def _rotas_payload(p: dict) -> list[str]:
+    return [r for gc in p.get("DATA") or {} for sv in p["DATA"][gc] for r in p["DATA"][gc][sv]]
+
+
+def _insere(p: dict, chave: str, valor) -> None:
+    """Põe `chave` no payload na posição de ORDEM_FIM (antes da 1ª chave presente que vem depois dela)."""
+    depois = set(ORDEM_FIM[ORDEM_FIM.index(chave) + 1:])
+    itens = [(k, v) for k, v in p.items() if k != chave]
+    pos = next((i for i, (k, _) in enumerate(itens) if k in depois), len(itens))
+    itens.insert(pos, (chave, valor))
+    p.clear()
+    p.update(itens)
+
+
+def _cauda(atual: dict | None, pub: dict | None, igual: str, nome: str) -> str | None:
+    """Acrescenta ao `atual` (PRE_VENDA ou MES_ANT_CHEIO sem os itens) o fim das tabelas do publicado. Devolve
+    o aviso quando não dá (o `atual` fica como está)."""
+    if atual is None or pub is None:
+        return None
+    if atual.get(igual) != pub.get(igual):
+        return f"{nome}: o publicado é de outro {igual} ({pub.get(igual)} x {atual.get(igual)}); fica sem os itens"
+    nv, nc = len(atual["IND_VOL"]), len(atual["IND_COB"])
+    if (pub.get("IND_VOL") != list(atual["IND_VOL"]) + list(VOL)
+            or pub.get("IND_COB") != list(atual["IND_COB"]) + COB_AG):
+        return f"{nome}: tabelas de índice do publicado diferentes das de hoje; fica sem os itens"
+    rotas_pub = pub.get("ROTAS") or {}
+    for r, vals in atual["ROTAS"].items():
+        if vals is None:
+            continue
+        vp = rotas_pub.get(r) or {}
+        cauda_v = (vp.get("v") or [])[nv:]
+        cauda_c = (vp.get("c") or [])[nc:]
+        vals["v"] = list(vals["v"]) + (cauda_v if len(cauda_v) == len(VOL) else [None] * len(VOL))
+        vals["c"] = list(vals["c"]) + (cauda_c if len(cauda_c) == len(COB_AG) else [None] * len(COB_AG))
+    atual["IND_VOL"] = list(atual["IND_VOL"]) + list(VOL)
+    atual["IND_COB"] = list(atual["IND_COB"]) + COB_AG
+    return None
+
+
+def manter_publicado(payload: dict, publicado: dict | None) -> list[str]:
+    """Se a CADERNO_ITENS ficou fora desta rodada, põe a do payload publicado do MESMO dia (regras no bloco
+    acima). Mexe no `payload` no lugar e devolve os avisos; lista vazia = nada a fazer ou nada mantido sem
+    motivo a relatar."""
+    if M.CHAVE_CADERNO_ITENS in payload or not publicado:
+        return []
+    pub = publicado.get(M.CHAVE_CADERNO_ITENS)
+    if not pub:
+        return []
+    difere = [k for k in MESMO_DIA if payload.get(k) != publicado.get(k)]
+    if difere:
+        return [f"{M.CHAVE_CADERNO_ITENS} fora e o payload publicado é de outro dia ({', '.join(difere)}): "
+                "nada foi mantido"]
+    if (pub.get("IND_VOL") != list(VOL) or pub.get("IND_COB") != list(COB) or pub.get("IND_FAT") != list(FAT)
+            or pub.get("AGRUPADOR") != dict(M.AGRUPADORES_CADERNO_ITENS)):
+        return [f"{M.CHAVE_CADERNO_ITENS} fora e a publicada tem outras tabelas de índice: nada foi mantido"]
+    rotas = _rotas_payload(payload)
+    vazio = {"v": [None] * len(VOL), "c": [None] * len(COB), "f": [None] * len(FAT)}
+    rotas_pub = pub.get("ROTAS") or {}
+    novas = [r for r in rotas if r not in rotas_pub]
+    chave = {**{k: v for k, v in pub.items() if k != "ROTAS"},
+             "ROTAS": {r: rotas_pub[r] if r in rotas_pub else {k: list(v) for k, v in vazio.items()}
+                       for r in rotas}}
+    _insere(payload, M.CHAVE_CADERNO_ITENS, chave)
+    avisos = [f"{M.CHAVE_CADERNO_ITENS} desta rodada ficou fora: mantida a do payload publicado hoje "
+              f"({len(rotas)} rotas" + (f"; sem os itens nas rotas novas: {', '.join(novas)}" if novas else "")
+              + "). Os números dos itens são os da última rodada boa."]
+    for nome, igual in ((M.CHAVE_PRE_VENDA, "DATA"), (M.CHAVE_MES_ANT_CHEIO, "MES_LABEL")):
+        aviso = _cauda(payload.get(nome), publicado.get(nome), igual, nome)
+        if aviso:
+            avisos.append(aviso)
+    cob_pub = publicado.get(M.CHAVE_COBERTOS_CADERNO)
+    if M.CHAVE_COBERTOS_CADERNO not in payload and cob_pub:
+        cob = {r: cob_pub[r] for r in rotas if r in cob_pub}
+        if cob:
+            _insere(payload, M.CHAVE_COBERTOS_CADERNO, cob)
+            avisos.append(f"{M.CHAVE_COBERTOS_CADERNO} desta rodada ficou fora: mantida a do payload publicado "
+                          "hoje")
+    return avisos

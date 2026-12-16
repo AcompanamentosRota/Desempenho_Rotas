@@ -43,7 +43,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from gerador import calendario, fechamentos, fontes, por_gerencia, saida, validacao  # noqa: E402
+from gerador import caderno_itens, calendario, fechamentos, fontes, por_gerencia, saida, validacao  # noqa: E402
 from gerador.consulta import Consulta  # noqa: E402
 from gerador.online import do_publicado, manter_publicado, montar_online  # noqa: E402
 from gerador.payload import montar_payload, online_ks_tt  # noqa: E402
@@ -127,6 +127,15 @@ def main() -> int:
     if recarga:
         f.online = do_publicado(online_publicado, f.online)
     payload = None if args.so_online else montar_payload(f)
+    # CADERNO_ITENS fora desta rodada (consulta presa no Datasphere): fica a do payload publicado do MESMO dia,
+    # com aviso (caderno_itens.manter_publicado). Com --rota, nada.
+    if payload is not None and not args.rota:
+        try:
+            for a in caderno_itens.manter_publicado(payload, saida.ler(destino / "payload.json")):
+                log.warning("Aviso: %s", a)
+        except Exception as erro:  # noqa: BLE001
+            log.warning("%s: não deu para manter a publicada (%s); a rodada segue sem ela.",
+                        mapeamento.CHAVE_CADERNO_ITENS, erro)
     # KS TT do online pelo segmento do roster (com --so-online, o do payload já publicado) ou, fora dele, o da venda
     base = payload or saida.ler(destino / "payload.json")
     if args.so_online and not f.online.fechamento_mes:
