@@ -43,7 +43,7 @@ const {confereEvolucao, ABRE_TODAS} = require('./evolucao_invariantes.js');
 const ROT = require('./rotulos_invariantes.js');
 const {confereResumoTab} = require('./resumo_tab_invariantes.js');
 const CASC_INV = require('./cascata_invariantes.js');
-const {trocaHash, trocaLiberadas, digitaSenha, trocaNomes, SENHA_BO, trocaHashBo} = require('./senha_teste.js');
+const {trocaHash, trocaLiberadas, trocaRsBox, digitaSenha, trocaNomes, SENHA_BO, trocaHashBo} = require('./senha_teste.js');
 const BO_INV = require('./backoffice_invariantes.js');
 const CAD_INV = require('./caderno_invariantes.js');
 /* HTML da Executiva SEM o bloco "Prioridades de hoje" (#exPrio, 07/12/2026): os antes x depois comparam o resto da
@@ -95,10 +95,10 @@ const ESCALA_PC_CSS = (() => { const css = fs.readFileSync(path.join(FRONT, 'css
   const i = css.indexOf('/* ---------- PC mais compacto'), j = css.indexOf('/* fim do PC mais compacto');
   return i >= 0 && j > i ? css.slice(i, j) : ''; })();
 // tema = fundo da entrada guardado ('preta' | 'branca'; sem ele, o padrão); troca = {'/js/app.js': () => texto} (front antigo)
-async function abre(largura = 1440, tema, troca = {}){
+async function abre(largura = 1440, tema, troca = {}, {rsbox = true, altura = 1000} = {}){
   troca = comMoldePreMapa(troca);
   if(troca['/css/app.css']){ const css = troca['/css/app.css']; troca = {...troca, '/css/app.css': () => String(css()) + '\n' + ESCALA_PC_CSS}; }
-  const ctx = await browser.newContext({viewport: {width: largura, height: 1000}});
+  const ctx = await browser.newContext({viewport: {width: largura, height: altura}});
   const page = await ctx.newPage();
   if(tema) await page.addInitScript(t => { try { localStorage.setItem('drotas_entrada', t); } catch(e){} }, tema);
   const erros = [];
@@ -116,7 +116,8 @@ async function abre(largura = 1440, tema, troca = {}){
       ? await page.evaluate(() => typeof diaTrabalho === 'function' ? diaTrabalho() : '').catch(() => '') : '';
     if(dia) body = String(body).replace(/("updatedAt":")\d{4}-\d\d-\d\d(T)/, `$1${dia}$2`);
     // senha da Diretoria: hashes de teste; e todas as gerências liberadas na entrada (senha_teste.js)
-    if(url.pathname === '/js/config.js') body = trocaHashBo(trocaNomes(trocaLiberadas(trocaHash(body))));
+    // e a barra do Resumo de vendas de antes (rsbox: true = como os blocos antigos; 'config' = a do config.js)
+    if(url.pathname === '/js/config.js') body = trocaRsBox(trocaHashBo(trocaNomes(trocaLiberadas(trocaHash(body)))), rsbox);
     rota.fulfill({status: 200, contentType: TIPOS[path.extname(arq)] || 'application/octet-stream', body});
   });
   await page.route(/cdnjs\.cloudflare\.com/, r => r.abort());
@@ -5067,5 +5068,115 @@ describe('Análises na Gerência e na Supervisão, com dado real (KO, 11/12/2026
       await ctx.close();
     }
     console.log('# Análises (dado real), painel lateral:\n' + tab.map(l => '#   ' + l).join('\n'));
+  });
+});
+
+/* ---------- Resumo de vendas nas Análises com dado real (KO, 16/12/2026; README, "Resumo de vendas nas Análises") ----------
+   Diretoria, cada gerência (e grupo) e a 1ª supervisão de G2, AT e IT: colunas, cada célula do Volume recontada direto dos
+   JSONs (meta do dia = Σ metaDia das rotas, online = Σ do online.json) e "Bateram" = as células verdes; a barra de antes
+   escondida com o config.js de verdade; a folha inteira na tela em 1440x900, 1366x768 e 1280x720; o Back Office. Só
+   códigos e contagens no log. */
+const {LE_RV, rvVolume, rvFmt} = require('./resumo_vendas_invariantes.js');
+// gerências que só entram como grupo na caixa (CONFIG.GC_GRUPOS)
+const GRUPOS_REAL = new Set(['PA', 'DI', 'GU', 'PO', 'IT', 'MO', 'UR', 'RI']);
+describe('Resumo de vendas nas Análises com dado real (KO, 16/12/2026)', {skip: pular}, () => {
+  const vaiRv = async page => {
+    await page.click('.tab[data-g="ANALISES"]');
+    await page.waitForSelector('#ana .anaB');
+    if(await page.getAttribute('.anaB[data-ana="resvendas"]', 'aria-pressed') !== 'true') await page.click('.anaB[data-ana="resvendas"]');
+    await page.waitForSelector('#rvAna #rvFolha');
+  };
+  const confere = async (page, P, O, onde) => {
+    const e = await page.evaluate(() => escopoRv());
+    const C = await page.evaluate(e => RV.colunas(e).cols.map(c => ({cod: c.cod, rotas: c.rotas})), e);
+    const rotasDe = Object.fromEntries(C.map(c => [c.cod, c.rotas])), r = await page.evaluate(LE_RV);
+    assert.deepEqual(r.cols, C.map(c => c.cod), `${onde}: colunas`);
+    let n = 0, ok = 0;
+    for(const l of r.linhas.filter(l => l.b === 'vol')) for(const c of l.cels){
+      const x = rvVolume(P, O, l.k, rotasDe[c.cod]);
+      if(!x){ assert.equal(c.mdTxt, '—', onde); continue; }
+      assert.ok(Math.abs(+c.md - x.md) < 1e-6, `${onde} ${l.k} ${c.cod}: meta do dia`);
+      assert.ok(Math.abs(+c.onl - x.onl) < 1e-6, `${onde} ${l.k} ${c.cod}: online`);
+      assert.equal(c.onlTxt, rvFmt(x.onl), `${onde} ${l.k} ${c.cod}: online na tela`);
+      if(x.md > 1e-9){ const d = Math.round(x.onl - x.md);
+        assert.equal(c.dif, d ? (d > 0 ? '+' : '−') + rvFmt(Math.abs(d)) : '0', `${onde} ${l.k} ${c.cod}: Dif`); }
+      n++; if(c.cls === 'ok') ok++;
+    }
+    for(const [b, ct] of Object.entries(r.conta)) ct.forEach(({cod, x, n: nn}) => {
+      const cs = r.linhas.filter(l => l.b === b).flatMap(l => l.cels).filter(c => c.cod === cod && (c.cls === 'ok' || c.cls === 'no'));
+      assert.deepEqual([x, nn], [cs.filter(c => c.cls === 'ok').length, cs.length], `${onde} ${b} ${cod}`);
+    });
+    return {cols: r.cols.length, n, ok};
+  };
+
+  test('Diretoria, as gerências, os grupos e uma supervisão: colunas e células recontadas; a barra de antes escondida', async () => {
+    const {page, ctx, erros} = await abre(1440, undefined, {}, {rsbox: 'config', altura: 900});
+    const P = await page.evaluate(() => P), O = await page.evaluate(() => ONLINE), tab = [];
+    const casos = [{perfil: 'dir'}, ...P.GC_ATIVAS.filter(g => !GRUPOS_REAL.has(g)).map(gc => ({perfil: 'gc', gc})),
+      ...['IT+MO', 'PA+DI', 'GU+PO', 'UR+RI'].map(gc => ({perfil: 'gc', gc})),
+      ...[['G2', 'G2'], ['AT', 'AT'], ['IT+MO', 'IT']].map(([gc, g]) => ({perfil: 'sv', gc, sv: Object.keys(P.DATA[g]).sort()[0]}))];
+    for(const c of casos){
+      await entra(page, c);
+      await page.waitForFunction(() => !document.getElementById('entrada') || document.getElementById('entrada').hidden);
+      assert.equal(await page.evaluate(() => document.querySelector('.rsBox').hidden), true, `${JSON.stringify(c)}: barra de antes`);
+      await vaiRv(page);
+      const onde = c.perfil === 'dir' ? 'BAND' : c.sv || c.gc;
+      const x = await confere(page, P, O, onde);
+      tab.push(`${onde}: ${x.cols} colunas · ${x.n} células de volume · ${x.ok} verdes`);
+    }
+    console.log('# Resumo de vendas com dado real\n# ' + tab.join('\n# '));
+    assert.deepEqual(erros, []); await ctx.close();
+  });
+
+  test('a folha cabe na tela do PC (1440x900, 1366x768, 1280x720) nas três visões, com todos os blocos ligados', async () => {
+    const tab = [];
+    for(const [w, h] of [[1440, 900], [1366, 768], [1280, 720]]){
+      const {page, ctx, erros} = await abre(w, undefined, {}, {rsbox: 'config', altura: h});
+      for(const c of [{perfil: 'dir'}, {perfil: 'gc', gc: 'G2'}, {perfil: 'sv', gc: 'G2', sv: 'SV.G2.1'}]){
+        await entra(page, c);
+        await page.waitForFunction(() => document.getElementById('entrada').hidden);
+        await vaiRv(page);
+        for(const k of ['nn', 'tab', 'pb']) if(await page.$(`[data-rv-bl="${k}"][aria-pressed="false"]`)) await page.click(`[data-rv-bl="${k}"]`);
+        for(const modo of ['pessoa', 'rota', 'cons']){
+          await page.click(`[data-rv-modo="${modo}"]`);
+          await page.waitForFunction(m => RV.estado().modo === m, modo);
+          const g = await page.evaluate(() => { const f = document.getElementById('rvFolha').getBoundingClientRect(),
+            pc = document.querySelector('#rvAna .rvPalco').getBoundingClientRect();
+            return {b: f.bottom + scrollY, l: f.left, r: f.right, pl: pc.left, pr: pc.right, ih: innerHeight,
+              k: document.getElementById('rvFolha').dataset.escala}; });
+          const onde = `${w}x${h} ${c.sv || c.gc || 'BAND'} ${modo}`;
+          assert.ok(g.b <= g.ih + 1 && g.l >= g.pl - 1 && g.r <= g.pr + 1, `${onde}: fora da tela`);
+          tab.push(`${onde}: escala ${g.k}`);
+        }
+        // volta ao padrão para o próximo escopo
+        for(const k of ['nn', 'tab', 'pb']) if(await page.$(`[data-rv-bl="${k}"][aria-pressed="true"]`)) await page.click(`[data-rv-bl="${k}"]`);
+        await page.click('[data-rv-modo="pessoa"]');
+      }
+      assert.deepEqual(erros, []); await ctx.close();
+    }
+    console.log('# ' + tab.join('\n# '));
+  });
+
+  test('Back Office: a seção "Análises" com o Resumo de vendas, G2 e uma supervisão, células recontadas', async () => {
+    const {page, ctx, erros} = await abre(1440, undefined, {}, {rsbox: 'config', altura: 900});
+    const P = await page.evaluate(() => P), O = await page.evaluate(() => ONLINE);
+    await entra(page, {perfil: 'bo', gc: 'G2', tela: null});
+    await page.click('#bosMenu [data-tela="resvendas"]');
+    await page.waitForSelector('#bosCorpo #rvFolha');
+    const conf = async onde => {
+      const C = await page.evaluate(() => { const e = BOS.estado(); return RV.colunas(e.sv ? {nivel:'sv', gc:e.gc, sv:e.sv} : {nivel:'gc', gc:e.gc})
+        .cols.map(c => ({cod: c.cod, rotas: c.rotas})); });
+      const rotasDe = Object.fromEntries(C.map(c => [c.cod, c.rotas])), r = await page.evaluate(LE_RV);
+      assert.deepEqual(r.cols, C.map(c => c.cod), onde);
+      for(const l of r.linhas.filter(l => l.b === 'vol')) for(const c of l.cels){
+        const x = rvVolume(P, O, l.k, rotasDe[c.cod]); if(!x) continue;
+        assert.ok(Math.abs(+c.md - x.md) < 1e-6 && Math.abs(+c.onl - x.onl) < 1e-6, `${onde} ${l.k} ${c.cod}`);
+      }
+    };
+    await conf('BO G2');
+    await page.selectOption('#bosSv', 'SV.G2.1');
+    await page.waitForFunction(() => (document.querySelector('#rvFolha thead th.rvPes') || {}).dataset?.u === 'SV.G2.1');
+    await conf('BO SV.G2.1');
+    assert.deepEqual(erros, []); await ctx.close();
   });
 });

@@ -486,7 +486,9 @@ function render(){
   }
   encaixa($('abaTopo'));
   pintaRodape(visiveis, tot);
-  document.querySelector('.rsBox').hidden = perfil==='rota';     // perfil Rota: sem Resumo de vendas nem Painel de Ritmo
+  // perfil Rota: sem Resumo de vendas nem Painel de Ritmo; nos outros, só com CONFIG.RESUMO_NA_EXECUTIVA (false desde
+  // 16/12/2026: o Resumo de vendas novo está em Análises, resumo_vendas.js)
+  document.querySelector('.rsBox').hidden = perfil==='rota' || CONFIG.RESUMO_NA_EXECUTIVA===false;
   RS.pinta();
   RT.estado();                     // botão "Painel de ritmo": desabilitado no fechamento do mês
 }
@@ -515,7 +517,20 @@ function pintaRodape(visiveis, tot){
    O escopo do nível acima da Executiva (BAND/GC) não vale aqui. A página só existe enquanto aberta (#ana, montada aqui e
    removida ao sair); a tela e a gerência escolhidas ficam em ANA enquanto a página do navegador está aberta. */
 const ANALISES = 'ANALISES';
-const TELAS_ANA = [['semcompra', 'Análise sem compra'], ['fechamentos', 'Fechamentos'], ['estrutura', 'Estrutura comercial'], ['vz', 'Venda Zero']];
+const TELAS_ANA = [['semcompra', 'Análise sem compra'], ['fechamentos', 'Fechamentos'], ['estrutura', 'Estrutura comercial'], ['vz', 'Venda Zero'],
+  ['resvendas', 'Resumo de vendas']];
+/* Resumo de vendas (16/12/2026; resumo_vendas.js, RV): não é uma tela do Back Office para staff, então não passa pelo
+   BOS.analise. O escopo é o do painel, como o Resumo de vendas de antes (o filtro lateral): Diretoria = "Todas" (as
+   gerências) ou a do filtro; Gerência = a do acesso (grupo: o Total ou uma das duas) ou a supervisão do filtro;
+   Supervisão = a dela (travada). A faixa e o seletor de gerência das outras telas não valem aqui. */
+const temRv = () => typeof RV!=='undefined' && !!RV.monta;
+function escopoRv(){
+  const p = ACESSO.perfil;
+  if(p==='sv'){ const gc = membrosGc(ACESSO.gc).find(g=>DATA[g] && rotasNormais(g, ACESSO.sv).length) || ACESSO.gc;
+    return {nivel:'sv', gc, sv:ACESSO.sv}; }
+  if(p==='gc') return sel.sv && sel.sv!==SV_NEUTRA ? {nivel:'sv', gc:sel.gc, sv:sel.sv} : {nivel:'gc', gc:sel.gc};
+  return sel.dgc ? {nivel:'gc', gc:sel.dgc} : {nivel:'dir'};
+}
 const ANA = {tela:'semcompra', gc:''};
 const temAnalises = () => typeof BOS!=='undefined' && !!BOS.analise && !!ACESSO &&
   (ACESSO.perfil==='dir' ? sel.modo==='dir' : (ACESSO.perfil==='gc' || ACESSO.perfil==='sv') && sel.modo==='gc');
@@ -550,7 +565,8 @@ function pintaAnalises(){
     $('lista').after(el);
     el.innerHTML = `<div class="anaBarra" id="anaBarra"><h2 class="anaTit" id="anaTit">Análises</h2>`+
       `<div class="anaTelas" role="group" aria-label="Tela de análise">`+
-      TELAS_ANA.map(([k, t])=>`<button type="button" class="anaB" data-ana="${k}" aria-pressed="false">${esc(t)}</button>`).join('')+
+      TELAS_ANA.filter(([k])=>k!=='resvendas' || temRv())
+        .map(([k, t])=>`<button type="button" class="anaB" data-ana="${k}" aria-pressed="false">${esc(t)}</button>`).join('')+
       `</div><label class="anaGc" id="anaGcBox" hidden><span>Gerência</span><select id="anaGc"></select></label></div>`;
     el.querySelector('.anaTelas').onclick = ev => {
       const b = ev.target.closest('[data-ana]');
@@ -560,8 +576,20 @@ function pintaAnalises(){
     };
     $('anaGc').onchange = ev => { ANA.gc = ev.target.value; render(); };
   }
+  if(ANA.tela==='resvendas' && !temRv()) ANA.tela = TELAS_ANA[0][0];
   el.querySelectorAll('[data-ana]').forEach(b=>{
     const on = b.dataset.ana===ANA.tela; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  if(ANA.tela==='resvendas'){
+    // a faixa e o corpo das telas do Back Office saem; o Resumo de vendas desenha no #rvAna
+    if(typeof BOS!=='undefined' && BOS.analiseSai) BOS.analiseSai();
+    for(const id of ['bosFaixa', 'bosCorpo']){ const x = $(id); if(x) x.remove(); }
+    $('anaGcBox').hidden = true;
+    let rv = $('rvAna');
+    if(!rv){ rv = document.createElement('div'); rv.id = 'rvAna'; rv.className = 'rvAna'; el.appendChild(rv); }
+    RV.monta(rv, escopoRv());
+    return;
+  }
+  { const rv = $('rvAna'); if(rv) rv.remove(); }
   const {gc, sv, opcoes} = escopoAnalises(), todas = !!opcoes;
   $('anaGcBox').hidden = !todas;
   if(todas){

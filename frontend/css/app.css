@@ -2339,3 +2339,82 @@ body.cadSelAberto{overflow:hidden}
 .vzdGR:hover,.vzdGR:focus-visible{border-color:#111}
 @media (min-width:700px){ .vzdKs{grid-template-columns:repeat(5,minmax(0,1fr))} }
 /* fim da Venda Zero em painel */
+/* Resumo de vendas nas Análises (KO, 16/12/2026; resumo_vendas.js, RV; mockup aprovado pelo Fernandes): só .rv*.
+   A folha (.rvFolha) tem escala própria no escopo dela (--rv-fs-*, como o .rs-k do Resumo de antes e a página .rt-* do
+   Painel de Ritmo): ela é encolhida inteira por transform para caber na tela e vira PDF do jeito que está. */
+.rvBarra{display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap;min-width:0;background:var(--preto);color:#fff;border-radius:12px;padding:7px 8px}
+.rvGrp{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0}
+.rvRot{font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--topo-txt);margin:0 4px 0 2px;text-transform:uppercase}
+.rvB{font:inherit;font-size:12px;font-weight:600;line-height:1.3;white-space:nowrap;cursor:pointer;border:1px solid var(--escuro-borda2);
+  background:var(--escuro-2);color:#fff;border-radius:9px;padding:5px 9px}
+.rvB:hover{border-color:#fff}
+.rvB[aria-pressed="true"]{background:#fff;color:#111;border-color:#fff}
+.rvChk[aria-pressed="true"]::before{content:'✓ ';color:var(--verde)}
+.rvDiv{width:1px;align-self:stretch;background:var(--escuro-borda2)}
+.rvRota{display:inline-flex;min-width:0}
+.rvRota[hidden]{display:none}
+.rvRota select{font:inherit;font-size:12.5px;max-width:240px;border:1px solid var(--escuro-borda2);border-radius:9px;padding:5px 8px;background:var(--escuro-2);color:#fff}
+.rvPdf{margin-left:auto;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap;border:1px solid var(--vermelho);
+  background:var(--vermelho);color:#fff;border-radius:9px;padding:6px 12px}
+.rvPdf:disabled{opacity:.7;cursor:progress}
+.rvPalco{position:relative;overflow:hidden;min-width:0;margin-top:10px}
+.rvFolha{--rv-fs-marca:10px;--rv-fs-tit:26px;--rv-fs-sub:12.5px;--rv-fs-tag:12px;--rv-fs-th:11px;--rv-fs-sub-th:9.5px;--rv-fs-cel:12.5px;
+  --rv-fs-dif:11.5px;--rv-fs-bt:12.5px;--rv-fs-cv:9px;--rv-fs-rod:10.5px;--rv-fs-kl:11px;--rv-fs-kn:30px;--rv-fs-kx:11.5px;--rv-fs-h4:13.5px;
+  position:absolute;left:50%;top:0;width:max-content;transform-origin:top center;margin-left:0;translate:-50% 0;
+  background:#fff;color:var(--txt);border-radius:12px;box-shadow:0 2px 14px rgba(0,0,0,.12);padding:20px 24px 14px;
+  display:flex;flex-direction:column;gap:14px;font-family:var(--sans);font-variant-numeric:lining-nums tabular-nums}
+.rvCab{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;border-bottom:2px solid var(--tinta);padding-bottom:10px}
+.rvMarca{font-size:var(--rv-fs-marca);font-weight:800;letter-spacing:.14em;color:var(--tinta)}
+.rvTit{font-size:var(--rv-fs-tit);font-weight:700;margin:4px 0 0;letter-spacing:-.02em;line-height:1.1}
+.rvSub{font-size:var(--rv-fs-sub);color:var(--txt-apoio);margin-top:3px}
+.rvTags{display:flex;flex-direction:column;align-items:flex-end;gap:5px}
+.rvTag{font-size:var(--rv-fs-tag);font-weight:600;padding:3px 8px;border-radius:4px;white-space:nowrap}
+.rvTagOn{background:var(--verde);color:#fff}
+.rvTagOff{background:var(--ruim);color:#fff}
+.rvTagNd{background:var(--fundo-k);color:var(--txt-apoio)}
+.rvTagRit{background:var(--fundo-k);color:var(--tinta)}
+.rvTab{border-collapse:collapse;width:100%}
+.rvTab th,.rvTab td{padding:4px 5px;text-align:right;white-space:nowrap}
+.rvTab thead th{font-size:var(--rv-fs-th);font-weight:700;background:var(--fundo-k);color:var(--tinta);border-bottom:1px solid var(--linha);padding:5px;text-align:center}
+.rvTab thead th.rvFoco{background:var(--tinta);color:#fff}
+.rvTab thead th small{display:block;font-size:.82em;font-weight:600;opacity:.75}
+.rvTab .rvNm{text-align:left;padding-left:6px}
+.rvTab td.rvNm{font-size:var(--rv-fs-cel);font-weight:700;min-width:150px}
+.rvTab tbody tr+tr td{border-top:1px solid #f0f0f2}
+.rvCv{display:inline-block;font-size:var(--rv-fs-cv);font-weight:800;border:1px solid var(--linha);border-radius:4px;padding:0 3px;margin-left:5px;color:var(--txt-apoio);vertical-align:1px}
+.rvTabP td{padding:3px 4px;font-size:var(--rv-fs-cel)}
+.rvTabP td.rvMd{border-left:1px solid var(--linha)}
+.rvTabP td.rvDf{font-weight:700;font-size:var(--rv-fs-dif)}
+.rvTabP td.rvC0{background:#fafafa}
+.rvTabP thead tr.rvSubCab th{font-size:var(--rv-fs-sub-th);letter-spacing:.06em;text-transform:uppercase;color:var(--txt-apoio);background:#fafafa;padding:3px 4px;text-align:right}
+.rvTabP thead tr.rvSubCab th.rvFoco{background:#e4e4e8;color:var(--tinta)}
+.rvTabP th.rvPes{border-left:1px solid #fff}
+.rvTabP tr.rvBt td{font-size:var(--rv-fs-bt);font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:12px 6px 4px;border-top:0;background:#fff;text-align:left}
+.rvTabP tr.rvTot td{background:#fafafa;font-weight:800;font-size:12px}
+.rvTabP+.rvTabP{margin-top:6px}
+.rvOnl{display:inline-block;min-width:44px;text-align:right;padding:1px 6px;border-radius:5px;font-weight:800;color:var(--tinta);background:var(--fundo-k)}
+.rvOnl.ok{background:var(--verde);color:#fff}
+.rvOnl.no{background:var(--ruim);color:#fff}
+.rvBat{font-size:var(--rv-fs-dif);font-weight:700;color:var(--verdeE)}
+.rvFolha .neg{color:var(--vermelho2)}
+.rvFolha .pos{color:var(--verdeE)}
+.rvFolha .nd{color:var(--txt-apoio)}
+.rvKpis{display:grid;grid-template-columns:repeat(4,minmax(150px,1fr));gap:10px}
+.rvK{background:#fff;border:1px solid var(--borda-card);box-shadow:var(--sombra-card);border-radius:12px;padding:10px 14px}
+.rvK .l{font-size:var(--rv-fs-kl);font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--txt-apoio)}
+.rvK .n{font-family:var(--serif);font-size:var(--rv-fs-kn);font-weight:700;line-height:1.1;letter-spacing:-.01em}
+.rvK .x{font-size:var(--rv-fs-kx);color:var(--txt-apoio)}
+.rvK.ok{border-left:5px solid var(--verde);background:var(--menta)}
+.rvK.no{border-left:5px solid var(--ruim);background:var(--rosa)}
+.rvBlocos{display:grid;gap:14px 22px}
+.rvBlocos.rvDuas{grid-template-columns:repeat(2,minmax(0,1fr))}
+.rvBloco h4{font-size:var(--rv-fs-h4);font-weight:700;letter-spacing:.08em;text-transform:uppercase;margin:0 0 4px}
+.rvTabR td{font-size:13px}
+.rvTabR td.rvDf{font-weight:800}
+.rvRod{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:var(--rv-fs-rod);color:var(--txt-apoio);border-top:1px solid var(--linha);padding-top:8px}
+.rvPalcoPdf{position:fixed;left:-20000px;top:0}
+.rvPalcoPdf .rvFolha{position:static;translate:none;box-shadow:none;border-radius:0}
+@media (max-width:640px){
+  .rvPdf{margin-left:0}
+}
+/* fim do Resumo de vendas nas Análises */

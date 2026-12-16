@@ -13,6 +13,7 @@ desempenho/
 │   ├── js/app.js             painel (entrada por seleção, filtros, aba Executiva, cards, cascata, busca, Desempenho GDM)
 │   ├── js/resumo.js          "Resumo de vendas" + PDF
 │   ├── js/ritmo.js           "Painel de ritmo": PDF matinal só com dados reais
+│   ├── js/resumo_vendas.js   "Resumo de vendas" novo, nas Análises e no Back Office (por pessoa, rota, consolidado) + PDF
 │   ├── js/backoffice.js      Back Office: visões consolidadas por gerência e exportação para Excel
 │   ├── js/main.js            carga e atualização periódica dos JSONs
 │   ├── assets/ (ícones, logos da entrada; fonts/ = Inter local + OFL), manifest.webmanifest
@@ -1045,6 +1046,42 @@ comercial · Venda Zero** — e, abaixo, **a MESMA tela do Back Office para staf
   lateral nas 4 resoluções; antes x depois contra `69c4e8a`; 360/390/1000/1440 px) e o bloco "Análises na Gerência e na
   Supervisão, com dado real" do `conferencia_real.test.js`.
 
+### Resumo de vendas nas Análises (KO, 16/12/2026; mockup aprovado pelo Fernandes; só front)
+
+Para o supervisor mandar ao vendedor no meio e no fim do dia o andamento de hoje. `frontend/js/resumo_vendas.js` (global
+`RV`), CSS entre `/* Resumo de vendas nas Análises` e `/* fim do Resumo de vendas nas Análises */` no `app.css` (só `.rv*`).
+
+- **Onde**: botão "Resumo de vendas" no item "Análises" da Diretoria, da Gerência e da Supervisão (`TELAS_ANA`, `escopoRv`
+  no `app.js`: o escopo é o do filtro do painel — Diretoria "Todas" ou a gerência do filtro; Gerência = a do acesso, o grupo
+  no Total, ou a supervisão do filtro; Supervisão = a dela) e a seção nova "Análises" do menu do Back Office, antes das
+  Matinais (`backoffice_staff.js`, tela `resvendas`: a gerência do menu, a supervisão da faixa; fora do Excel).
+- **A barra de antes sai das abas**: `CONFIG.RESUMO_NA_EXECUTIVA` = `false` esconde a `.rsBox` ("Gerar resumo de vendas" /
+  "Painel de ritmo") em todos os perfis. O link `?resumo=` continua; o Painel de ritmo segue no Back Office (Matinais).
+  `true` traz a barra de volta. Os testes antigos servem o config.js com `true` (`trocaRsBox`, `senha_teste.js`).
+- **Três visões**: "Por <nível>" (uma pessoa por coluna, com o total do macro na 1ª: M.dia · Online · Dif; Diretoria em
+  faixas de 8 gerências; "Bateram a meta do dia" x/n por bloco), "Rota" (seletor de rota do macro; Meta | Real | Meta dia |
+  Online | Dif e quatro cartões) e "Consolidado <macro>" (o mesmo para todas as rotas do escopo). Colunas como o Resumo de
+  antes: gerência = total + supervisões visíveis (o total soma tudo, Neutraliza e virtuais inclusive); supervisão = total +
+  as rotas normais; grupo = total + as duas.
+- **Blocos** como o Resumo de antes: Volume, ICS GC (sem Venda Zero e Imperdoáveis), Novos Neg., Todos a Bordo (com a aba;
+  cada item nas rotas do `rotasInc`) e Prêmia Band (com a aba; itens da planilha). O último não desliga.
+- **Nenhum número novo**: cada célula é `metricas(k, rotas)` (painel) ou `metricasPb(it, rotas)` (itens da `CADERNO_ITENS`),
+  as mesmas da cascata e da caixa Online: Meta, Real, meta do dia (volume `metaDia`; cobertura `NUCLEO.metaDiaCobertura`;
+  R$ `mdFatPb`), Online de hoje e Dif = Online − Meta dia (crus, arredondado só no fim). Meta do dia batida (volume <= 0;
+  cobertura Real >= Meta) = "batida" e Dif "—"; volume em dia não útil e fechamento = "—". Cor do Online = a da caixa Online.
+  Faturamento B2B sem "R$" nas colunas (a marca R$ fica ao lado do nome do item, como V e C).
+- **Tag**: verde "Online até hh:mm" (hora do `online.json`), vermelha "Fechamento <mês>" no fechamento, cinza sem online de hoje.
+- **Cabe na tela**: a folha encolhe por `transform` para caber na largura e, no PC, na altura que sobra na janela (nunca
+  rola nem corta). Com todos os blocos ligados na Diretoria a folha fica pequena na tela (escala ~0,25 em 1280x720 com dado
+  real); o PDF sai no tamanho natural.
+- **PDF**: "Exportar PDF" = a folha como está, numa página do tamanho dela (html2canvas + jsPDF do `CONFIG.CDN`);
+  `Resumo_Vendas_<escopo ou rota>_<AAAAMMDD_hhmm do online>.pdf` (sem online, a data do payload).
+- **Testes**: Parte RV do `front.test.js` (barra escondida com o config.js de verdade; colunas e cada célula do Volume
+  recontadas direto dos JSONs, cobertura = a cascata; Rota e Consolidado; blocos; cabe na tela em 1440x900, 1366x768 e
+  1280x720 e sem rolagem lateral a 360/390 px; tag, fechamento e nome do PDF; Back Office) com
+  `frontend/tests/resumo_vendas_invariantes.js`, e o bloco "Resumo de vendas nas Análises com dado real" do
+  `conferencia_real.test.js` (Diretoria, as 12 opções da entrada, três supervisões e o Back Office).
+
 ### Online de outro dia (03/12/2026; só front)
 
 Em 03/12/2026 as rodadas de dados falharam desde cedo e o `online.json` publicado ficou com `updatedAt` = 02/12 16:00: o
@@ -1372,7 +1409,8 @@ Karen: **online cujo dia de trabalho não é o de hoje é tratado como "sem onli
   Água Mineral, Sucos, Ades e Powerade; Meta = META_EQPTO das geladeiras Total Ko. Tag e cor pela situação da
   geladeira (GIRO_STATUS_MES_ATUAL): Giro Zero = vermelho "Venda Zero · x geladeira(s)"; Baixo Giro = amarelo;
   Giro Ok = preto/verde; < 30 dias = cinza, quadrinho pela venda do mês. Rede soma as lojas com geladeira.
-- **Resumo de vendas**: segue o filtro; na Diretoria com "Todas as gerências", as 16 lado a lado em faixas de 8;
+- **Resumo de vendas** (o de antes, `resumo.js`; a barra no fim das abas só com `CONFIG.RESUMO_NA_EXECUTIVA`, desligada
+  desde 16/12/2026 — o novo está em "Resumo de vendas nas Análises"; o link `?resumo=` continua): segue o filtro; na Diretoria com "Todas as gerências", as 16 lado a lado em faixas de 8;
   com uma gerência no filtro, o resumo dela (gerência + supervisões); num grupo no Total, o total e as duas
   gerências lado a lado; no perfil Supervisão, o da supervisão (e
   das rotas dela); no perfil Rota, sem o botão. A placa ATENÇÃO existe, mas está desligada

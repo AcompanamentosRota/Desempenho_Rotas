@@ -13,7 +13,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {execFileSync, execSync} = require('node:child_process');
-const {SENHAS_TESTE, TEXTOS_HASH, SENHAS_ERRADAS, hashTeste, HASHES_TESTE, trocaHash, trocaLiberadas, digitaSenha,
+const {SENHAS_TESTE, TEXTOS_HASH, SENHAS_ERRADAS, hashTeste, HASHES_TESTE, trocaHash, trocaLiberadas, trocaRsBox, digitaSenha,
   NOMES_TESTE, trocaNomes, SENHA_BO, HASH_BO, trocaHashBo} = require('./senha_teste.js');
 // guarda das senhas (Parte AO e Parte I): nenhum texto do repositório, nem da tela, pode ser uma senha da Diretoria
 const {senhasNoTexto, varre: varreSenhas, DIRS: DIRS_GUARDA, N_GRAMAS: N_GRAMAS_GUARDA,
@@ -518,7 +518,7 @@ let TROCA_PADRAO = {};
 const comTrocaPadrao = troca => { before(() => { TROCA_PADRAO = troca; }); after(() => { TROCA_PADRAO = {}; }); };
 async function abre(nome, {armazenado = {}, largura = 1200, altura = 1000, entrar = 'gc', busca = '', fuso, antes,
                            troca = {}, toque = false, aba = 'ICS_GC', liberadas = null, nomes = {}, onlineCru = false,
-                           nega = []} = {}){
+                           nega = [], rsbox = true} = {}){
   // toque = tela de toque (page.tap; os ponteiros chegam como pointerType 'touch')
   const ctx = await browser.newContext({viewport: {width: largura, height: altura}, ...(fuso ? {timezoneId: fuso} : {}),
                                         ...(toque ? {hasTouch: true} : {})});
@@ -543,7 +543,8 @@ async function abre(nome, {armazenado = {}, largura = 1200, altura = 1000, entra
       corpo = hojeNoOnline(corpo, await diaDaPagina(page).catch(() => null));
     // senhas (Diretoria e Back Office): o config.js servido leva os hashes das senhas de teste (senha_teste.js), nunca
     // as reais; e as gerências liberadas na entrada de `liberadas`
-    if(url.pathname === '/js/config.js') corpo = trocaHashBo(trocaNomes(trocaLiberadas(trocaHash(corpo), liberadas), nomes));
+    // e a barra do Resumo de vendas de antes no fim das abas (`rsbox`, padrão true; 'config' = a do config.js)
+    if(url.pathname === '/js/config.js') corpo = trocaRsBox(trocaHashBo(trocaNomes(trocaLiberadas(trocaHash(corpo), liberadas), nomes)), rsbox);
     rota.fulfill({status: 200, contentType: TIPOS[path.extname(arq)] || 'application/octet-stream', body: corpo});
   });
   // bibliotecas do PDF (CDN) não são usadas nos testes
@@ -624,6 +625,8 @@ async function menuBoHtml(page, antigo, semFech = false){
     const m = document.getElementById('bosMenu').cloneNode(true), it = k => m.querySelector(`[data-tela="${k}"]`);
     // o item "Painel de ritmo" das Matinais (14/12/2026) e o title do filtro da gerência, que mudou com ele
     if(it('ritmo')) it('ritmo').remove();
+    // a seção "Análises" com o Resumo de vendas (16/12/2026): o front de antes não a tem
+    [...m.querySelectorAll('.bosMSec')].filter(s => s.querySelector('[data-tela="resvendas"]')).forEach(s => s.remove());
     const gs = m.querySelector('#bosGcMenu'); if(gs) gs.removeAttribute('title');
     const t = it('tabela'), sec = antigo && t && t.closest('.bosMSec');
     if(sec){
@@ -15313,7 +15316,8 @@ describe('Parte AT — Back Office para staff', {skip: pular}, () => {
     await page.waitForFunction(t => BOS.estado().tela === t, t); };
   // a seção "Fechamentos" (Etapa B, 08/12/2026; Parte BF) entra depois de Volume
   // a seção "Matinais" (14/12/2026) entra no fim, no lugar de "Já existentes": Caderno, Painel de ritmo, Análise sem compra e Venda Zero
-  const SECOES = ['Visão geral', 'Clientes', 'Volume', 'Fechamentos', 'Coberturas', 'Outros', 'Matinais'];
+  // 'Análises' = o Resumo de vendas (16/12/2026; Parte RV), logo antes das Matinais
+  const SECOES = ['Visão geral', 'Clientes', 'Volume', 'Fechamentos', 'Coberturas', 'Outros', 'Análises', 'Matinais'];
   const MATRIZ_GCS_AT = ['G1', 'G2', 'G3'];
 
   test('(1) a senha abre direto no Resumo; menu com as seções e as telas na ordem e os números da recontagem', async () => {
@@ -15327,7 +15331,7 @@ describe('Parte AT — Back Office para staff', {skip: pular}, () => {
       gc: BOS.estado().gc, topo: !!document.querySelector('.boTopo').offsetParent, faixa: !!document.getElementById('bosFaixa').offsetParent}));
     assert.deepEqual(m.secs, SECOES);
     assert.deepEqual(m.itens.map(i => i[0]), ['resumo', 'base', 'tendencia', 'dim', 'evolucao', 'fechamentos', 'ics', 'nn', 'tab',
-      'estrutura', 'caderno', 'ritmo', 'semcompra', 'vz']);
+      'estrutura', 'resvendas', 'caderno', 'ritmo', 'semcompra', 'vz']);
     assert.deepEqual([m.on, m.cur, m.tit], ['resumo', 'resumo', 'Resumo da gerência']);
     assert.equal(m.marca, 'Comercial Bandeirantes');
     assert.equal(m.cred, await page.evaluate(() => CONFIG.CREDITOS));
@@ -15514,7 +15518,8 @@ describe('Parte AT — Back Office para staff', {skip: pular}, () => {
      menu valem (as páginas de cada gerência do grupo, na ordem, sem somar); supervisão e rota da faixa também. */
   test('(7b) Painel de ritmo nas Matinais: tela própria, sem o botão nas outras, MATRIZ e pares valendo', async () => {
     const {page, ctx, erros} = await abreBo('vol5');
-    const telas = await page.evaluate(() => BOS.TELAS.filter(t => t.k !== 'ritmo' && !t.nativa && !t.fora).map(t => t.k));
+    // o Resumo de vendas (Parte RV) tem o PDF próprio e não leva o Excel na faixa
+    const telas = await page.evaluate(() => BOS.TELAS.filter(t => t.k !== 'ritmo' && t.k !== 'resvendas' && !t.nativa && !t.fora).map(t => t.k));
     for(const t of telas){ await vai(page, t); assert.equal(await page.$('#bosRitmo'), null, `${t}: sem o botão do Painel de ritmo`);
       assert.ok(await page.$('#bosXlsx'), `${t}: Exportar Excel continua`); }
     await vai(page, 'ritmo');
@@ -19450,5 +19455,254 @@ describe('Parte GC — arquivo por gerência no front (Etapa B)', {skip: pular |
     assert.equal((await fonteGc(page)).gc, 'G2');
     assert.deepEqual(erros, []);
     await ctx.close();
+  });
+});
+
+/* ---------- Parte RV: Resumo de vendas nas Análises e no Back Office (KO, 16/12/2026; resumo_vendas.js) ----------
+   README, "Resumo de vendas nas Análises". A barra de antes (.rsBox: "Gerar resumo de vendas" / "Painel de ritmo") sai
+   das abas com o config.js de verdade (CONFIG.RESUMO_NA_EXECUTIVA false; os outros testes a servem com true). O Resumo
+   novo mora no item "Análises" (Diretoria, Gerência, Supervisão) e na seção "Análises" do menu do Back Office. Nenhum
+   número novo: aqui cada célula é RECONTADA direto dos JSONs (meta do dia do volume = Σ metaDia das rotas; online =
+   Σ do online.json por rota), e a meta do dia da cobertura é a da cascata (metricas, a mesma conta da caixa Online). */
+async function vaiRv(page){
+  await vaiAnalises(page);
+  if(await page.getAttribute('.anaB[data-ana="resvendas"]', 'aria-pressed') !== 'true') await page.click('.anaB[data-ana="resvendas"]');
+  await page.waitForSelector('#rvAna #rvFolha');
+}
+const {LE_RV, rvNo, rvVolume, rvOnlCob, rvFmt} = require('./resumo_vendas_invariantes.js');
+
+describe('Parte RV — Resumo de vendas nas Análises e no Back Office', {skip: pular}, () => {
+  test('(1) a barra de antes some das abas da Diretoria, da Gerência e da Supervisão com o config.js de verdade; com true, volta', async () => {
+    for(const entrar of ['dir', {perfil: 'gc', gc: 'G2'}, {perfil: 'sv', gc: 'G2', sv: '1'}]){
+      for(const [rsbox, oculta] of [['config', true], [true, false]]){
+        const {page, ctx, erros} = await abre('prio', {entrar, aba: null, largura: 1440, altura: 900, rsbox});
+        assert.equal(await page.evaluate(() => CONFIG.RESUMO_NA_EXECUTIVA), rsbox === 'config' ? false : true);
+        for(const aba of ['EXEC', 'VOLUME', 'ICS_GC']){
+          await vaiAba(page, aba);
+          assert.equal(await page.evaluate(() => document.querySelector('.rsBox').hidden), oculta, `${JSON.stringify(entrar)} ${aba} rsbox=${rsbox}`);
+        }
+        // o link ?resumo= não depende da barra: RS continua carregado
+        assert.equal(await page.evaluate(() => typeof RS.pinta), 'function');
+        assert.deepEqual(erros, []); await ctx.close();
+      }
+    }
+  });
+
+  test('(2) "Por <nível>": colunas e cada célula do Volume recontadas dos JSONs; cobertura = a cascata; "Bateram" = as células verdes', async () => {
+    const casos = [['dir', ''], [{perfil: 'gc', gc: 'G2'}, ''], [{perfil: 'gc', gc: 'IT+MO'}, ''], [{perfil: 'sv', gc: 'G2', sv: '1'}, '']];
+    let n = 0;
+    for(const [entrar] of casos){
+      const {page, ctx, erros} = await abre('prio', {entrar, aba: null, largura: 1440, altura: 900, rsbox: 'config'});
+      await vaiRv(page);
+      const P = await page.evaluate(() => P), O = await page.evaluate(() => ONLINE);
+      // colunas esperadas, do payload
+      const ac = await page.evaluate(() => ACESSO), ord = (a, b) => a.localeCompare(b, 'pt-BR', {numeric: true});
+      const rotasGc = g => Object.values(P.DATA[g]).flatMap(o => Object.keys(o));
+      const normal = r => !(P.NEUTRALIZA_ROTAS || []).includes(r) && !(P.VIRTUAIS_ROTAS || []).includes(r);
+      let esp;
+      if(ac.perfil === 'dir') esp = ['BAND', ...P.GC_ATIVAS.map(g => 'GC.' + g)];
+      else if(ac.perfil === 'sv') esp = [ac.sv, ...Object.keys(P.DATA[ac.gc][ac.sv]).filter(normal).sort(ord)];
+      else if(ac.gc.includes('+')) esp = ['GC.' + ac.gc.split('+').join(' + GC.'), ...ac.gc.split('+').filter(g => P.DATA[g]).map(g => 'GC.' + g)];
+      else esp = ['GC.' + ac.gc, ...Object.keys(P.DATA[ac.gc]).filter(s => Object.keys(P.DATA[ac.gc][s]).some(normal)).sort(ord)];
+      const r = await page.evaluate(LE_RV);
+      assert.deepEqual(r.cols, esp, `${JSON.stringify(entrar)}: colunas`);
+      const C = await page.evaluate(e => RV.colunas(e).cols.map(c => ({cod: c.cod, rotas: c.rotas})), await page.evaluate(() => escopoRv()));
+      // o total soma tudo: Diretoria = todas as rotas; gerência/grupo = todas as rotas dela(s); supervisão = as normais
+      const tot = ac.perfil === 'dir' ? P.GC_ATIVAS.flatMap(rotasGc) : ac.perfil === 'sv' ? esp.slice(1)
+        : ac.gc.split('+').filter(g => P.DATA[g]).flatMap(rotasGc);
+      assert.deepEqual([...C[0].rotas].sort(), [...tot].sort(), `${JSON.stringify(entrar)}: rotas do total`);
+      const rotasDe = Object.fromEntries(C.map(c => [c.cod, c.rotas]));
+      for(const l of r.linhas.filter(l => l.b === 'vol')){
+        l.cels.forEach(c => {
+          const cod = c.cod, e = rvVolume(P, O, l.k, rotasDe[cod]);
+          const onde = `${JSON.stringify(entrar)} ${l.k} ${cod}`;
+          if(!e){ assert.equal(c.mdTxt, '—', onde); return; }
+          assert.ok(Math.abs(+c.md - e.md) < 1e-6, `${onde}: meta do dia ${c.md} x ${e.md}`);
+          assert.ok(Math.abs(+c.onl - e.onl) < 1e-6, `${onde}: online ${c.onl} x ${e.onl}`);
+          assert.equal(c.onlTxt, rvFmt(e.onl), `${onde}: online na tela`);
+          if(e.md <= 1e-9){ assert.equal(c.mdTxt, 'batida', onde); assert.equal(c.dif, '—', onde); assert.equal(c.cls, 'ok', onde); }
+          else {
+            assert.equal(c.mdTxt, rvFmt(e.md), `${onde}: M.dia`);
+            const d = Math.round(e.onl - e.md);
+            assert.equal(c.dif, d ? (d > 0 ? '+' : '−') + rvFmt(Math.abs(d)) : '0', `${onde}: Dif`);
+            assert.equal(c.cls, e.onl >= e.md ? 'ok' : 'no', `${onde}: cor`);
+          }
+          n++;
+        });
+      }
+      // coberturas: as mesmas contas da cascata (metricas) e o online recontado do online.json
+      const cob = r.linhas.filter(l => l.b === 'ics');
+      assert.ok(cob.length, 'bloco ICS GC ligado por padrão');
+      for(const l of cob) for(const c of l.cels){
+        if(c.u == null) continue;
+        const m = await page.evaluate(([k, rs]) => { const x = metricas(k, rs); return x && {md: x.md, onl: x.onl}; }, [l.k, rotasDe[c.cod]]);
+        assert.equal(+c.md, m.md, `${l.k} ${c.cod}: meta do dia = a da cascata`);
+        assert.equal(+c.onl, rvOnlCob(O, l.k, rotasDe[c.cod]), `${l.k} ${c.cod}: online recontado`);
+      }
+      // "Bateram a meta do dia" = as células verdes / as que têm cor
+      for(const [b, ct] of Object.entries(r.conta)) ct.forEach(({cod, x, n: nn}) => {
+        const cs = r.linhas.filter(l => l.b === b).flatMap(l => l.cels).filter(c => c.cod === cod && (c.cls === 'ok' || c.cls === 'no'));
+        assert.deepEqual([x, nn], [cs.filter(c => c.cls === 'ok').length, cs.length], `${b} ${cod}`);
+      });
+      assert.deepEqual(erros, []); await ctx.close();
+    }
+    console.log(`# Resumo de vendas: ${n} células do Volume recontadas dos JSONs`);
+  });
+
+  test('(3) "Rota" e "Consolidado": Meta | Real | Meta dia | Online | Dif recontados; o Consolidado = a 1ª coluna da visão por pessoa', async () => {
+    const {page, ctx, erros} = await abre('prio', {entrar: {perfil: 'gc', gc: 'G2'}, aba: null, largura: 1440, altura: 900, rsbox: 'config'});
+    await vaiRv(page);
+    const P = await page.evaluate(() => P), O = await page.evaluate(() => ONLINE);
+    const pessoa = await page.evaluate(LE_RV);
+    const leR = () => page.evaluate(() => [...document.querySelectorAll('#rvFolha .rvBloco')].map(b => ({b: b.dataset.b,
+      linhas: [...b.querySelectorAll('tbody tr')].map(tr => ({k: tr.dataset.k, meta: +tr.dataset.meta, real: +tr.dataset.real,
+        md: tr.dataset.md, onl: tr.dataset.onl, tds: [...tr.querySelectorAll('td')].map(t => t.textContent)}))})));
+    await page.click('[data-rv-modo="rota"]');
+    await page.waitForSelector('#rvRota');
+    const rotas = await page.$$eval('#rvRota option', os => os.map(o => o.value));
+    assert.ok(rotas.length > 1);
+    for(const rota of rotas.slice(0, 3)){
+      await page.selectOption('#rvRota', rota);
+      await page.waitForFunction(r => RV.estado().rota === r && document.getElementById('rvFolha').textContent.includes('Rota ' + r), rota);
+      const bl = await leR();
+      const vol = bl.find(b => b.b === 'vol');
+      for(const l of vol.linhas){
+        const b = rvNo(P, rota).indicators[l.k], e = rvVolume(P, O, l.k, [rota]);
+        assert.ok(Math.abs(l.meta - b.meta) < 1e-6 && Math.abs(l.real - b.real) < 1e-6, `${rota} ${l.k}: meta e real`);
+        assert.deepEqual(l.tds.slice(1, 3), [rvFmt(b.meta), rvFmt(b.real)], `${rota} ${l.k}: Meta e Real na tela`);
+        assert.ok(Math.abs(+l.onl - e.onl) < 1e-6, `${rota} ${l.k}: online`);
+      }
+      // KPI "Meta do dia · volume" = Σ da meta do dia dos 5 macros (as batidas contam 0)
+      const k = await page.evaluate(() => document.querySelector('#rvFolha .rvK .n').textContent);
+      const somaMd = vol.linhas.reduce((a, l) => a + Math.max(0, +l.md || 0), 0);
+      assert.equal(k, rvFmt(somaMd), `${rota}: KPI meta do dia`);
+    }
+    await page.click('[data-rv-modo="cons"]');
+    await page.waitForFunction(() => RV.estado().modo === 'cons');
+    const cons = await leR();
+    for(const b of cons) for(const l of b.linhas){
+      const p0 = pessoa.linhas.find(x => x.b === b.b && x.k === l.k && x.cels[0].cod === 'GC.G2');
+      if(!p0 || p0.cels[0].u == null) continue;
+      assert.equal(l.md, p0.cels[0].md, `${l.k}: meta do dia do consolidado = total da visão por pessoa`);
+      assert.equal(l.onl, p0.cels[0].onl, `${l.k}: online do consolidado = total`);
+    }
+    assert.deepEqual(erros, []); await ctx.close();
+  });
+
+  test('(4) blocos: ligam e desligam como o Resumo de antes, o último não desliga; Todos a Bordo e Prêmia Band com a aba', async () => {
+    const {page, ctx, erros} = await abre('pb', {entrar: {perfil: 'gc', gc: 'G1'}, aba: null, largura: 1440, altura: 900, rsbox: 'config'});
+    await vaiRv(page);
+    const blocos = () => page.$$eval('#rvFolha tbody[data-b]', ts => ts.map(t => t.dataset.b));
+    assert.deepEqual(await blocos(), ['vol', 'ics']);
+    assert.deepEqual(await page.$$eval('[data-rv-bl]', bs => bs.map(b => b.dataset.rvBl)), ['vol', 'ics', 'nn', 'tab', 'pb']);
+    for(const k of ['nn', 'tab', 'pb']) await page.click(`[data-rv-bl="${k}"]`);
+    assert.deepEqual(await blocos(), ['vol', 'ics', 'nn', 'tab', 'pb']);
+    // B2B em R$: sem o "R$" nas colunas, só a marca ao lado do nome
+    const b2b = await page.evaluate(() => [...document.querySelectorAll('#rvFolha tbody[data-b="pb"] tr[data-k]')]
+      .filter(tr => tr.querySelector('.rvCv') && tr.querySelector('.rvCv').textContent === 'R$')
+      .map(tr => [...tr.querySelectorAll('td')].slice(1).map(t => t.textContent).join('|')));
+    assert.ok(b2b.length, 'linha do B2B em R$');
+    for(const t of b2b) assert.ok(!t.includes('R$'), 'sem R$ nos valores');
+    for(const k of ['vol', 'ics', 'nn', 'tab']) await page.click(`[data-rv-bl="${k}"]`);
+    assert.deepEqual(await blocos(), ['pb']);
+    await page.click('[data-rv-bl="pb"]');
+    assert.deepEqual(await blocos(), ['pb'], 'o último bloco não desliga');
+    assert.equal(await page.textContent('#rvAviso'), 'Deixe pelo menos um bloco ligado.');
+    assert.deepEqual(erros, []); await ctx.close();
+    // sem a aba Todos a Bordo: sem o botão
+    const s = await abre('prio', {entrar: {perfil: 'gc', gc: 'G2'}, aba: null, largura: 1440, altura: 900, rsbox: 'config',
+      troca: {'/js/config.js': t => t.replace('INCENTIVO_ATIVO: true', 'INCENTIVO_ATIVO: false')}});
+    await vaiRv(s.page);
+    assert.equal(await s.page.$('[data-rv-bl="tab"]'), null);
+    assert.deepEqual(s.erros, []); await s.ctx.close();
+  });
+
+  test('(5) a folha cabe na tela do PC sem rolar e sem cortar (1440x900, 1366x768, 1280x720); no celular, sem rolagem lateral', async () => {
+    const tab = [];
+    for(const [largura, altura] of [[1440, 900], [1366, 768], [1280, 720], [390, 844], [360, 740]]){
+      for(const entrar of ['dir', {perfil: 'gc', gc: 'G2'}, {perfil: 'sv', gc: 'G2', sv: '1'}]){
+        const {page, ctx, erros} = await abre('prio', {entrar, aba: null, largura, altura, rsbox: 'config'});
+        await vaiRv(page);
+        for(const modo of ['pessoa', 'rota', 'cons']){
+          await page.click(`[data-rv-modo="${modo}"]`);
+          await page.waitForFunction(m => RV.estado().modo === m, modo);
+          await page.waitForTimeout(50);
+          const g = await page.evaluate(() => { const f = document.getElementById('rvFolha').getBoundingClientRect(),
+            pc = document.querySelector('#rvAna .rvPalco').getBoundingClientRect();
+            return {top: f.top + scrollY, bottom: f.bottom + scrollY, left: f.left, right: f.right, pl: pc.left, pr: pc.right,
+              sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, ih: innerHeight,
+              k: +document.getElementById('rvFolha').dataset.escala}; });
+          const onde = `${largura}x${altura} ${JSON.stringify(entrar)} ${modo}`;
+          assert.ok(g.left >= g.pl - 1 && g.right <= g.pr + 1, `${onde}: cabe na largura`);
+          assert.ok(g.sw <= g.cw, `${onde}: rolagem lateral`);
+          if(largura >= 1000) assert.ok(g.bottom <= g.ih + 1, `${onde}: a folha passa da tela (${Math.round(g.bottom)} > ${g.ih})`);
+          tab.push(`${onde} escala ${g.k}`);
+        }
+        assert.deepEqual(erros, []); await ctx.close();
+      }
+    }
+    console.log('# ' + tab.join('\n# '));
+  });
+
+  test('(6) tag do online e fechamento; o nome do PDF; sem as bibliotecas, "Sem conexão para gerar o PDF"', async () => {
+    const {page, ctx, erros} = await abre('prio', {entrar: {perfil: 'sv', gc: 'G2', sv: '1'}, aba: null, largura: 1440, altura: 900, rsbox: 'config'});
+    await vaiRv(page);
+    const u = await page.evaluate(() => ONLINE.updatedAt);
+    assert.equal(await page.textContent('#rvFolha .rvTagOn'), `Online até ${u.slice(11, 16)}`);
+    assert.equal(await page.$('#rvFolha .rvTagOff'), null);
+    const nome = await page.evaluate(() => RV.nomeArq(RV.colunas(escopoRv())));
+    assert.equal(nome, `Resumo_Vendas_${await page.evaluate(() => ACESSO.sv)}_${u.slice(0, 10).replace(/-/g, '')}_${u.slice(11, 16).replace(':', '')}.pdf`);
+    await page.click('#rvPdf');
+    await page.waitForFunction(() => document.getElementById('rvAviso').textContent !== '');
+    assert.equal(await page.textContent('#rvAviso'), 'Sem conexão para gerar o PDF');
+    assert.deepEqual(erros.filter(e => !/cdnjs|ERR_FAILED|Failed to load/.test(e)), []); await ctx.close();
+    const f = await abre('priofech', {entrar: {perfil: 'gc', gc: 'G2'}, aba: null, largura: 1440, altura: 900, rsbox: 'config'});
+    await vaiRv(f.page);
+    const mes = await f.page.evaluate(() => P.MES_LABEL);
+    assert.equal(await f.page.textContent('#rvFolha .rvTagOff'), `Fechamento ${mes}`);
+    // no fechamento não há meta do dia: M.dia "—" e nenhuma célula colorida
+    const r = await f.page.evaluate(LE_RV);
+    for(const l of r.linhas) for(const c of l.cels){ assert.ok(c.mdTxt === '—', `${l.k}: M.dia no fechamento`); assert.ok(!['ok', 'no'].includes(c.cls)); }
+    assert.deepEqual(f.erros, []); await f.ctx.close();
+  });
+
+  test('(7) Back Office: seção "Análises" com o Resumo de vendas, antes das Matinais; supervisão pela faixa; fora do Excel', async () => {
+    const {page, ctx, erros} = await abre('prio', {entrar: {perfil: 'bo', gc: 'G2', tela: null}, aba: null, largura: 1440, altura: 900, rsbox: 'config'});
+    const secs = await page.$$eval('#bosMenu .bosMSec', ss => ss.map(s => [s.querySelector('.bosMSecT').textContent,
+      [...s.querySelectorAll('[data-tela]')].map(b => b.dataset.tela)]));
+    const i = secs.findIndex(s => s[0] === 'Análises');
+    assert.ok(i >= 0, 'seção Análises');
+    assert.deepEqual(secs[i][1], ['resvendas']);
+    assert.equal(secs[i + 1][0], 'Matinais', 'logo antes das Matinais');
+    await page.click('#bosMenu [data-tela="resvendas"]');
+    await page.waitForSelector('#bosCorpo #rvFolha');
+    assert.equal(await page.$('#bosXlsx'), null, 'sem o Excel na faixa');
+    assert.equal(await page.isDisabled('#bosRota'), true, 'a rota se escolhe no resumo');
+    const cols = () => page.evaluate(LE_RV).then(r => r.cols);
+    const P = await page.evaluate(() => P);
+    assert.equal((await cols())[0], 'GC.G2');
+    const sv = Object.keys(P.DATA.G2).sort()[0];
+    await page.selectOption('#bosSv', sv);
+    await page.waitForFunction(s => (document.querySelector('#rvFolha thead th.rvPes') || {}).dataset?.u === s, sv);
+    assert.equal((await cols())[0], sv);
+    // o "Exportar tudo" não leva o Resumo de vendas
+    assert.ok(!(await page.evaluate(() => BOS.abasDe(true).map(a => a.tela))).includes('resvendas'));
+    // de volta a outra tela: a faixa volta com o Excel
+    await page.click('#bosMenu [data-tela="base"]');
+    await prontaTela(page, 'base');
+    assert.ok(await page.$('#bosXlsx'));
+    assert.deepEqual(erros, []); await ctx.close();
+  });
+
+  test('(8) Análises: as outras telas seguem iguais depois de abrir o Resumo de vendas (a faixa volta)', async () => {
+    const {page, ctx, erros} = await abre('prio', {entrar: {perfil: 'gc', gc: 'G2'}, aba: null, largura: 1440, altura: 900, rsbox: 'config'});
+    await vaiAnalises(page, 'semcompra');
+    const antes = await page.evaluate(LE_TELA_ANA);
+    await vaiRv(page);
+    assert.equal(await page.$('#bosFaixa'), null);
+    await vaiAnalises(page, 'semcompra');
+    assert.equal(await page.$('#rvAna'), null);
+    assert.deepEqual(await page.evaluate(LE_TELA_ANA), antes);
+    assert.deepEqual(erros, []); await ctx.close();
   });
 });

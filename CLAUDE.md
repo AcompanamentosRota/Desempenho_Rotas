@@ -5,7 +5,7 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
 
 ## Estrutura e comandos
 
-- `frontend/`: site publicado. JS clássico (sem build, sem módulos ES): `config.js` → `nucleo.js` → `prioridades.js` → `app.js` → `resumo.js` → `ritmo.js` → `fechamentos.js` → `backoffice_staff.js` → `backoffice.js` → `caderno_planilha.js` (dados da planilha de segmentação, gerado) → `caderno_planilha_cv.js` (a do caderno do vendedor, cargo CONSULTOR, gerado) → `caderno_vendedor.js` → `caderno.js` → `main.js`,
+- `frontend/`: site publicado. JS clássico (sem build, sem módulos ES): `config.js` → `nucleo.js` → `prioridades.js` → `app.js` → `resumo.js` → `ritmo.js` → `resumo_vendas.js` → `fechamentos.js` → `backoffice_staff.js` → `backoffice.js` → `caderno_planilha.js` (dados da planilha de segmentação, gerado) → `caderno_planilha_cv.js` (a do caderno do vendedor, cargo CONSULTOR, gerado) → `caderno_vendedor.js` → `caderno.js` → `main.js`,
   todos com `defer` e compartilhando globais (`P`, `DATA`, `sel`, `RS`, `RT`, `FECH`, `BOS`, `BO`, `CAD`, `NUCLEO`, `PRIO`...). Dados em `frontend/data/` (gerados, não editar à mão).
 - `backend/`: `odata/` (cópia do kit `C:\Users\luan.arantes\Documents\Teste_ODATA`, sem pandas), `gerador/`, `scripts/`, `tests/`.
 - Testes (sem rede, stdlib `unittest`): `cd backend && python -m unittest discover -s tests -t .`
@@ -1202,6 +1202,21 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `--lado-tab-pad:6px 10px` (a IT+MO passava 10 px em 1280x720), no bloco das Análises do `app.css`. Testes: Parte DB do
   front.test.js (`REF_PRE_ANAGS` = `69c4e8a`; a Parte DA (1) espera o item em gc/sv) e o bloco "Análises na Gerência e na
   Supervisão, com dado real" do `conferencia_real.test.js`.
+- **Resumo de vendas nas Análises (KO, 16/12/2026; mockup aprovado pelo Fernandes; README, "Resumo de vendas nas
+  Análises"; só front; `frontend/js/resumo_vendas.js`, global `RV`)**: botão "Resumo de vendas" no item "Análises" da
+  Diretoria, Gerência e Supervisão (`TELAS_ANA` 'resvendas'; `escopoRv()` no app.js = o filtro do painel; `pintaAnalises`
+  tira a faixa/corpo do BOS e desenha no `#rvAna`) e a seção "Análises" do menu do Back Office (`TELAS` 'resvendas',
+  `pdf:true` = fora do Excel; `render` desvia para `RV.monta(corpo, escopoRv())`; a faixa sem o Excel e com a Rota
+  desligada). A `.rsBox` ("Gerar resumo de vendas" / "Painel de ritmo") sai das abas com `CONFIG.RESUMO_NA_EXECUTIVA:
+  false`; os testes servem `true` (`trocaRsBox` em senha_teste.js, `abre(..., {rsbox})`; 'config' = o valor real).
+  `RV.monta(raiz, {nivel:'dir'|'gc'|'sv', gc, sv})`: barra `.rvBarra` (`[data-rv-modo]` pessoa | rota | cons, `#rvRota`,
+  `[data-rv-bl]` vol ics nn tab pb, `#rvPdf`, `#rvAviso`) e `.rvPalco > #rvFolha` (encolhida por transform, `data-escala`).
+  Células = `metricas`/`metricasPb` (nenhuma conta nova); `td.rvMd[data-u][data-meta][data-real][data-md][data-onl]`, Online
+  `.rvOnl.ok|no|nd` (a regra da caixa Online), "batida" com a meta do dia batida, "—" em dia não útil (volume) e no
+  fechamento; tag `.rvTagOn` "Online até hh:mm" / `.rvTagOff` "Fechamento <mês>". Testes: Parte RV do front.test.js
+  (`resumo_vendas_invariantes.js`: `LE_RV`, recontagem direta dos JSONs) e o bloco "Resumo de vendas nas Análises com dado
+  real" do `conferencia_real.test.js` (`abre(largura, tema, troca, {rsbox, altura})`). A seção "Análises" do menu entra
+  tirada nos antes x depois do `menuBoHtml`.
 - **Caderno de Vendas (tela), layout em CARTÕES (Frente 2; R-BO-07, decisões da Karen de 26 e 27/11/2026;
   `frontend/js/caderno.js`, global `CAD`; README, "Caderno de Vendas")**: aba dentro da página do Back Office, ao
   lado da tabela da R-BO-03, que **não é tocada**. Folhas A4 retrato (794x1123 px, `padding:20px 24px 12px`, dentro

@@ -41,6 +41,10 @@ const CONFIG = Object.freeze({
   EVOLUCAO_ATIVA: true,
   // Placa ATENÇÃO do Resumo: % mínimo de indicadores no ritmo; null = desligada (não aparece)
   LIMIAR_ATENCAO: null,
+  /* Barra "Gerar resumo de vendas" / "Painel de ritmo" (.rsBox) no fim das abas da Diretoria, da Gerência e da Supervisão.
+     false desde 16/12/2026 (pedido do Fernandes): o Resumo de vendas novo mora em "Análises" (resumo_vendas.js) e o
+     Painel de ritmo fica no Back Office (Matinais). O link ?resumo= continua. true = a barra de antes de volta. */
+  RESUMO_NA_EXECUTIVA: false,
   // Resumo da Diretoria: gerências por faixa (acima disso, quebra em faixas)
   RS_COLUNAS_FAIXA: 8,
   CREDITOS: 'Karen Oliveira - Inteligência de Mercado',
