@@ -35,6 +35,13 @@ const trocaHashBo = (texto, hashes = [HASH_BO]) =>
 const RE_LIBERADAS = /GC_LIBERADAS:\s*(null|\[[^\]]*\])/;
 const trocaLiberadas = (texto, lista = null) =>
   lista === 'config' ? String(texto) : String(texto).replace(RE_LIBERADAS, `GC_LIBERADAS: ${JSON.stringify(lista)}`);
+/* Também no config.js servido: CONFIG.RESUMO_NA_EXECUTIVA (a barra "Gerar resumo de vendas" / "Painel de ritmo" no fim
+   das abas; false no config.js desde 16/12/2026, quando o Resumo de vendas foi para as Análises) = `v` (padrão true: os
+   testes de antes, que usam a barra, seguem com ela); 'config' = o valor do config.js. config.js sem a chave (front
+   antigo) fica igual. */
+const RE_RSBOX = /RESUMO_NA_EXECUTIVA:\s*(true|false)/;
+const trocaRsBox = (texto, v = true) =>
+  v === 'config' ? String(texto) : String(texto).replace(RE_RSBOX, `RESUMO_NA_EXECUTIVA: ${v}`);
 /* Também no config.js servido: CONFIG.DIRETORIA_NOMES (nome de quem entra na Diretoria, pelo hash) = `nomes` (padrão
    {} = nenhum nome, só "Diretoria"), nunca o mapa real; NOMES_TESTE liga os hashes das senhas de teste a nomes FICTÍCIOS.
    config.js sem a chave (front antigo) fica igual. */
@@ -52,5 +59,5 @@ async function digitaSenha(page, senha = SENHAS_TESTE[0]){
 }
 
 module.exports = {SENHAS_TESTE, TEXTOS_HASH, SENHAS_ERRADAS, hashTeste, HASHES_TESTE, RE_HASHES, trocaHash,
-  RE_LIBERADAS, trocaLiberadas, digitaSenha, NOMES_TESTE, RE_NOMES, trocaNomes,
+  RE_LIBERADAS, trocaLiberadas, RE_RSBOX, trocaRsBox, digitaSenha, NOMES_TESTE, RE_NOMES, trocaNomes,
   SENHA_BO, HASH_BO, RE_HASH_BO, trocaHashBo};

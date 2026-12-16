@@ -64,6 +64,9 @@ const BOS = (()=>{
     {k:'tabela', sec:'', rot:'Tabela por categoria', nativa:true, fora:true},
     {k:'caderno', sec:'Matinais', rot:'Caderno de Vendas', nativa:true},
     {k:'ritmo', sec:'Matinais', rot:'Painel de ritmo', arq:'PainelRitmo', pdf:true},
+    /* Resumo de vendas (16/12/2026; resumo_vendas.js, RV): seção "Análises", antes das Matinais. Sai em PDF pelo botão
+       dele (`pdf`: fora do Excel); a supervisão é a da faixa e a rota se escolhe na visão "Rota" do próprio resumo. */
+    {k:'resvendas', sec:'Análises', rot:'Resumo de vendas', arq:'ResumoVendas', pdf:true},
   ];
   const MATINAIS = ['caderno', 'ritmo', 'semcompra', 'vz'];
   const OBRA = 'em construção';
@@ -75,7 +78,7 @@ const BOS = (()=>{
   const DIM_MODOS = [['canal', 'Canal'], ['cli', 'Clientes'], ['ka', 'Key Account'], ['marca', 'Marca']];
   const TXT = {xlsx:'Exportar Excel', tudo:'Exportar tudo (Excel)', exportando:'Exportando…',
     semConexao:'Sem conexão para gerar o Excel', erro:'Não foi possível gerar o Excel', ritmo:'Exportar PDF',
-    soGc:'Na visão agrupada vale cada gerência inteira',
+    soGc:'Na visão agrupada vale cada gerência inteira', soRv:'A rota se escolhe na visão "Rota" do resumo',
     fechamento:'Indisponível durante o fechamento', soClientes:'Vale só para as telas de clientes',
     soCanal:'Vale só para as telas de clientes e de cliente · canal · marca · KA'};
 
@@ -114,7 +117,7 @@ const BOS = (()=>{
   const ehTela = k => !!tela(k) && !tela(k).nativa;
   const temFech = () => typeof FECH!=='undefined';
   const telasDoMenu = () => TELAS.filter(t => !t.fora && (t.k!=='tab' || incentivoAtivo()) && (t.k!=='caderno' || typeof CAD!=='undefined') &&
-    (t.k!=='fechamentos' || temFech()));
+    (t.k!=='fechamentos' || temFech()) && (t.k!=='resvendas' || typeof RV!=='undefined'));
 
   /* ---------- escopo da faixa (gerência -> supervisão -> rota) ---------- */
   // o sel do painel com o escopo da faixa, só durante fn(); volta sempre ao que era
@@ -975,18 +978,18 @@ const BOS = (()=>{
     });
     if(S.canal && !canais.includes(S.canal)) S.canal = '';
     if(S.ka && !kas.includes(S.ka)) S.ka = '';
-    const fech = !!P.FECHAMENTO, rit = ABA==='ritmo', grp = rit && agrupada();
+    const fech = !!P.FECHAMENTO, rit = ABA==='ritmo', grp = rit && agrupada(), rv = ABA==='resvendas';
     el.innerHTML = `<span class="bosFRot">Filtros</span>` +
       `<span class="bosFGc" title="${HOST!=='dir' ? 'A gerência se escolhe no menu' : ACESSO.perfil==='dir' ?
         'A gerência se escolhe no filtro da Diretoria ou na barra da página' : ACESSO.perfil==='sv' ? 'A gerência e a supervisão são as do acesso' :
         'A gerência é a do acesso'}">${esc(grp ? CTX.nome : rotuloGc(S.gc))}</span>` + chipSel('bosSv', 'Supervisão', svs, !grp, TXT.soGc) +
-      chipSel('bosRota', 'Rota', rotas, !grp, TXT.soGc) +
+      chipSel('bosRota', 'Rota', rotas, !grp && !rv, rv ? TXT.soRv : TXT.soGc) +
       chipSel('bosDia', 'Dia', dias, COM_DIA.has(ABA), TXT.soClientes) +
       chipSel('bosCanal', 'Canal', opt('', 'todos', S.canal) + canais.map(c => opt(c, c, S.canal)).join(''), COM_CANAL.has(ABA), TXT.soCanal) +
       chipSel('bosKa', 'Key Account', opt('', 'todas', S.ka) + kas.map(c => opt(c, c, S.ka)).join(''), COM_CANAL.has(ABA), TXT.soCanal) +
-      '<div class="bosFAcoes">' + (rit ? `<button type="button" class="bosBtn bosBtnPri" id="bosRitmo"${fech || !escopoRitmo() ? ' disabled' : ''} title="` +
+      (rv ? '' : '<div class="bosFAcoes">' + (rit ? `<button type="button" class="bosBtn bosBtnPri" id="bosRitmo"${fech || !escopoRitmo() ? ' disabled' : ''} title="` +
       `${fech ? TXT.fechamento : 'Exportar o Painel de Ritmo em PDF (só dados reais)'}">${TXT.ritmo}</button>` :
-      `<button type="button" class="bosBtn bosBtnPri" id="bosXlsx" title="Exportar esta tela em Excel">${TXT.xlsx}</button>`) + '</div>' +
+      `<button type="button" class="bosBtn bosBtnPri" id="bosXlsx" title="Exportar esta tela em Excel">${TXT.xlsx}</button>`) + '</div>') +
       `<span id="bosAviso" class="sr-only" role="status" aria-live="polite"></span>`;
     if(foco && $$(foco)) $$(foco).focus({preventScroll:true});
   }
@@ -1004,6 +1007,9 @@ const BOS = (()=>{
     const sv = S.rota ? (ehNeutraliza(S.rota) ? '' : rotaSv(S.gc, S.rota)) : S.sv===SV_NEUTRA ? '' : S.sv;
     return sv ? {tipo:'sv', gcs:[S.gc], sv, nome:sv} : {tipo:'gc', gcs:[S.gc], nome:S.gc};
   }
+  // Resumo de vendas: a gerência do menu (o grupo vale como a 1ª gerência dele, a regra das telas), a supervisão da faixa
+  // ("Neutraliza" = a gerência); a rota da faixa não vale (a visão "Rota" do resumo escolhe a rota)
+  const escopoRv = () => S.sv && S.sv!==SV_NEUTRA ? {nivel:'sv', gc:S.gc, sv:S.sv} : {nivel:'gc', gc:S.gc};
   function exportaRitmo(){
     const e = escopoRitmo(); if(!e || P.FECHAMENTO) return;
     RT.exporta(e, {el:$$('bosRitmo'), rotulo:TXT.ritmo, aviso:'bosAviso'});
@@ -1118,6 +1124,11 @@ const BOS = (()=>{
     }
     pintaFaixa();
     const corpo = $$('bosCorpo'); if(!corpo) return;
+    if(ABA==='resvendas'){
+      corpo.dataset.tela = ABA;
+      return RV.monta(corpo, escopoRv());
+    }
+    if(corpo.dataset.rv){ corpo.removeAttribute('data-rv'); corpo.onclick = corpo.onchange = null; }
     const foco = document.activeElement && document.activeElement.id==='bosQ';
     const m = monta(ABA);
     corpo.innerHTML = m.html;
