@@ -3090,11 +3090,16 @@ Decisão da Karen de 15/12/2026, copiada do cálculo do SAC **"Real C Artd Ko 4 
   **agrupador da CHAVE DE META** (`AGRUPADOR_PRODU_Chave_Meta_SAP`) é **'Artd Ko'**.
 
 ```python
-REAL_ITEM_CADERNO = {"ARTD 3 SKUS": RealItemCaderno(ColMeta.META_AGRUPADOR, "Artd Ko", 4)}
+REAL_ITEM_CADERNO = {"ARTD 3 SKUS": RealItemCaderno(ColMeta.META_AGRUPADOR, "Artd Ko", 3)}
 ```
 
 `coluna` = a dimensão que vai para o `$filter`, `agrupador` = o valor exato nela e `skus` = o número mínimo de
 SKUs distintos para o cliente contar (`skus` = 1 seria "qualquer compra").
+
+**Limiar = 3 SKUs** (correção de 16/12/2026, pedida pelo Fernandes: "a regra é de 3 SKUs diferentes do ARTD, o
+cliente já conta como coberto", como diz o nome do item). Até então era 4, copiado da medida do SAC "Real C Artd Ko
+4 Skus"; a medição abaixo é a que sustentava o 4 e fica no registro: nas 19 rotas do export de 15/12/2026, >= 3 SKUs
+dá 91 clientes contra 13 com >= 4.
 
 **Por que o limiar.** Medido em 15/12/2026 **antes de escrever o código**: com "comprou o agrupador da meta" (sem
 limiar) o Real da BAND dá 1.779 clientes e o SAC mostra 13 nas 19 rotas do export do dia; com **>= 4 SKUs** o

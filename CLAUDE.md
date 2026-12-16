@@ -491,9 +491,10 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   **ARTD 3 SKUS: o Real e o online pelo agrupador da META** (decisão da Karen de 15/12/2026, copiada do cálculo do
   SAC "Real C Artd Ko 4 Skus"; `M.REAL_ITEM_CADERNO`, `gerador/real_itens.py`, README "ARTD 3 SKUS pelo agrupador da
   META"): **tabela única** `REAL_ITEM_CADERNO = {"ARTD 3 SKUS": RealItemCaderno(ColMeta.META_AGRUPADOR, "Artd Ko",
-  4)}` (coluna do `$filter`, valor exato, nº mínimo de SKUs) — nada de `if` com o nome do item espalhado. A **Meta
+  3)}` (coluna do `$filter`, valor exato, nº mínimo de SKUs) — nada de `if` com o nome do item espalhado. A **Meta
   continua** a `META_COBERTURA` do agrupador de produto da planilha ('Artd 5 Skus'); o **Real e o online** contam o
-  cliente com **4 ou mais `CD_PRODUTO_Produto` distintos** cujo `AGRUPADOR_PRODU_Chave_Meta_SAP` é 'Artd Ko'.
+  cliente com **3 ou mais `CD_PRODUTO_Produto` distintos** (era 4, do SAC "4 Skus"; corrigido para 3 em
+  16/12/2026, pedido do Fernandes: o nome do item é "3 SKUs") cujo `AGRUPADOR_PRODU_Chave_Meta_SAP` é 'Artd Ko'.
   Medido em 15/12/2026 antes do código: sem limiar o Real da BAND é 1.779 e o SAC mostra 13 nas 19 rotas do export;
   com >= 4 SKUs bate célula a célula nas 19 (os `CD_PRODUTO_Produto` dos três lados são os MESMOS 12, então só o
   limiar separa as contas). Vale em TODO lugar que conta o Real/online do item, com a mesma medida e os filtros de
