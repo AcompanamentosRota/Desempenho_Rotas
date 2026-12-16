@@ -535,7 +535,7 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `caderno_itens.FOLGA_S`): consulta acessória (pré-venda, mês anterior inteiro ou o Real de um item de
   `REAL_ITEM_CADERNO`) que não terminou até 5 s antes do limite vira falha DAQUELA tarefa (item `null` / fim da tabela
   fora, com aviso) e a chave sai com o resto. Achado: depois das 3 consultas do ARTD 3 SKUS a carga foi de 52 s para
-  mais de 90 s, a chave inteira saiu do payload e os cards dos incentivos das segmentadas sumiram. `validacao._caderno_itens` só AVISA (chave ausente, item sem nenhuma rota com dado, Real do
+  mais de 90 s, a chave inteira saiu do payload e os cards dos incentivos das segmentadas sumiram. **A fila tem PRIORIDADE** (16/12/2026, `caderno_itens.prioridade`/`_limitado`): das `SIMULTANEAS` (3) vagas, primeiro o núcleo, depois o Real do mês dos itens de `REAL_ITEM_CADERNO`, a pré-venda e, por último, o mês anterior inteiro; quem só ganha a vaga depois do prazo nem consulta. Achado: na rodada completa de 16/12 10:33 BRT a vaga ia na ordem do dicionário, o mês anterior inteiro passou na frente do B2B, as 16 consultas levaram 85 s em fila, uma do núcleo não terminou e a chave saiu inteira (ARTD KO de volume, ARTD 3 SKUS e os itens dos incentivos sumiram). O aviso agora diz quais consultas atrasaram. `validacao._caderno_itens` só AVISA (chave ausente, item sem nenhuma rota com dado, Real do
   item maior que o do macro, pré-venda maior que o mês); erro só NaN/inf.
   Medido no payload real de 27/11/2026 (247 rotas): a chave +38,9 KB e o fim das duas do Caderno +11,3 KB
   (6,71 -> 6,76 MB); as consultas dos itens levaram 61 s em paralelo com as do mês e o `gerar.py` foi de 126 s

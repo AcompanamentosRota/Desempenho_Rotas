@@ -13,6 +13,7 @@ import contextlib
 import io
 import math
 import sys
+import threading
 import time
 import unittest
 from datetime import date, datetime
@@ -587,13 +588,85 @@ class TestFalhas(unittest.TestCase):
         self.assertIsNotNone(d, avisos)
         self.assertTrue(d.pre.erro)
         self.assertIn("TempoEsgotado", d.pre.erro)
-        self.assertFalse(d.cheio.erro)
+        # (16/12/2026) a pré-venda lenta segura as 3 vagas da fila, e o mês anterior inteiro, que vem DEPOIS
+        # dela na ordem de prioridade, também pode ficar fora: o que não pode é o núcleo sair
+
+    def test_mes_anterior_atrasado_nao_tira_a_pre_venda(self):
+        """O mês anterior inteiro é o ÚLTIMO da fila: atrasado, ele não segura nem a chave nem a pré-venda."""
+        (d, avisos), _ = self._carga_lenta(lambda sel, f: f"{CM.ANOMES} eq '{SET}'" in f)
+        self.assertIsNotNone(d, avisos)
+        self.assertTrue(d.cheio.erro)
+        self.assertIn("TempoEsgotado", d.cheio.erro)
+        self.assertFalse(d.pre.erro)
+        self.assertEqual(d.sem_real, set())             # o Real do ARTD 3 SKUS do mês entrou
 
     def test_nucleo_atrasado_ainda_tira_a_chave(self):
         (d, avisos), seg = self._carga_lenta(lambda sel, f: CM.META_COBERTURA in sel)
         self.assertLess(seg, 2.5)
         self.assertIsNone(d)
         self.assertIn("passaram de", avisos[0])
+
+    def test_nucleo_vem_antes_na_fila(self):
+        """(16/12/2026) Com o Datasphere lento, a fila de `SIMULTANEAS` dava a vaga na ordem do dicionário e o mês
+        anterior inteiro passava na frente do B2B: uma consulta do NÚCLEO estourou o prazo e a chave saiu
+        inteira. Agora toda acessória espera o núcleo; e entre elas, Real do item < pré-venda < mês anterior."""
+        ordem, trava = [], threading.Lock()
+
+        def tarefa(nome):
+            def fn():
+                with trava:
+                    ordem.append(nome)
+                time.sleep(0.02)
+                return nome
+            return fn
+
+        nomes = ["cheio_vol", "vol", "pre_vol", "real|X", "cheio_real|X", "metas_b2b", "pre_real|X", "b2b"]
+        res = caderno._tolerante(
+            CI._limitado({n: tarefa(n) for n in nomes}, 1))
+        self.assertEqual({n: v for n, (v, _) in res.items()}, {n: n for n in nomes})
+        self.assertEqual(ordem, ["vol", "metas_b2b", "b2b", "real|X", "pre_vol", "pre_real|X",
+                                 "cheio_vol", "cheio_real|X"])
+        self.assertEqual([CI.prioridade(n) for n in ordem], [0, 0, 0, 1, 2, 2, 3, 3])
+
+    def test_fila_respeita_o_limite_de_simultaneas(self):
+        em_voo, pico, trava = [0], [0], threading.Lock()
+
+        def fn():
+            with trava:
+                em_voo[0] += 1
+                pico[0] = max(pico[0], em_voo[0])
+            time.sleep(0.03)
+            with trava:
+                em_voo[0] -= 1
+
+        nomes = ["vol", "cob", "pre_vol", "cheio_cob", "real|X", "neg_mes", "pre_cob", "metas_vol"]
+        res = caderno._tolerante(CI._limitado({n: fn for n in nomes}, 3))
+        self.assertTrue(all(erro is None for _, erro in res.values()))
+        self.assertEqual(pico[0], 3)
+
+    def test_vaga_depois_do_prazo_nem_consulta(self):
+        """Quem só ganha a vaga depois do prazo volta como TempoEsgotado SEM consultar (não pesa no Datasphere)."""
+        chamou = []
+
+        def lenta():
+            time.sleep(0.4)
+            return 1
+
+        def rapida():
+            chamou.append(1)
+            return 2
+
+        prazo = time.monotonic() + 0.2
+        res = caderno._tolerante(CI._limitado({"vol": lenta, "cheio_vol": rapida}, 1, prazo=prazo), prazo)
+        self.assertIsInstance(res["vol"][1], caderno.TempoEsgotado)
+        self.assertIsInstance(res["cheio_vol"][1], caderno.TempoEsgotado)
+        time.sleep(0.4)                                   # a lenta termina e libera a vaga depois do prazo
+        self.assertEqual(chamou, [])
+
+    def test_aviso_diz_quais_consultas_do_nucleo_atrasaram(self):
+        (d, avisos), _ = self._carga_lenta(lambda sel, f: CM.META_COBERTURA in sel)
+        self.assertIsNone(d)
+        self.assertIn("metas_cob", avisos[0])
 
     def test_threads_daemon(self):
         """Uma consulta presa não segura o fim do processo (ThreadPoolExecutor seguraria)."""

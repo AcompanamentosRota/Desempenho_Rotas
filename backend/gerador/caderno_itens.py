@@ -82,6 +82,8 @@ sempre (os itens novos vão no FIM das tabelas de índice delas por `acrescentar
 """
 from __future__ import annotations
 
+import heapq
+import itertools
 import logging
 import math
 import threading
@@ -104,6 +106,21 @@ log = logging.getLogger(__name__)
 # anterior e as do Caderno); em 27/11/2026, com as minhas todas de uma vez, a consulta de metas do gerador levou
 # HTTP 500 depois de ~150 s. Com este limite a pressão extra sobre a view fica pequena e a rodada segue.
 SIMULTANEAS = 3
+# Em que ordem as consultas dos itens ganham uma das `SIMULTANEAS` vagas (16/12/2026): primeiro o NÚCLEO (as
+# consultas do mês, sem as quais a chave inteira sai), depois o Real do mês dos itens de REAL_ITEM_CADERNO (o card
+# do item no painel), depois a pré-venda e, por último, o mês anterior inteiro. Antes, a vaga ia para quem chegasse
+# primeiro na ordem do dicionário, e as consultas do mês anterior inteiro passavam na frente do B2B e das metas
+# do B2B: na rodada completa de 16/12/2026 10:33 BRT, com o Datasphere lento, as 16 consultas dos itens levaram
+# 85 s em fila de 3, uma consulta do NÚCLEO não terminou no prazo e a CADERNO_ITENS saiu inteira (ARTD KO de
+# volume, ARTD 3 SKUS e os outros itens dos incentivos sumiram do painel).
+PRIORIDADE = (("real|", 1), ("pre_", 2), ("cheio_", 3))
+
+
+def prioridade(nome: str) -> int:
+    """0 = núcleo; os prefixos de `PRIORIDADE` são as acessórias, na ordem em que entram na fila."""
+    return next((p for pre, p in PRIORIDADE if nome.startswith(pre)), 0)
+
+
 # segundos ANTES do limite da carga em que as consultas acessórias que ainda rodam são dadas como falha (o resto
 # da chave precisa desse tempo para ser montado e o `resultado()` ainda o encontrar pronto)
 FOLGA_S = 5.0
@@ -188,18 +205,42 @@ def consulta_metas_b2b(cons: Consulta, anomes: str, rota: str | None) -> list[di
 
 
 # ------------------------------------------------------------------ agregações (puras)
-def _limitado(tarefas: dict[str, Callable[[], object]], n: int = SIMULTANEAS) -> dict[str, Callable[[], object]]:
-    """As mesmas tarefas, cada uma atrás de um semáforo de `n` vagas: continuam em threads daemon (nenhuma segura o
-    fim do processo), mas no máximo `n` consultas dos itens ficam em voo ao mesmo tempo."""
-    vagas = threading.Semaphore(n)
+def _limitado(tarefas: dict[str, Callable[[], object]], n: int = SIMULTANEAS,
+              prio: Callable[[str], int] = prioridade,
+              prazo: float | None = None) -> dict[str, Callable[[], object]]:
+    """As mesmas tarefas, cada uma atrás de uma fila de `n` vagas: continuam em threads daemon (nenhuma segura o
+    fim do processo), mas no máximo `n` consultas dos itens ficam em voo ao mesmo tempo, e a vaga que abre vai
+    para a tarefa de MENOR `prio(nome)` que espera (empate: a ordem do dicionário). O dicionário devolvido já
+    vem nessa ordem, para as threads também nascerem nela. Com `prazo` (instante de `time.monotonic()`), a
+    tarefa que só ganha a vaga depois dele nem consulta: volta como `TempoEsgotado` (o resultado dela já seria
+    descartado por `caderno._tolerante`, e a consulta só pesaria no Datasphere)."""
+    livres = [n]
+    fila: list[tuple[int, int]] = []
+    cond = threading.Condition()
+    ordem = itertools.count()
 
-    def com_vaga(fn):
+    def com_vaga(fn, chave):
         def roda():
-            with vagas:
+            with cond:
+                heapq.heappush(fila, chave)
+                while not (livres[0] > 0 and fila[0] == chave):
+                    cond.wait()
+                heapq.heappop(fila)
+                if prazo is not None and time.monotonic() >= prazo:
+                    cond.notify_all()
+                    raise caderno.TempoEsgotado("a vaga na fila só abriu depois do prazo da carga")
+                livres[0] -= 1
+                cond.notify_all()
+            try:
                 return fn()
+            finally:
+                with cond:
+                    livres[0] += 1
+                    cond.notify_all()
         return roda
 
-    return {nome: com_vaga(fn) for nome, fn in tarefas.items()}
+    nomes = sorted(tarefas, key=lambda nome: prio(nome))
+    return {nome: com_vaga(tarefas[nome], (prio(nome), next(ordem))) for nome in nomes}
 
 
 def _por_rota_item(linhas: list[dict], col_rota: str, medida: str, ind: Callable[[object], str | None]) -> dict:
@@ -399,8 +440,16 @@ class Carga:
         # inteira: foi o que aconteceu depois das 3 consultas do ARTD 3 SKUS (52 s -> mais de 90 s) e os cards
         # dos incentivos das segmentadas sumiram do painel. Só o atraso do NÚCLEO (o mês) ainda tira a chave.
         prazo = self.inicio + max(0.0, self.limite_s - FOLGA_S)
-        bruto = caderno._tolerante(_limitado(tarefas), prazo)
-        nucleo = [n for n in bruto if not n.startswith(("pre_", "cheio_", "real|"))]
+        bruto = caderno._tolerante(_limitado(tarefas, prazo=prazo), prazo)
+        nucleo = [n for n in bruto if prioridade(n) == 0]
+        atrasadas = [n for n in bruto if isinstance(bruto[n][1], caderno.TempoEsgotado)]
+        if atrasadas:
+            log.warning("%s: consultas que não terminaram no prazo (%.0f s do início): %s.", CHAVE,
+                        self.limite_s - FOLGA_S, ", ".join(atrasadas))
+        nucleo_atrasado = [n for n in nucleo if n in atrasadas]
+        if nucleo_atrasado:
+            raise caderno.TempoEsgotado("consultas do mês que não terminaram no prazo: "
+                                        + ", ".join(nucleo_atrasado))
         for n in nucleo:
             if bruto[n][1] is not None:
                 raise bruto[n][1]
@@ -445,8 +494,9 @@ class Carga:
         self._thread.join(max(0.0, self.inicio + self.limite_s - time.monotonic()))
         if self._thread.is_alive() or isinstance(self._erro, caderno.TempoEsgotado):
             # o NÚCLEO (as consultas do mês) não terminou no prazo; as acessórias atrasadas não chegam aqui
+            quais = f"; {self._erro}" if self._erro is not None else ""
             return None, [f"{CHAVE} fora do payload: as consultas dos itens da planilha passaram de "
-                          f"{self.limite_s:.0f} s (a rodada segue sem ela)"]
+                          f"{self.limite_s:.0f} s (a rodada segue sem ela{quais})"]
         if self._erro is not None:
             return None, [f"{CHAVE} fora do payload: a carga dos itens da planilha falhou "
                           f"({type(self._erro).__name__}: {self._erro})"]
