@@ -1179,7 +1179,16 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   'dir' só muda o `title` do chip da gerência. CSS: bloco no fim do `app.css` entre `/* Análises da Diretoria` e `/* fim
   das Análises da Diretoria */`, só `.ana*`. Testes: Parte DA do front.test.js (antes x depois contra `b10bc9e`,
   `REF_PRE_ANA`) e o bloco "Análises da Diretoria e a ESTRUTURA só no Back Office, com dado real" do
-  `conferencia_real.test.js` (G2, AT, IT; Excel baixado; painel lateral nas 4 resoluções). A Parte L lista também o
+  `conferencia_real.test.js` (G2, AT, IT; Excel baixado; painel lateral nas 4 resoluções).
+  **Venda Zero em painel (KO, 15/12/2026; README, "Análises..."):** `TELAS_DIR` ganhou 'vz' (`TELAS_ANA`: 4º botão).
+  O `telaVz` com `HOST==='dir'` devolve o `painelVz(e, vz, rs)` (cartões `#vzdKs .vzdK`; caixas `#vzdGrade
+  button.vzdT[data-vz-u][data-meta][data-real][data-gap]` = supervisões da gerência ou rotas da supervisão, sem
+  Neutraliza, do maior gap para o menor; `[data-vz-u="tot"]` = o escopo todo) com as MESMAS abas do Excel; no
+  Back Office (`HOST==='bo'`) a tabela de sempre, byte a byte. Clique = `abreVz(id, pai)`: a gaveta de sempre
+  (`abre()`), `#vzdGRotas [data-vz-r]` (rotas, com mais de uma), `#vzdVolta` e a `listaVendaZero(rotas)` da
+  cascata. Os dados da gaveta são guardados na montagem (`_vzG`, dentro do `comSel`): o clique roda fora dele.
+  CSS entre `/* Venda Zero em painel nas Análises` e `/* fim da Venda Zero em painel */` (só `.vzd*`). Testes:
+  Parte VZA do front.test.js (recontagem direta do payload em Diretoria, G2, AT e SV.G2.1; gaveta; Excel = BO). A Parte L lista também o
   botão ANALISES entre as `.tab`.
   **Também na Gerência e na Supervisão (KO, 11/12/2026; README, "Análises da Diretoria, da Gerência e da Supervisão")**:
   `temAnalises()` = Diretoria com `sel.modo==='dir'` ou perfil `gc`/`sv` com `sel.modo==='gc'` (Rota e Back Office sem o
@@ -1346,6 +1355,14 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   tinha EXATAMENTE 16 cartões (uma folha cheia) e com o 17º quebra em duas, deixando a 2ª folha com um cartão só —
   consequência conhecida e aceita do item novo, não da forma de declará-lo. A quebra em folhas é a de hoje
   (`cadLinhasGrade`): só o nº de cartões muda.
+  **Linha de Reversão (Venda Zero; KO, 15/12/2026; README, "Linha de Reversão")**: `cartaoRev()` no
+  `montaCaderno` = o ÚLTIMO cartão da última folha de Cobertura (`rev: true`, `k` 'VENDAZERO', selo "Reversão",
+  `colunas` próprias = `CAD_REV_COLS` Unid. · Meta · Real · Reverter · %; `.cadCartRev{grid-column-start:1}` =
+  linha nova da grade), números do `indDe(rotas).VENDAZERO` (Reverter = `gap`); fora no fechamento, sem Venda Zero
+  no escopo e com `escopo.cartoes` sem `escopo.reversao` (o vendedor pede com ele, abaixo). Paginação: cabe se itens + casa vazia + 1 <= `porFolha`, senão
+  folha própria. Nos testes dos ITENS: `CAD_INV.semRev` (montaCaderno), `semRevCompleto` (cadernoCompleto),
+  `semRevHtml` (HTML) e o `confereCaderno` separa o cartão (`confereReversao`); o `monta` da Parte AR já o tira
+  (`montaCru` = com ele, teste (35)).
   Testes: Parte AR ((4), (4b), (4c), (4d), (11), (14), (31)) e `caderno_invariantes.js` (que lê o MESMO
   `caderno_planilha.js`, por fora do front); com dado real, os blocos (a)-(l) do `conferencia_real.test.js`.
   **Grade e quebra em folhas (a parte nova do layout)**: a `.cadFolha` é um grid de três faixas —
@@ -1491,6 +1508,14 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `carteiraSimulada`) e o bloco "Caderno do vendedor com dado real" do `conferencia_real.test.js` ((1)-(8): células = a folha
   da SV em G2, AT, GU, RI e PO, as 213 rotas com página, 360-1440 px, composição do PDF, pior caso simulado e o antes x
   depois).
+  **Venda Zero e geladeiras no vendedor (KO, 15/12/2026; README, "Venda Zero e geladeiras no caderno do vendedor")**:
+  (1) bloco `REVERSAO` ("Reversão") no fim do placar: `montaCaderno(P, {nivel:'sv', gc, sv, cartoes, reversao: true})` e
+  a linha `cod === rota` do cartão `VENDAZERO` (`linhaRev`: Meta · Real · Reverter · % nas 4 primeiras colunas, 3
+  vazias; `tr.cadCvRev`; selo vazio); (2) `CAD_CV_VDZ`: cliente no `VENDAZERO_CLIENTES[rota]` (PV como texto) = `c.vdz`,
+  `span.cadCvVdz` "• <u>VDZ</u>" antes do nome e `span.cadCvF.cadCvPositivar.cadCvVdzF` no fim do POSITIVAR (fora do
+  positivado / total; matinal, sem o `revertido`); a altura do cliente conta a marca no `x0` do nome; (3)
+  `cadCvIdCliente(pv, seg, gel)` + " · N geladeira(s)" do `COMODATO_CLIENTE[rota][pv][3]` (>= 1). Testes: Parte AS (2)
+  e `caderno_vendedor_invariantes.js` (`temReversao`, `revEsperado`, `vdzEsperado`, `gelEsperado`; `LE_CV` lê o `vdz`).
 - **Impressão por gerência: "Caderno GC e SV" e "Caderno das rotas" (KO, 07/12/2026; R-BO-07, R-BO-09, R-BO-10, R-BO-12;
   README, "Impressão por gerência")**: só front, `caderno.js` (barra de ações e exportação) + CSS no bloco do Caderno.
   `#cadImpGcSv` e `#cadImpRotas` (este só com o nível Vendedor disponível) na `.cadAcoes`, visíveis com gerência em

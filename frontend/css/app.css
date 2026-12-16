@@ -1751,6 +1751,9 @@ body.boAtivo{padding-left:0}
 /* o % da unidade atrás: fundo preto, letra branca (a mesma marca da caixa ATRÁS do título) */
 .cadTab td.pct.atras{background:#111;color:#fff;font-weight:700}
 .cadTab td.cadSemMeta{text-align:center;color:#6b6a66;font-style:italic}
+/* a linha de Reversão (Venda Zero, 15/12/2026): o cartão começa numa linha nova da grade, abaixo das coberturas */
+.cadCart.cadCartRev{grid-column-start:1}
+.cadTab td.rev{font-weight:700}
 
 /* ---- rodapé: legenda das tags, legenda da situação e as definições com a página e a data ---- */
 .cadRod{align-self:end;margin-top:6px;border-top:.5px solid #cfccc5;padding-top:4px;font-size:6.5px;line-height:1.3;
@@ -1838,6 +1841,9 @@ body.boAtivo{padding-left:0}
 .cadCvVender{background:#d6d6d6;color:#111;font-weight:500}
 .cadCvVender b{font-weight:800}
 .cadCvPositivar{background:#111;color:#fff;font-weight:700}
+/* Venda Zero na carteira (15/12/2026): a marca "• VDZ" (sublinhada) antes do nome e a forma VDZ no POSITIVAR */
+.cadCvVdz{font-weight:800;white-space:nowrap}
+.cadCvVdz u{text-decoration-thickness:1px;text-underline-offset:1px}
 .cadCvNada{font-size:6.5px;line-height:10px;color:#555;font-style:italic;white-space:nowrap}
 .cadCvIndisp{margin:8px 0 0;font-size:8px;color:#555;font-style:italic}
 .cadCvRod{align-self:end;border-top:.5px solid #cfccc5;padding-top:4px;font-size:6.5px;line-height:1.35;color:#333}
@@ -2298,3 +2304,38 @@ body.cadSelAberto{overflow:hidden}
   .lado:has(.tab[data-g="ANALISES"]:not([hidden])):not(:has(#sub.dir)){--lado-tab-pad:6px 10px}
 }
 /* fim das Análises da Diretoria */
+/* Venda Zero em painel nas Análises (KO, 15/12/2026; backoffice_staff.js, painelVz/abreVz): só .vzd* */
+.vzdKs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.vzdK{display:flex;flex-direction:column;gap:2px;min-width:0;background:var(--branco);border:1px solid var(--linha);border-radius:12px;padding:10px 12px}
+.vzdKL{font-size:11px;font-weight:600;color:var(--txt-apoio)}
+.vzdKN{font-family:var(--serif);font-size:24px;font-weight:700;line-height:1.1;color:var(--txt)}
+.vzdKX{font-size:10.5px;color:var(--txt-apoio)}
+.vzdNo .vzdKN{color:var(--vermelho2)}
+.vzdOk .vzdKN{color:var(--verdeE)}
+.vzdGrade{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+.vzdT{font:inherit;text-align:left;display:flex;flex-direction:column;gap:5px;min-width:0;cursor:pointer;color:var(--txt);
+  background:var(--branco);border:1px solid var(--linha);border-left:5px solid var(--verde);border-radius:12px;padding:10px 12px}
+.vzdT.vzdTNo{border-left-color:var(--vermelho2)}
+.vzdT:hover,.vzdT:focus-visible{border-color:var(--preto)}
+.vzdTCab{display:flex;align-items:baseline;gap:6px;min-width:0;font-size:12px}
+.vzdTCab span{color:var(--txt-apoio);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vzdTN{display:flex;align-items:baseline;gap:6px;font-family:var(--serif);font-size:26px;font-weight:700;line-height:1.05}
+.vzdTNo .vzdTN{color:var(--vermelho2)}
+.vzdTOk .vzdTN{color:var(--verdeE)}
+.vzdTN small{font-family:var(--sans);font-size:11px;font-weight:600;color:var(--txt-apoio)}
+.vzdBar{position:relative;display:block;height:7px;border-radius:999px;background:var(--linha);overflow:hidden}
+.vzdBar i{display:block;height:100%;background:var(--verde)}
+.vzdTNo .vzdBar i{background:var(--vermelho2)}
+.vzdBar em{position:absolute;top:0;bottom:0;width:2px;background:var(--preto)}
+.vzdTX{font-size:10.5px;color:var(--txt-apoio)}
+.vzdAcoes{display:flex;justify-content:flex-end}
+.vzdGRotas{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.vzdGR{font:inherit;font-size:12px;display:inline-flex;align-items:baseline;gap:5px;cursor:pointer;border-radius:8px;padding:5px 9px;
+  border:1px solid var(--linha);border-left:4px solid var(--verde);background:#fff;color:inherit}
+.vzdGR.vzdTNo{border-left-color:var(--vermelho2)}
+.vzdGR span{color:#6b6a66}
+.vzdGR em{font-style:normal;font-weight:700}
+.vzdGR.vzdVolta{border-left:1px solid var(--linha);font-weight:600}
+.vzdGR:hover,.vzdGR:focus-visible{border-color:#111}
+@media (min-width:700px){ .vzdKs{grid-template-columns:repeat(5,minmax(0,1fr))} }
+/* fim da Venda Zero em painel */

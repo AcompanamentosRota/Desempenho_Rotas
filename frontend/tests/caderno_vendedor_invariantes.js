@@ -36,6 +36,31 @@ function maxClientesVerso(dirJs){
 }
 /* a linha do cliente embaixo do nome, recontada por fora: "PV <pv> · <segmento com a 1ª maiúscula>"; sem segmento,
    só o PV. O segmento é o do SEGS pelo índice do CLIENTES_HOJE (ou do CLIENT_ROSTER, quem não está na agenda). */
+/* + " · N geladeira(s)" (15/12/2026): o 4º valor do COMODATO_CLIENTE do cliente, só com 1 ou mais */
+function gelEsperado(P, rota, pv){
+  const x = ((P.COMODATO_CLIENTE || {})[rota] || {})[String(pv)];
+  const q = x ? Math.round(Number(x[3])) : 0;
+  return q >= 1 ? ` · ${q} ${q === 1 ? 'geladeira' : 'geladeiras'}` : '';
+}
+// clientes da rota na Venda Zero (VENDAZERO_CLIENTES do payload; o `revertido`, online de hoje, não conta)
+const vdzEsperado = (P, rota) => new Set(((P.VENDAZERO_CLIENTES || {})[rota] || []).map(e => String(e.pv)));
+/* o bloco Reversão do placar existe quando a SUPERVISÃO tem a Venda Zero (o cartão de Reversão da folha dela) */
+function temReversao(P, gc, sv){
+  if(P.FECHAMENTO) return false;
+  const nodo = CI.indices(P);
+  return Object.keys(((P.DATA || {})[gc] || {})[sv] || {}).some(r => {
+    const b = ((nodo[r] || {}).indicators || {}).VENDAZERO; return !!(b && !b.unavailable);
+  });
+}
+/* a linha de Reversão da rota, recontada do nó: Meta · Real · Reverter · % + 3 células vazias; sem a Venda Zero na
+   rota = "#sem meta" + 3 vazias (como o LE_CV lê) */
+function revEsperado(P, rota){
+  const b = (((CI.indices(P)[rota] || {}).indicators) || {}).VENDAZERO;
+  if(!b || b.unavailable) return {cels: ['#sem meta', '', '', ''], seta: ''};
+  const gap = Math.max(0, Math.ceil(b.real - b.meta));
+  return {cels: [CI.num(b.meta, 0), CI.num(b.real, 0), CI.num(gap, 0), CI.pctTxt(b.real, b.meta, 1), '', '', ''],
+    seta: gap > 0 ? '▼' : '△'};
+}
 function idEsperado(P, rota, pv){
   let seg = '';
   for(const c of [...(P.CLIENT_ROSTER[rota] || []), ...(P.CLIENTES_HOJE[rota] || [])])
@@ -43,7 +68,7 @@ function idEsperado(P, rota, pv){
   seg = seg.normalize('NFC').trim();
   if(seg && seg === seg.toUpperCase() && seg !== seg.toLowerCase()) seg = seg.toLowerCase();
   seg = seg ? seg[0].toUpperCase() + seg.slice(1) : '';
-  return `PV ${pv}${seg ? ' · ' + seg : ''}`;
+  return `PV ${pv}${seg ? ' · ' + seg : ''}${gelEsperado(P, rota, pv)}`;
 }
 
 /* ---------- a variante sintética 'cadvend' ----------
@@ -222,6 +247,7 @@ function carteiraEsperada(P, PL, PLCV, gc, sv, rota, ROT){
   const agenda = (P.CLIENTES_HOJE[rota] || []).map(c => String(c[0])).filter(pv => pv in doDia);
   const ordem = [...agenda, ...Object.keys(doDia).filter(pv => !agenda.includes(pv))];
   const rot = k => ROT[k] || k;
+  const vdz = vdzEsperado(P, rota);
   return ordem.map(pv => {
     const [vender, bits, b2b] = doDia[pv];
     const tem = i => Math.floor(bits / Math.pow(2, i)) % 2 === 1;
@@ -230,8 +256,9 @@ function carteiraEsperada(P, PL, PLCV, gc, sv, rota, ROT){
       const par = vender.find(x => x[0] === C.IND_VOL.indexOf(c.chave));
       return par && par[1] > 0 ? `${rot(c.chave)} ${CI.num(par[1], 1)}` : null;
     }).filter(Boolean);
-    return {pv, id: idEsperado(P, rota, pv), b2b: b2b === 1, vender: v,
-      positivar: val.filter(c => !tem(C.IND_COB.indexOf(c.chave))).map(c => rot(c.chave)),
+    // o cliente na Venda Zero: a marca "• VDZ" antes do nome e a forma VDZ no fim do POSITIVAR (fora do positivado / total)
+    return {pv, id: idEsperado(P, rota, pv), b2b: b2b === 1, vdz: vdz.has(pv), vender: v,
+      positivar: [...val.filter(c => !tem(C.IND_COB.indexOf(c.chave))).map(c => rot(c.chave)), ...(vdz.has(pv) ? ['VDZ'] : [])],
       pos: `${val.filter(c => tem(C.IND_COB.indexOf(c.chave))).length} / ${val.length}`};
   });
 }
@@ -260,6 +287,7 @@ const LE_CV = () => [...document.querySelectorAll('#cadFolhas .cadCv')].map(f =>
   clientes: [...f.querySelectorAll('.cadCvCli')].map(c => ({pv: c.dataset.pv,
     id: (c.querySelector('.cadCvNome .cadCvId') || {}).textContent || null,
     b2b: !!c.querySelector('.cadCvNome .cadCvCel'),
+    vdz: ((c.querySelector('.cadCvNome .cadCvVdz') || {}).textContent || '') === '• VDZ' && !!c.querySelector('.cadCvNome .cadCvVdz u'),
     vender: c.querySelector('.cadCvNada') ? null : [...c.querySelectorAll('.cadCvVender')].map(x => x.textContent),
     positivar: [...c.querySelectorAll('.cadCvPositivar')].map(x => x.textContent),
     pos: c.querySelector('.cadCvPos').textContent.trim()})),
@@ -350,13 +378,16 @@ function confereRota(P, PL, PLCV, ROT, gc, sv, rota, folhas, cardsSv, max, maxVe
   });
   const its = itensVendedor(P, PL, PLCV, gc, sv, rota);
   assert.equal(folhas[0].segmento, its.segmento || '', `${onde}: segmento da folha`);
-  const esperadoItens = ['VOLUME', 'FATURAMENTO', 'COBERTURA'].flatMap(t => its[t].map(c => `${t}|${c.chave}`));
+  const esperadoItens = [...['VOLUME', 'FATURAMENTO', 'COBERTURA'].flatMap(t => its[t].map(c => `${t}|${c.chave}`)),
+    ...(temReversao(P, gc, sv) ? ['REVERSAO|VENDAZERO'] : [])];
   const frentes = folhas.filter(f => !f.verso), cheias = folhas.filter(f => !f.vazio);
   let celulasSv = 0, celulasRec = 0;
   const nodo = CI.indices(P);
   for(const f of frentes){
     // as colunas do placar, sem a R. M.A (09/12/2026, KO), e o rodapé novo
-    for(const cab of f.placarCols) assert.deepEqual(cab.slice(0, 4).concat(cab.slice(5)), ['Meta', 'Real', 'Dif', '%', 'Pré-v.', 'Meta dia'],
+    for(const cab of f.placarCols) if(cab[2] === 'Reverter')
+      assert.deepEqual(cab, ['Meta', 'Real', 'Reverter', '%', '', '', ''], `${onde}/${f.parte}: as colunas da Reversão`);
+    else assert.deepEqual(cab.slice(0, 4).concat(cab.slice(5)), ['Meta', 'Real', 'Dif', '%', 'Pré-v.', 'Meta dia'],
       `${onde}/${f.parte}: as colunas do placar (sem a R. M.A)`);
     assert.equal(f.definicoes, CI.DEFINICOES, `${onde}/${f.parte}: o rodapé das definições`);
     assert.deepEqual(f.placar.map(l => `${l.tipo}|${l.k}`), esperadoItens, `${onde}/${f.parte}: itens e ordem do placar`);
@@ -365,6 +396,16 @@ function confereRota(P, PL, PLCV, ROT, gc, sv, rota, folhas, cardsSv, max, maxVe
   // célula a célula: a linha da rota no cartão do mesmo item na folha da supervisão (TELA)
   const p0 = frentes[0].placar;
   for(const l of p0){
+    if(l.tipo === 'REVERSAO'){
+      // = a linha da rota no cartão de Reversão da folha da SV (4 células) e as 3 vazias; e a recontagem do nó
+      const sv0 = cardsSv['cob|VENDAZERO'];
+      if(sv0){ assert.deepEqual(l.cels.slice(0, sv0.length), sv0, `${onde}/Reversão: = a linha da rota no cartão da SV`); celulasSv += sv0.length; }
+      const e = revEsperado(P, rota);
+      assert.deepEqual(l.cels, e.cels, `${onde}/Reversão: Meta · Real · Reverter · %`);
+      assert.equal(l.seta, e.seta, `${onde}/Reversão: ▼ com algo a reverter`);
+      celulasRec += 4;
+      continue;
+    }
     const sv0 = cardsSv[(l.tipo === 'COBERTURA' ? 'cob' : 'vol') + '|' + l.k];
     if(sv0){ assert.deepEqual(l.cels, sv0, `${onde}/${l.k}: = a linha da rota no cartão da folha da SV`); celulasSv += 7; }
     // recontagem direta (caderno_invariantes): Meta e Real da rota
@@ -391,6 +432,7 @@ function confereRota(P, PL, PLCV, ROT, gc, sv, rota, folhas, cardsSv, max, maxVe
       const e = esperada[i];
       assert.equal(c.id, e.id, `${onde}/${i}: PV e segmento`);
       assert.equal(c.b2b, e.b2b, `${onde}/${i}: ícone do B2B`);
+      assert.equal(c.vdz, e.vdz, `${onde}/${i}: marca • VDZ`);
       assert.deepEqual(c.vender, e.vender, `${onde}/${i}: VENDER`);
       assert.deepEqual(c.positivar, e.positivar, `${onde}/${i}: POSITIVAR`);
       assert.equal(c.pos, e.pos, `${onde}/${i}: positivado / total`);
@@ -412,5 +454,5 @@ function confereRota(P, PL, PLCV, ROT, gc, sv, rota, folhas, cardsSv, max, maxVe
     clientes: esperada ? esperada.length : '—', folhas: folhas.length, verso: folhas.some(f => f.vazio) ? 'sim' : 'não'};
 }
 
-module.exports = {lePlanilhaCv, montaCadvend, planilhaCvTeste, itensVendedor, carteiraEsperada, rotulos,
+module.exports = {temReversao, revEsperado, vdzEsperado, gelEsperado, lePlanilhaCv, montaCadvend, planilhaCvTeste, itensVendedor, carteiraEsperada, rotulos,
   maxClientes, maxClientesVerso, idEsperado, montaCvVerso, ROTAS_VERSO, LE_CV, LE_SV_ROTA, GEO_CV, confereRota, ROTAS_CV, KSTT, carteiraSimulada, carteiraTipica};

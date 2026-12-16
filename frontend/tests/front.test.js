@@ -10745,6 +10745,9 @@ const ESCALA_PC = {
           wrap: {'--fs-legenda': 10.5, '--fs-valor': 13, '--fs-card': 16, '--fs-ind': 25.5, '--fs-ex-bloco': 13.5, '--fs-lado-aba': 12},
           ind: {'--fs-card': 13, '--fs-valor': 10, '--fs-ind': 21, '--fs-online': 16}},
 };
+// relógio às 10:00 de Brasília (dentro da CONFIG.JANELA_VENDAS): fora dela a etiqueta do #sub vira "Última atualização em
+// hh:mm" e ganha uma linha, então a altura do painel lateral dependia da hora em que a suíte rodava (falhava depois das 17:29)
+const NA_JANELA = p => p.clock.install({time: new Date('2026-10-21T13:00:00Z')});
 const ITENS_LADO = ['#ladoMenu', '.lado h1', '#sub', '.sFil', '.lado .filtros', '.sTab', '.lado .tabs', '#ritmo', '#btnRecarga', '#btnCasa', '#ladoCred'];
 const LE_LADO = itens => {
   const l = document.querySelector('aside.lado');
@@ -10767,7 +10770,7 @@ describe('Parte AK — PC mais compacto e cabeçalho das abas travado (Etapa 7 d
     for(const [largura, altura] of [[1920, 1080], [1440, 900], [1366, 768], [1280, 720]]){
       for(const [dados, entrar] of [['inc', 'dir'], ['grupo', {perfil: 'gc', gc: 'IT+MO'}], ['inc', {perfil: 'sv', gc: 'G2', sv: '1'}],
                                     ['inc', {perfil: 'rota', gc: 'G2', rota: 'G211'}]]){
-        const {page, ctx, erros} = await abre(dados, {largura, altura, entrar, aba: null});
+        const {page, ctx, erros} = await abre(dados, {largura, altura, entrar, aba: null, antes: NA_JANELA});
         await page.evaluate(() => document.fonts.ready);
         const onde = `${largura}x${altura} ${JSON.stringify(entrar)}`;
         const esc = ESCALA_PC[altura <= 820 ? 'baixa' : 'cheia'];
@@ -12662,7 +12665,9 @@ const cartoesDe = (m, tipo) => m.folhas.filter(f => f.tipo === tipo).flatMap(f =
 const celsPorUn = c => Object.fromEntries(c.linhas.map(l => [l.cod, l.cels.map(x => x.txt)]));
 
 describe('Parte AR — Caderno de Vendas: montaCaderno (função pura, sem navegador)', {skip: !temPython && 'sem Python'}, () => {
-  const monta = (p, escopo, ctx) => JSON.parse(JSON.stringify((ctx || contextoCad()).montaCaderno(vigiaCad(p), escopo)));
+  // os testes dos ITENS leem o caderno sem o cartão de Reversão (Venda Zero, 15/12/2026), que tem o teste (35) próprio
+  const montaCru = (p, escopo, ctx) => JSON.parse(JSON.stringify((ctx || contextoCad()).montaCaderno(vigiaCad(p), escopo)));
+  const monta = (p, escopo, ctx) => CAD_INV.semRev(montaCru(p, escopo, ctx));
 
   test('(1) não lê ONLINE, os campos de hoje nem o Date (getters que lançam) e não usa o DOM', () => {
     const p = payloadCad('normal');
@@ -13313,6 +13318,56 @@ describe('Parte AR — Caderno de Vendas: montaCaderno (função pura, sem naveg
       `(${REF_PRE_NEU}) em ${escopos} escopos — todas idênticas. Saíram: ${[...sairam].sort().join(', ') ||
       'nenhum'}. Entraram (itens da planilha): ${entraram.size}.`);
   });
+
+  /* (35) A linha de REVERSÃO (Venda Zero; KO, 15/12/2026): um cartão no fim da folha de Cobertura, começando numa
+     linha nova da grade, com Meta · Real · Reverter · % recontados do payload; nada no fechamento, nada no caderno do
+     vendedor (escopo.cartoes) e os cartões dos itens iguais aos de antes (o semRev do monta é a prova dos outros). */
+  test('(35) a linha de Reversão (Venda Zero) no fim da Cobertura, recontada do payload', () => {
+    const p = payloadCad('normal'), nodo = CAD_INV.indices(p);
+    let vistos = 0;
+    for(const gc of ['G2', 'AT', 'G1']){
+      const escopos = [{nivel: 'gc', gc}, ...CAD_INV.svsComFolha(p, gc).map(sv => ({nivel: 'sv', gc, sv}))];
+      for(const e of escopos){
+        const m = montaCru(p, e), onde = `${gc}/${e.sv || 'GC'}`;
+        const {unidades, rotasEscopo} = CAD_INV.escopoDe(p, e);
+        const cob = m.folhas.filter(f => f.tipo === 'cob'), ult = cob[cob.length - 1];
+        const revs = m.folhas.flatMap(f => f.cartoes.filter(c => c.rev));
+        const t = CAD_INV.soma(p, nodo, CAD_INV.REV_K, rotasEscopo);
+        if(!t){ assert.equal(revs.length, 0, `${onde}: sem Venda Zero, sem cartão`); continue; }
+        assert.equal(revs.length, 1, `${onde}: um cartão de Reversão`);
+        const c = ult.cartoes[ult.cartoes.length - 1];
+        assert.ok(c.rev && c.k === 'VENDAZERO', `${onde}: a Reversão é o último cartão da última folha de Cobertura`);
+        assert.deepEqual(c.colunas.map(x => x.rotulo), CAD_INV.COLUNAS_REV, `${onde}: colunas`);
+        assert.equal(c.selo, 'Reversão');
+        const n = ult.cartoes.length - 1, porFolha = ult.grade.porFolha;
+        assert.ok(n + n % 2 + 1 <= porFolha, `${onde}: cabe na folha (com a casa vazia da linha)`);
+        const linha = (l, rotas) => { const s = CAD_INV.soma(p, nodo, 'VENDAZERO', rotas);
+          if(!s) return assert.ok(l.semMeta, `${onde}/${l.cod}: sem meta`);
+          const gap = Math.max(0, Math.ceil(s.real - s.meta));
+          assert.deepEqual(l.cels.map(x => x.txt), [CAD_INV.num(s.meta, 0), CAD_INV.num(s.real, 0), CAD_INV.num(gap, 0),
+            CAD_INV.pctTxt(s.real, s.meta, 1)], `${onde}/${l.cod}`);
+          assert.equal(l.atras, gap > 0, `${onde}/${l.cod}: atrás`); };
+        linha(c.linhas[0], rotasEscopo);
+        unidades.forEach((u, i) => linha(c.linhas[i + 1], u.rotas));
+        vistos++;
+      }
+    }
+    assert.ok(vistos >= 4, `escopos com o cartão: ${vistos}`);
+    // folha cheia: a Reversão vai para uma folha só dela (17 itens de cobertura = 16 + 1; a 17ª linha fica com 1
+    // item e a casa vazia, e a Reversão ainda cabe na 2ª folha; o caso da folha própria é o da 'cadrotas')
+    const r = montaCru(payloadCad('cadrotas'), {nivel: 'sv', gc: 'G2', sv: 'SV.G2.2'});
+    const rc = r.folhas.filter(f => f.tipo === 'cob');
+    const ant = rc.length > 1 ? rc[rc.length - 2].cartoes.length : 0, porF = rc[rc.length - 1].grade.porFolha;
+    if(rc[rc.length - 1].cartoes.length === 1) assert.ok(ant + ant % 2 + 1 > porF, 'folha própria só quando não cabe');
+    assert.deepEqual(rc.map(f => f.parte), rc.map((f, i) => i + 1));
+    assert.ok(rc.every(f => f.partes === rc.length));
+    // fechamento: sem a Venda Zero, sem o cartão
+    assert.ok(!montaCru(payloadCad('fech'), {nivel: 'gc', gc: 'G2'}).folhas.some(f => f.cartoes.some(c => c.rev)), 'fechamento');
+    // caderno do vendedor (escopo.cartoes): sem o cartão
+    const cart = {segmento: 'MISTA', vol: [], cob: [{fonte: 'ind', chave: 'KS TT', tipo: 'COBERTURA', progs: []}]};
+    assert.ok(!montaCru(p, {nivel: 'sv', gc: 'G2', sv: 'SV.G2.1', cartoes: cart}).folhas.some(f => f.cartoes.some(c => c.rev)),
+      'caderno do vendedor');
+  });
 });
 
 /* O antes x depois da TELA é contra a main antes desta etapa, servindo dela os DOIS arquivos que a etapa toca
@@ -13479,7 +13534,7 @@ describe('Parte AR — Caderno de Vendas no navegador', {skip: pular}, () => {
     assert.ok(f.length >= 2, `pelo menos a folha de Volume e a de Cobertura (${f.length})`);
     for(const folha of f){
       assert.deepEqual(folha.colunas, CAD_INV.COLUNAS[folha.tipo], 'a Pré-v. não some; a R. M.A não existe');
-      for(const c of folha.cartoes) for(const l of c.linhas){
+      for(const c of folha.cartoes.filter(x => !x.rev)) for(const l of c.linhas){   // a Reversão não tem Pré-v.
         const pv = l.semMeta ? l.cels[1].txt : l.cels[5].txt;
         assert.equal(pv, '', `${folha.tipo}/${c.rotulo}/${l.cod}`);
       }
@@ -13657,6 +13712,7 @@ describe('Parte AR — Caderno de Vendas no navegador', {skip: pular}, () => {
           return {chave: pg.nivel + '|' + pg.sv + '|' + pg.tipo, tipo: sec.dataset.folha,
             escopo: sec.querySelector('.cadEsc').textContent, titulo: sec.querySelector('.cadTit').textContent,
             cab: !!sec.querySelector('.cadCab'), th: sec.querySelectorAll('.cadCart:first-child thead th').length,
+            soRev: !sec.querySelector('.cadCart:not(.cadCartRev)'),
             cartoes: sec.querySelectorAll('.cadCart').length,
             linhas: [...new Set([...sec.querySelectorAll('.cadCart')].map(c => c.querySelectorAll('tbody tr').length))],
             notas: sec.querySelectorAll('.cadNota').length,
@@ -13676,7 +13732,8 @@ describe('Parte AR — Caderno de Vendas no navegador', {skip: pular}, () => {
       r.out.forEach((pg, i) => {
         const onde = `${gc} página ${i + 1}/${n} (${pg.chave})`;
         assert.ok(pg.cab, `${onde}: cabeçalho da folha`);
-        assert.equal(pg.th, 8, `${onde}: as 8 colunas do cartão (a R. M.A saiu)`);
+        // a folha só com a Reversão (Venda Zero, que não coube na anterior) tem as 5 colunas dela
+        assert.equal(pg.th, pg.soRev ? CAD_INV.COLUNAS_REV.length : 8, `${onde}: as 8 colunas do cartão (a R. M.A saiu)`);
         assert.equal(pg.folio, `Folha ${i + 1} de ${n}`, `${onde}: rodapé`);
         assert.equal(pg.altura, pg.alt, `${onde}: a altura desenhada é a do modelo`);
         assert.equal(pg.alt, 1123, `${onde}: A4 retrato (nenhum cartão maior que a página)`);
@@ -14173,11 +14230,14 @@ describe('Parte AS — Caderno do vendedor: montaCadernoVendedor (função pura,
       const m = rotaCv(p, gc, r), sv = svDa(p, gc, r);
       assert.equal(m.segmento, seg, `${r}: segmento`);
       const esp = CV_INV.itensVendedor(p, PL, PLCV, gc, sv, r);
-      assert.deepEqual(m.placar.map(b => b.tipo), ['VOLUME', 'FATURAMENTO', 'COBERTURA'].filter(t => esp[t].length),
-        `${r}: os blocos Volume, Faturamento e Cobertura, nessa ordem`);
-      for(const b of m.placar) assert.deepEqual(b.linhas.map(l => l.k), esp[b.tipo].map(c => c.chave), `${r}/${b.tipo}`);
-      // selos = todos os programas do item; Venda Zero fora
-      assert.ok(!m.placar.some(b => b.linhas.some(l => /VENDA ?ZERO/i.test(l.k))), `${r}: sem Venda Zero`);
+      // + o bloco Reversão (Venda Zero; 15/12/2026) por último, quando a supervisão tem a Venda Zero (= o cartão da SV)
+      const rev = CV_INV.temReversao(p, gc, sv);
+      assert.deepEqual(m.placar.map(b => b.tipo), [...['VOLUME', 'FATURAMENTO', 'COBERTURA'].filter(t => esp[t].length),
+        ...(rev ? ['REVERSAO'] : [])], `${r}: os blocos Volume, Faturamento, Cobertura e Reversão, nessa ordem`);
+      for(const b of m.placar) assert.deepEqual(b.linhas.map(l => l.k), b.tipo === 'REVERSAO' ? ['VENDAZERO']
+        : esp[b.tipo].map(c => c.chave), `${r}/${b.tipo}`);
+      // selos = todos os programas do item; a Venda Zero só no bloco Reversão
+      assert.ok(!m.placar.some(b => b.tipo !== 'REVERSAO' && b.linhas.some(l => /VENDA ?ZERO/i.test(l.k))), `${r}: Venda Zero só na Reversão`);
     }
     // a Cokenet G222 (segmento null) usa o da SV.G2.2 (MISTA) e a AT21 o da SV.AT.2 (SEGMENTADA)
     assert.equal(PLCV.escoposRota.G222.segmento, null);
@@ -14393,14 +14453,15 @@ describe('Parte AS — Caderno do vendedor: montaCadernoVendedor (função pura,
       const p = payloadCad(nome);
       for(const gc of Object.keys(p.DATA)){
         // a R. M.A saiu em 09/12/2026: o lado de antes perde essa coluna (CAD_INV.tiraRma) e o resto é byte a byte
-        const j = (ctx, e) => JSON.stringify(CAD_INV.tiraRma(JSON.parse(JSON.stringify(ctx.montaCaderno(vigiaCad(p), e)))));
+        // a linha de Reversão (Venda Zero) entrou em 15/12/2026: o lado de agora sem ela (Parte AR (35))
+        const j = (ctx, e) => JSON.stringify(CAD_INV.tiraRma(CAD_INV.semRev(JSON.parse(JSON.stringify(ctx.montaCaderno(vigiaCad(p), e))))));
         for(const sv of Object.keys(p.DATA[gc])){
           if(icsMuda(gc, sv)){ fora++; continue; }
           assert.equal(j(atual, {nivel: 'sv', gc, sv}), j(antes, {nivel: 'sv', gc, sv}), `${nome}/${sv}`); n++;
         }
         assert.equal(j(atual, {nivel: 'gc', gc}), j(antes, {nivel: 'gc', gc}), `${nome}/${gc}`);
-        const jc = ctx => JSON.stringify(CAD_INV.tiraRma(JSON.parse(JSON.stringify(
-          ctx.cadernoCompleto(vigiaCad(p), gc).filter(x => !icsMuda(gc, x.sv))))));
+        const jc = ctx => JSON.stringify(CAD_INV.tiraRma(CAD_INV.semRevCompleto(JSON.parse(JSON.stringify(
+          ctx.cadernoCompleto(vigiaCad(p), gc).filter(x => !icsMuda(gc, x.sv)))))));
         assert.equal(jc(atual), jc(antes), `${nome}/${gc}: cadernoCompleto`);
         n++;
       }
@@ -14660,7 +14721,8 @@ describe('Parte AS — Caderno do vendedor no navegador', {skip: pular}, () => {
     const chaves = Object.keys(fotos[1]);
     assert.deepEqual(Object.keys(fotos[0]), chaves);
     // a R. M.A saiu em 09/12/2026: as folhas dos dois lados passam por CAD_INV.semRmaHtml; o resto é byte a byte
-    const semRma = k => /^(G2|AT|G3|RI|SV\.)/.test(k) && !k.endsWith(':esc') ? CAD_INV.semRmaHtml : (x => x);
+    // e a linha de Reversão (Venda Zero, 15/12/2026) sai do lado de agora (semRevHtml; nos dois lados não faz nada no de antes)
+    const semRma = k => /^(G2|AT|G3|RI|SV\.)/.test(k) && !k.endsWith(':esc') ? (h => CAD_INV.semRmaHtml(CAD_INV.semRevHtml(h))) : (x => x);
     for(const k of chaves) assert.equal(semRma(k)(fotos[0][k]), semRma(k)(fotos[1][k]), k);
     console.log(`# Caderno do vendedor: antes x depois contra ${REF_PRE_CV}: ${chaves.length} telas idênticas ` +
       `(${chaves.filter(k => /^SV\./.test(k) && !k.endsWith(':esc')).length} folhas de SV, Tabela, Executiva e cards)`);
@@ -19033,7 +19095,7 @@ describe('Parte DB — aba "Análises" na Gerência e na Supervisão, com o esco
     for(const [largura, altura] of [[1920, 1080], [1440, 900], [1366, 768], [1280, 720]]){
       for(const [dados, entrar] of [['grupo', {perfil: 'gc', gc: 'IT+MO'}], ['prio', {perfil: 'gc', gc: 'G2'}], ['prio', {perfil: 'sv', gc: 'G2', sv: 'SV.G2.1'}],
                                     ['prio', 'dir']]){
-        const {page, ctx, erros} = await abre(dados, {largura, altura, entrar, aba: null});
+        const {page, ctx, erros} = await abre(dados, {largura, altura, entrar, aba: null, antes: NA_JANELA});
         await page.evaluate(() => document.fonts.ready);
         const onde = `${largura}x${altura} ${JSON.stringify(entrar)}`;
         for(const rec of [false, true]){
@@ -19105,6 +19167,89 @@ describe('Parte DB — aba "Análises" na Gerência e na Supervisão, com o esco
         assert.deepEqual(erros, [], `${JSON.stringify(entrar)} ${largura}`);
         await ctx.close();
       }
+  });
+});
+
+/* ---------- Parte VZA — Venda Zero em painel nas Análises (KO, 15/12/2026) ----------
+   O 4º botão das Análises (Diretoria, Gerência e Supervisão): cartões do escopo, uma caixa por unidade (supervisões da
+   gerência ou rotas da supervisão, sem a Neutraliza) recontada DIRETO do payload (sem agrega), do maior para o menor
+   a reverter, e a gaveta com as rotas e os clientes da listaVendaZero. O Excel é o da tela do Back Office, que não muda. */
+const LE_VZA = () => ({
+  ks: [...document.querySelectorAll('#vzdKs .vzdK')].map(k => [k.querySelector('.vzdKL').textContent, k.querySelector('.vzdKN').textContent]),
+  tiles: [...document.querySelectorAll('#vzdGrade [data-vz-u]')].map(t => ({id: t.dataset.vzU, cod: t.querySelector('.vzdTCab b').textContent,
+    meta: +t.dataset.meta, real: +t.dataset.real, gap: +t.dataset.gap}))});
+function vzaEsperado(P, gc, sv){
+  const neu = new Set(P.NEUTRALIZA_ROTAS || []), virt = new Set([...(P.VIRTUAIS_ROTAS || []), ...(P.EVENTUAIS_ROTAS || [])]);
+  const somaVz = rotas => { let meta = 0, real = 0; const comVz = [];
+    for(const r of rotas){ const svr = Object.keys(P.DATA[gc]).find(s => P.DATA[gc][s][r]);
+      const b = ((P.DATA[gc][svr][r] || {}).indicators || {}).VENDAZERO; if(!b || b.unavailable) continue; comVz.push(r); meta += b.meta || 0; real += b.real || 0; }
+    return comVz.length ? {meta, real, gap: Math.max(0, Math.ceil(real - meta)), comVz} : null; };
+  const normais = s => Object.keys(P.DATA[gc][s]).filter(r => !neu.has(r) && !virt.has(r));
+  const un = sv ? normais(sv).map(r => ({cod: r, rotas: [r]})) : Object.keys(P.DATA[gc]).map(s => ({cod: s, rotas: normais(s)}));
+  const ord = (a, b) => a.localeCompare(b, 'pt-BR', {numeric: true});
+  return {tot: somaVz(sv ? normais(sv) : Object.keys(P.DATA[gc]).flatMap(normais)),
+    tiles: un.map(u => ({...u, ...somaVz(u.rotas)})).filter(u => u.gap != null).sort((a, b) => b.gap - a.gap || ord(a.cod, b.cod))};
+}
+describe('Parte VZA — Venda Zero em painel nas Análises', {skip: pular}, () => {
+  test('(1) Diretoria, Gerência e Supervisão: cartões e caixas recontados do payload; gaveta com as rotas e os clientes; Excel = o do Back Office', async () => {
+    const casos = [[{perfil: 'dir'}, 'G2', ''], [{perfil: 'gc', gc: 'G2'}, 'G2', ''], [{perfil: 'gc', gc: 'AT'}, 'AT', ''],
+      [{perfil: 'sv', gc: 'G2', sv: 'SV.G2.1'}, 'G2', 'SV.G2.1']];
+    const bo = await abre('prio', {entrar: {perfil: 'bo', gc: 'G2', tela: null}, aba: null, largura: 1440, altura: 900});
+    let n = 0;
+    for(const [entrar, gc, sv] of casos){
+      const {page, ctx, erros} = await abre('prio', {entrar, aba: null, largura: 1440, altura: 900});
+      if(entrar.perfil === 'dir') await dgcDir(page, gc);
+      await vaiAnalises(page, 'vz');
+      const P = await page.evaluate(() => P);
+      const e = vzaEsperado(P, gc, sv), onde = `${entrar.perfil} ${gc} ${sv || 'GC'}`;
+      assert.ok(e.tot, `${onde}: o sintético tem Venda Zero`);
+      const r = await page.evaluate(LE_VZA);
+      assert.deepEqual(r.ks.slice(0, 3).map(k => k[1]), [e.tot.gap, e.tot.meta, e.tot.real].map(v => v.toLocaleString('pt-BR')), `${onde}: cartões`);
+      assert.deepEqual(r.tiles.map(t => [t.cod, t.meta, t.real, t.gap]), e.tiles.map(t => [t.cod, t.meta, t.real, t.gap]), `${onde}: caixas`);
+      // a gaveta da 1ª caixa: título, rotas (com mais de uma) e os clientes (chip Todos, até o LIMITE_LISTA)
+      const t0 = e.tiles[0];
+      await page.click(`#vzdGrade [data-vz-u="${r.tiles[0].id}"]`);
+      await page.waitForFunction(() => document.getElementById('drw').classList.contains('on'));
+      const g = await page.evaluate(() => ({tit: document.getElementById('dTit').textContent,
+        rotas: [...document.querySelectorAll('#vzdGRotas [data-vz-r]')].map(b => b.dataset.vzR),
+        itens: document.querySelectorAll('#dLista .item').length, lim: CONFIG.LIMITE_LISTA}));
+      const eq = t0.comVz.reduce((s, x) => s + (P.VENDAZERO_CLIENTES[x] || []).length, 0);
+      assert.equal(g.tit, `Venda Zero · ${sv ? 'Rota ' : ''}${t0.cod}`, `${onde}: título da gaveta`);
+      assert.equal(g.itens, Math.min(eq, g.lim), `${onde}: clientes da gaveta`);
+      if(t0.comVz.length > 1){
+        assert.deepEqual([...g.rotas].sort(), t0.comVz.slice().sort(), `${onde}: rotas da gaveta`);
+        await page.click(`#vzdGRotas [data-vz-r="${g.rotas[0]}"]`);
+        await page.waitForFunction(r => document.getElementById('dTit').textContent === `Venda Zero · Rota ${r}`, g.rotas[0]);
+        assert.equal(await page.evaluate(() => document.querySelectorAll('#dLista .item').length),
+          Math.min((P.VENDAZERO_CLIENTES[g.rotas[0]] || []).length, g.lim), `${onde}: clientes da rota`);
+        await page.click('#vzdVolta');
+        await page.waitForFunction(t => document.getElementById('dTit').textContent === t, g.tit);
+      }
+      await page.keyboard.press('Escape');
+      // o Excel é o mesmo da tela do Back Office com o mesmo escopo
+      await boTela(bo.page, {gc, tela: 'vz', sv});
+      assert.deepEqual(await page.evaluate(() => BOS.abasDir()), await bo.page.evaluate(() => BOS.abasDe(false)), `${onde}: Excel`);
+      assert.deepEqual(erros, [], onde); await ctx.close(); n++;
+    }
+    // o Back Office continua com a tabela de sempre (nenhuma caixa nem gaveta nova)
+    assert.equal(await bo.page.$('#vzdGrade'), null, 'Back Office sem o painel');
+    assert.ok(await bo.page.$('#bosVzRotas'), 'Back Office com a tabela de sempre');
+    await bo.ctx.close();
+    console.log(`# Venda Zero nas Análises: ${n} escopos recontados do payload`);
+  });
+
+  test('(2) 360, 390, 1000 e 1440 px: sem rolagem lateral e sem erro; no fechamento, o aviso', async () => {
+    for(const largura of [360, 390, 1000, 1440]){
+      const {page, ctx, erros} = await abre('prio', {entrar: {perfil: 'gc', gc: 'G2'}, aba: null, largura, altura: 800});
+      await vaiAnalises(page, 'vz');
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), false, `${largura} px`);
+      assert.deepEqual(erros, [], `${largura} px`); await ctx.close();
+    }
+    const {page, ctx, erros} = await abre('priofech', {entrar: {perfil: 'gc', gc: 'G2'}, aba: null, largura: 1440, altura: 900});
+    await vaiAnalises(page, 'vz');
+    assert.equal(await page.textContent('#bosVzAviso'), 'Venda Zero indisponível no fechamento');
+    assert.equal(await page.$('#vzdGrade'), null);
+    assert.deepEqual(erros, []); await ctx.close();
   });
 });
 

@@ -502,9 +502,10 @@ function pintaRodape(visiveis, tot){
 
 /* ---------- Análises da Diretoria, da Gerência e da Supervisão (KO, 10 e 11/12/2026) ----------
    Nos perfis Diretoria, Gerência e Supervisão (a Rota e o Back Office não têm): o item "Análises" do menu lateral (aba
-   ANALISES, depois das de sempre) abre uma página com três botões — Análise sem compra · Fechamentos · Estrutura
-   comercial — e, abaixo, a MESMA tela do Back Office para staff (backoffice_staff.js, BOS.analise: as mesmas funções de
-   montagem, a mesma faixa de filtros e o mesmo Excel da tela). Nenhuma conta aqui. As três telas são por gerência no Back
+   ANALISES, depois das de sempre) abre uma página com quatro botões — Análise sem compra · Fechamentos · Estrutura
+   comercial · Venda Zero — e, abaixo, a MESMA tela do Back Office para staff (backoffice_staff.js, BOS.analise: as mesmas funções de
+   montagem, a mesma faixa de filtros e o mesmo Excel da tela; a Venda Zero, desde 15/12/2026, em painel com gavetas,
+   BOS.painelVz). Nenhuma conta aqui. As telas são por gerência no Back
    Office (nenhuma sabe mostrar a BAND). Escopo, com a trava do acesso (escoposAnalises):
    - Diretoria: a gerência do filtro da Diretoria; com "Todas as gerências", o seletor da barra (as 16 separadas, na ordem
      do painel, sem dados = desabilitada; padrão = a 1ª com dados);
@@ -514,7 +515,7 @@ function pintaRodape(visiveis, tot){
    O escopo do nível acima da Executiva (BAND/GC) não vale aqui. A página só existe enquanto aberta (#ana, montada aqui e
    removida ao sair); a tela e a gerência escolhidas ficam em ANA enquanto a página do navegador está aberta. */
 const ANALISES = 'ANALISES';
-const TELAS_ANA = [['semcompra', 'Análise sem compra'], ['fechamentos', 'Fechamentos'], ['estrutura', 'Estrutura comercial']];
+const TELAS_ANA = [['semcompra', 'Análise sem compra'], ['fechamentos', 'Fechamentos'], ['estrutura', 'Estrutura comercial'], ['vz', 'Venda Zero']];
 const ANA = {tela:'semcompra', gc:''};
 const temAnalises = () => typeof BOS!=='undefined' && !!BOS.analise && !!ACESSO &&
   (ACESSO.perfil==='dir' ? sel.modo==='dir' : (ACESSO.perfil==='gc' || ACESSO.perfil==='sv') && sel.modo==='gc');

@@ -456,7 +456,7 @@ exatamente 16 cartões (uma folha cheia) e, com o 17º, quebra em duas, deixando
 programas como selos: "REFRI SABORES" e "SABORES TT" são o mesmo cartão (o item `SABORES TT`), e "CERVEJA TOTAL" é
 o cartão **CERVEJAS** na folha de Cobertura e o macro **VOL CERVEJAS** na de Volume. A folha de **Volume** leva os
 tipos VOLUME e, no fim, o FATURAMENTO (o B2B em R$); a de **Cobertura**, o tipo COBERTURA. A **Venda Zero** não
-entra (R-ESC-08). A **ordem** é: os 5 macros na frente (R-VOL-04) e, depois, pelo primeiro programa do cartão na
+entra como item da planilha (R-ESC-08): ela tem a **linha de Reversão** própria, no fim da Cobertura (abaixo). A **ordem** é: os 5 macros na frente (R-VOL-04) e, depois, pelo primeiro programa do cartão na
 `ordemProgramas`, com empate pela ordem da planilha.
 
 **Números dos itens da chave.** Meta, Real, Dif, % e Meta dia saem da chave `CADERNO_ITENS` somando as rotas da
@@ -572,7 +572,19 @@ separada. Se algum dia a **única** supervisão de uma gerência for dessas, o s
 erro) e o PDF sai só com as duas folhas da gerência. A SV.G3.3, oculta no painel, **continua** com folha própria:
 ela não é Neutraliza.
 
-**O que não entra.** Imperdoáveis e Venda Zero ficam fora das folhas. O Del Valle Frut (DV FRUT) só aparece na
+**Linha de Reversão (Venda Zero; 15/12/2026).** No fim da folha de **Cobertura** (GC e SV, tela e PDF), um cartão
+**VENDA ZERO** com o selo "Reversão", sempre começando numa **linha nova** da grade (abaixo das coberturas; com nº
+ímpar de cartões, a casa ao lado do último fica vazia). Colunas próprias: **Unid. · Meta · Real · Reverter · %** —
+Meta = o máximo de equipamentos com venda zero, Real = os equipamentos com venda zero, **Reverter** = o gap do
+`NUCLEO.agrega` (teto(Real − Meta), nunca negativo; o mesmo "reverter N" do Painel de Ritmo e do card) e % = Real ÷
+Meta (1 casa). ATRÁS / % em fundo preto = algo a reverter. Mesmas linhas do resto da folha (TOTAL, unidades, a
+Neutraliza com "sem meta", porque a Venda Zero não vale nela). **Sem online** (caderno matinal, R-BO-06: os revertidos
+de hoje ficam fora). Não aparece no **fechamento** (a Venda Zero é indisponível). No **caderno do vendedor** ela vira
+o último bloco do placar (abaixo). Se a
+última folha de Cobertura estiver cheia, ele vai para uma folha só dele (o PDF ganha uma página). Testes: Parte AR (35)
+e `confereReversao` em `caderno_invariantes.js`.
+
+**O que não entra.** Imperdoáveis ficam fora das folhas (a Venda Zero só como a linha de Reversão). O Del Valle Frut (DV FRUT) só aparece na
 gerência que tem o indicador (hoje só a G2). Se o payload ainda não trouxer as chaves `PRE_VENDA` e `MES_ANT_CHEIO`
 (um payload antigo, ou uma rodada em que a consulta falhou), a coluna **Pré-v.** fica vazia e o
 resto da folha desenha normalmente. Os itens do pacote de segmentação (Sabores TT, Sucos, Refri SS, Monster, Prêmia
@@ -809,6 +821,18 @@ Desde 07/12/2026 há também o botão **Caderno das rotas**, em qualquer nível,
 **Matinal**, como o Caderno: só o `payload.json` (nada do `online.json` nem dos campos de hoje) e nenhum relógio — a
 data vem do payload. `montaCadernoVendedor(P, escopo)` é pura (sem DOM, sem `ONLINE`, sem `Date`).
 
+**Venda Zero e geladeiras no caderno do vendedor (15/12/2026).** Três acréscimos, nenhum dado novo do back-end:
+- **Reversão no placar**: o último bloco do "Desempenho da rota no mês" é **Reversão**, com a linha **VENDA ZERO** e as
+  colunas **Meta · Real · Reverter · %** (as três últimas colunas do placar ficam vazias). Cada célula é a da linha da
+  rota no cartão de Reversão da folha da SUPERVISÃO (o `montaCaderno` da SV com `escopo.reversao`), como o resto do
+  placar; ▼ com algo a reverter, △ sem. Fora no fechamento e quando a supervisão não tem a Venda Zero.
+- **Cliente na Venda Zero**: quem está no `VENDAZERO_CLIENTES` da rota ganha **"• VDZ"** (VDZ sublinhado) antes do nome
+  e a forma **VDZ** no fim do POSITIVAR. A marca e a forma saem quando o cliente compra e deixa a lista do payload, na
+  atualização seguinte (o caderno é matinal: o `revertido` do online de hoje não é lido). O VDZ não entra no
+  positivado / total, que é dos itens de cobertura.
+- **Geladeiras**: a linha embaixo do nome ficou "PV 123 · Boteco · 2 geladeiras" — o 4º valor do `COMODATO_CLIENTE`
+  do cliente (as geladeiras Total Ko em comodato, o mesmo número da tag da busca), só com 1 ou mais.
+
 **Como validar o formato** (sugestão para a Karen, quando houver carteira no payload): uma **mista** (ex.: 211, na
 SV.G2.1), uma **segmentada** (ex.: 411, na AT) e uma **Cokenet** (ex.: T07 na SV.G3.3, que herda o segmento da G3,
 ou T24 na SV.PA.4). Hoje, sem a carteira, dá para ver o placar, o cabeçalho, o rodapé, a frase de indisponível e o
@@ -977,8 +1001,8 @@ recolhido).
 
 Nos perfis **Diretoria, Gerência e Supervisão** (desde 11/12/2026; até então só na Diretoria), um item a mais no menu
 lateral, **"Análises"**, depois das abas de sempre (no PC, uma linha a mais no painel lateral, com ícone no mesmo desenho; no
-celular, mais uma aba na barra que rola de lado). A Rota e o Back Office não ganham o item. Ao clicar, a área principal mostra uma barra com três botões — **Análise sem compra · Fechamentos · Estrutura
-comercial** — e, abaixo, **a MESMA tela do Back Office para staff**: mesmos números, mesmas colunas, a mesma faixa de filtros
+celular, mais uma aba na barra que rola de lado). A Rota e o Back Office não ganham o item. Ao clicar, a área principal mostra uma barra com quatro botões — **Análise sem compra · Fechamentos · Estrutura
+comercial · Venda Zero** — e, abaixo, **a MESMA tela do Back Office para staff**: mesmos números, mesmas colunas, a mesma faixa de filtros
 (supervisão, rota, dia, canal, Key Account, Painel de ritmo) e o mesmo "Exportar Excel" da tela. Nenhuma conta nova.
 
 - **Como**: o `backoffice_staff.js` ganhou um segundo anfitrião para as telas (`BOS.analise`): as funções de montagem
@@ -1000,6 +1024,15 @@ comercial** — e, abaixo, **a MESMA tela do Back Office para staff**: mesmos n�
     aqui; a escolha na faixa não muda a entrada, o `sel` das outras abas, a sessão guardada nem a validação do acesso.
   - Painel lateral: com o item a mais, o menu da IT+MO passava 10 px da tela em 1280x720; em tela baixa (até 820 px de
     altura), só na Gerência e na Supervisão, as abas ficam 1 px mais baixas em cima e embaixo (a Diretoria não muda).
+- **Venda Zero em painel (15/12/2026)**: 4º botão, **Venda Zero**, nos três perfis. Em vez da tabela do Back Office,
+  um painel: cartões (A reverter, Meta, Real, Revertidos hoje, Na agenda hoje) e uma **caixa por unidade** (supervisões
+  da gerência ou rotas da supervisão; numa rota, ela só; Neutraliza fora), do maior para o menor a reverter, com a
+  barra Real x Meta. Toque na caixa = **gaveta** com as rotas da unidade (toque numa rota = a gaveta da rota, com
+  "← voltar") e os **clientes** a reverter (a lista da cascata da Venda Zero: barra de dias, revertidos riscados). O
+  botão "Todos os clientes" abre o escopo inteiro. Nenhuma conta nova (o `agrega` das rotas, os números da tabela do
+  Back Office), e o **Excel é o mesmo** da tela do Back Office, que **não muda**. No fechamento, o aviso de sempre.
+  Gerência, Supervisão e Rota leem o arquivo da própria gerência (`gc/payload_<opção>.json`): `VENDAZERO_CLIENTES`,
+  `REVERTIDO_HOJE` e `OPORTUNIDADE_HOJE` são por rota e estão nele. Testes: Parte VZA do `front.test.js`.
 - **Só carrega quando alguém clica**: o `fechamentos.json` é buscado na 1ª abertura da tela Fechamentos, como no Back
   Office; a Executiva e as outras abas não mudam.
 - Sair de "Análises" volta ao painel como estava; a tela e a gerência escolhidas ficam guardadas enquanto a página está
