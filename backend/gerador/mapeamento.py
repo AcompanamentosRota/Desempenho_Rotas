@@ -407,9 +407,13 @@ MEDIDAS_CADERNO_ITENS = ("vol", "cob", "fat")
 # O caso que a criou: o item ARTD 3 SKUS (programa Novos Negócios, só nas rotas SEGMENTADAS da planilha). A META
 # dele continua sendo a `META_COBERTURA` do agrupador 'Artd 5 Skus' (a entrada de ITENS_CADERNO acima, intocada;
 # é o "Meta C Artd Ko 4 Skus" do SAC, conferida: 184 = 184 nas 19 rotas do export de 15/12/2026). O **Real** e o
-# **online**, porém, são o cálculo do SAC "Real C Artd Ko 4 Skus": cliente que comprou no mês **4 ou mais
-# `CD_PRODUTO_Produto` distintos** cujo AGRUPADOR DA CHAVE DE META é 'Artd Ko' — a dimensão do lado da meta
-# (`ColMeta.META_AGRUPADOR`), não a `DS_AGRUPADOR_Agrupador_Prod` do produto.
+# **online**, porém, contam o cliente que comprou no mês **3 ou mais `CD_PRODUTO_Produto` distintos** cujo
+# AGRUPADOR DA CHAVE DE META é 'Artd Ko' — a dimensão do lado da meta (`ColMeta.META_AGRUPADOR`), não a
+# `DS_AGRUPADOR_Agrupador_Prod` do produto.
+#
+# LIMIAR = 3 (correção pedida pelo Fernandes em 16/12/2026: "a regra é de 3 SKUs diferentes do ARTD, o cliente já
+# conta como coberto", como diz o nome do item). Até então era 4, copiado da medida do SAC "Real C Artd Ko 4 Skus"
+# (a medição abaixo, de 15/12/2026, é a que sustentava o 4 e fica no registro).
 #
 # Medido com dado real em 15/12/2026 (202612, dia útil 10 de 22), nas 19 rotas do export do SAC:
 #   >= 1 SKU   216 clientes      >= 3 SKUs    91          SAC "Real C Artd Ko 4 Skus"   13
@@ -430,7 +434,7 @@ class RealItemCaderno(NamedTuple):
 
 
 REAL_ITEM_CADERNO: dict[str, RealItemCaderno] = {
-    "ARTD 3 SKUS": RealItemCaderno(ColMeta.META_AGRUPADOR, "Artd Ko", 4),
+    "ARTD 3 SKUS": RealItemCaderno(ColMeta.META_AGRUPADOR, "Artd Ko", 3),
 }
 
 

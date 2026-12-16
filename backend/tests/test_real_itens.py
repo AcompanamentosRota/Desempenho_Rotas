@@ -2,9 +2,9 @@
 Real e online de cobertura por OUTRA dimensão e com limiar de SKUs distintos (gerador/real_itens.py e a tabela
 M.REAL_ITEM_CADERNO).
 
-REGRA DA KAREN (15/12/2026), copiada do cálculo do SAC "Real C Artd Ko 4 Skus": no item ARTD 3 SKUS a META
-continua a do agrupador 'Artd 5 Skus' da planilha, mas o Real e o online contam os clientes que compraram
-**4 ou mais `CD_PRODUTO_Produto` distintos** cujo AGRUPADOR DA CHAVE DE META é 'Artd Ko'.
+REGRA DA KAREN (15/12/2026), com o limiar corrigido em 16/12/2026 (era 4, do SAC "Real C Artd Ko 4 Skus"): no item
+ARTD 3 SKUS a META continua a do agrupador 'Artd 5 Skus' da planilha, mas o Real e o online contam os clientes que
+compraram **3 ou mais `CD_PRODUTO_Produto` distintos** cujo AGRUPADOR DA CHAVE DE META é 'Artd Ko'.
 
 Cenário sintético, com códigos FICTÍCIOS: nada de cliente ou rota real; os nomes de agrupador são os do próprio
 gerador/mapeamento.py (públicos).
@@ -45,18 +45,18 @@ def _sku(anomes, dia, rota, pv, sku, cob=1, gcc=None, mag=None, online=False):
     return l
 
 
-# 4 SKUs no PV 1 (conta), 3 no PV 2 (não conta), 4 na G112 no PV 3, 4 numa EV* no PV 9 (vai para a oculta) e 5
+# 3 SKUs no PV 1 (conta), 2 no PV 2 (não conta), 3 na G112 no PV 3, 3 numa EV* no PV 9 (vai para a oculta) e 5
 # SKUs de OUTRO agrupador da meta no PV 2 (não pode contar: a dimensão é a da regra)
 SKUS = [
-    *[_sku(OUT, "2026-10-05", NORMAL, 1, f"p{i}") for i in range(1, 5)],
-    *[_sku(OUT, "2026-10-06", NORMAL, 2, f"p{i}") for i in range(1, 4)],
+    *[_sku(OUT, "2026-10-05", NORMAL, 1, f"p{i}") for i in range(1, 4)],
+    *[_sku(OUT, "2026-10-06", NORMAL, 2, f"p{i}") for i in range(1, 3)],
     *[_sku(OUT, "2026-10-06", NORMAL, 2, f"q{i}", mag="Outro Agrupador") for i in range(1, 6)],
-    *[_sku(OUT, "2026-10-06", OUTRA, 3, f"p{i}") for i in range(1, 5)],
-    *[_sku(OUT, "2026-10-06", EV, 9, f"p{i}", gcc="Gc. G1") for i in range(1, 5)],
+    *[_sku(OUT, "2026-10-06", OUTRA, 3, f"p{i}") for i in range(1, 4)],
+    *[_sku(OUT, "2026-10-06", EV, 9, f"p{i}", gcc="Gc. G1") for i in range(1, 4)],
     _sku(OUT, "2026-10-06", NORMAL, 4, "p1", cob=0),            # medida 0/1 zerada: não é compra
-    # pré-venda do dia (3 SKUs: fica de fora) e setembro inteiro (4 SKUs no PV 1)
-    *[_sku(OUT, DIA, NORMAL, 1, f"p{i}") for i in range(1, 4)],
-    *[_sku(SET, "2026-09-03", NORMAL, 1, f"p{i}") for i in range(1, 5)],
+    # pré-venda do dia (2 SKUs: fica de fora) e setembro inteiro (3 SKUs no PV 1)
+    *[_sku(OUT, DIA, NORMAL, 1, f"p{i}") for i in range(1, 3)],
+    *[_sku(SET, "2026-09-03", NORMAL, 1, f"p{i}") for i in range(1, 4)],
 ]
 # a META do item continua vindo do agrupador da planilha, na consulta de metas de sempre
 METAS = [{CM.META_ANOMES: OUT, CM.META_ROTA: NORMAL, CM.META_AGRUPADOR: AG_PLANILHA, CM.META_COBERTURA: 3.0},
@@ -66,7 +66,7 @@ CENARIO = FATOS + SKUS + METAS
 
 class TestTabela(unittest.TestCase):
     def test_a_regra_mora_num_lugar_so(self):
-        self.assertEqual((REGRA.coluna, REGRA.agrupador, REGRA.skus), (CM.META_AGRUPADOR, "Artd Ko", 4))
+        self.assertEqual((REGRA.coluna, REGRA.agrupador, REGRA.skus), (CM.META_AGRUPADOR, "Artd Ko", 3))
         self.assertEqual(real_itens.itens(CI.COB), {ITEM: REGRA})
         self.assertEqual(CI.REGRAS_REAL, IO.REGRAS_REAL)
         self.assertEqual(CI.REGRAS_REAL, CC.REGRAS_REAL)
@@ -99,14 +99,14 @@ class TestContagem(unittest.TestCase):
 
     def test_limiar_de_skus(self):
         cob, ev = real_itens.pvs_por_rota(self._linhas(), REGRA, CM.COB_MES)
-        self.assertEqual(cob.get(NORMAL), {1})          # o PV 2 tem 3 SKUs do item (e 5 de outro agrupador)
+        self.assertEqual(cob.get(NORMAL), {1})          # o PV 2 tem 2 SKUs do item (e 5 de outro agrupador)
         self.assertEqual(cob.get(OUTRA), {3})
         self.assertEqual(ev, {"G1": {9}})               # a EV* vai para a oculta da gerência comercial
         self.assertEqual(cob.get(EV), {9})
 
     def test_um_sku_a_menos_tira_o_cliente(self):
-        tres = [l for l in self._linhas() if not (l[CM.CLIENTE].endswith("1") and l[CM.PRODUTO] == "p4")]
-        cob, _ = real_itens.pvs_por_rota(tres, REGRA, CM.COB_MES)
+        dois = [l for l in self._linhas() if not (l[CM.CLIENTE].endswith("1") and l[CM.PRODUTO] == "p3")]
+        cob, _ = real_itens.pvs_por_rota(dois, REGRA, CM.COB_MES)
         self.assertNotIn(1, cob.get(NORMAL, set()))
 
     def test_por_cliente_ignora_a_rota(self):
@@ -126,7 +126,7 @@ class TestChaveCadernoItens(unittest.TestCase):
         return self.chave["ROTAS"][rota]["c"][i]
 
     def test_meta_da_planilha_e_real_pela_regra_nova(self):
-        self.assertEqual(self._par(NORMAL), [3, 1])    # meta de 'Artd 5 Skus'; só o PV com >= 4 SKUs
+        self.assertEqual(self._par(NORMAL), [3, 1])    # meta de 'Artd 5 Skus'; só o PV com >= 3 SKUs
         self.assertEqual(self._par(OUTRA), [2, 1])
         self.assertEqual(self._par("151"), None)       # sem linha de meta: indisponível (R-INC-04)
 
@@ -172,9 +172,9 @@ class TestPreVendaEMesAnteriorInteiro(unittest.TestCase):
     def test_a_pre_venda_do_dia_usa_o_limiar(self):
         pre, cheio, avisos = self._acrescenta()
         i = pre["IND_COB"].index(ITEM)
-        self.assertEqual(pre["ROTAS"][NORMAL]["c"][i], 0)     # 3 SKUs no dia: ninguém atinge o limiar
+        self.assertEqual(pre["ROTAS"][NORMAL]["c"][i], 0)     # 2 SKUs no dia: ninguém atinge o limiar
         j = cheio["IND_COB"].index(ITEM)
-        self.assertEqual(cheio["ROTAS"][NORMAL]["c"][j], 1)   # setembro inteiro: 4 SKUs no PV 1
+        self.assertEqual(cheio["ROTAS"][NORMAL]["c"][j], 1)   # setembro inteiro: 3 SKUs no PV 1
         self.assertEqual(avisos, [])
 
 
@@ -267,9 +267,9 @@ class ConsultaSkus:
 
 
 ONLINE = [
-    *[_sku(OUT, HOJE, NORMAL, 1, f"p{i}", online=True) for i in range(1, 5)],     # 4 SKUs hoje: conta
-    *[_sku(OUT, HOJE, NORMAL, 2, f"p{i}", online=True) for i in range(1, 4)],     # 3 SKUs: não conta
-    *[_sku(OUT, ONTEM, NORMAL, 5, f"p{i}", online=True) for i in range(1, 5)],    # dia fechado: fora
+    *[_sku(OUT, HOJE, NORMAL, 1, f"p{i}", online=True) for i in range(1, 4)],     # 3 SKUs hoje: conta
+    *[_sku(OUT, HOJE, NORMAL, 2, f"p{i}", online=True) for i in range(1, 3)],     # 2 SKUs: não conta
+    *[_sku(OUT, ONTEM, NORMAL, 5, f"p{i}", online=True) for i in range(1, 4)],    # dia fechado: fora
     {CM.ANOMES: OUT, CM.DATA: HOJE, CM.ROTA: NORMAL, CM.CLIENTE: "0000000004", CM.AGRUPADOR: AG_SPI,
      CM.COB_ONLINE: 1, CM.FONTE: "WF Online", CM.SITUACAO_PEDIDO: "Inc. e Exp."},
 ]
@@ -284,7 +284,7 @@ class TestOnline(unittest.TestCase):
         d, avisos = self.carga.resultado()
         chave, av = IO.chave(d)
         self.assertEqual(avisos + av, [])
-        self.assertEqual(chave["clientes"][NORMAL][ITEM], [1])      # só o PV com >= 4 SKUs hoje
+        self.assertEqual(chave["clientes"][NORMAL][ITEM], [1])      # só o PV com >= 3 SKUs hoje
         self.assertEqual(chave["clientes"][NORMAL]["SPRITE INDIVIDUAL"], [4])
 
     def test_a_consulta_leva_o_corte_do_dia_e_a_dimensao_da_meta(self):
@@ -305,8 +305,8 @@ class TestOnline(unittest.TestCase):
 
 
 CLIENTES = [
-    *[_sku(OUT, "2026-10-05", NORMAL, 1, f"p{i}") for i in range(1, 5)],
-    *[_sku(OUT, "2026-10-06", OUTRA, 2, f"p{i}") for i in range(1, 4)],
+    *[_sku(OUT, "2026-10-05", NORMAL, 1, f"p{i}") for i in range(1, 4)],
+    *[_sku(OUT, "2026-10-06", OUTRA, 2, f"p{i}") for i in range(1, 3)],
     {CM.ANOMES: OUT, CM.DATA: "2026-10-05", CM.ROTA: NORMAL, CM.CLIENTE: "0000000002",
      CM.AGRUPADOR: AG_FINI, CM.COB_MES: 1},
     {CM.ANOMES: OUT, CM.DATA: "2026-10-13", CM.ROTA: NORMAL, CM.CLIENTE: "0000000001",
@@ -319,8 +319,8 @@ class TestCadernoClientes(unittest.TestCase):
         cons = ConsultaSkus(CLIENTES)
         d, avisos = CC.iniciar(cons, cal(), ["Gc. G1"], None, limite_s=30).resultado()
         self.assertEqual(avisos, [])
-        self.assertIn(ITEM, d.cob[1])              # 4 SKUs: o cliente já comprou o item no mês
-        self.assertNotIn(ITEM, d.cob.get(2, set()))   # 3 SKUs
+        self.assertIn(ITEM, d.cob[1])              # 3 SKUs: o cliente já comprou o item no mês
+        self.assertNotIn(ITEM, d.cob.get(2, set()))   # 2 SKUs
         self.assertIn("FINI", d.cob[2])            # os itens de sempre continuam
         # a consulta por cliente do item não leva rota no groupby (o cliente conta em qualquer rota)
         sua = [c for c in cons.chamadas if CM.PRODUTO in c[1]][0]
