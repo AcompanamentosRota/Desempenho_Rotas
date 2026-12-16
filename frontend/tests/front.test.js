@@ -10745,6 +10745,9 @@ const ESCALA_PC = {
           wrap: {'--fs-legenda': 10.5, '--fs-valor': 13, '--fs-card': 16, '--fs-ind': 25.5, '--fs-ex-bloco': 13.5, '--fs-lado-aba': 12},
           ind: {'--fs-card': 13, '--fs-valor': 10, '--fs-ind': 21, '--fs-online': 16}},
 };
+// relógio às 10:00 de Brasília (dentro da CONFIG.JANELA_VENDAS): fora dela a etiqueta do #sub vira "Última atualização em
+// hh:mm" e ganha uma linha, então a altura do painel lateral dependia da hora em que a suíte rodava (falhava depois das 17:29)
+const NA_JANELA = p => p.clock.install({time: new Date('2026-10-21T13:00:00Z')});
 const ITENS_LADO = ['#ladoMenu', '.lado h1', '#sub', '.sFil', '.lado .filtros', '.sTab', '.lado .tabs', '#ritmo', '#btnRecarga', '#btnCasa', '#ladoCred'];
 const LE_LADO = itens => {
   const l = document.querySelector('aside.lado');
@@ -10767,7 +10770,7 @@ describe('Parte AK — PC mais compacto e cabeçalho das abas travado (Etapa 7 d
     for(const [largura, altura] of [[1920, 1080], [1440, 900], [1366, 768], [1280, 720]]){
       for(const [dados, entrar] of [['inc', 'dir'], ['grupo', {perfil: 'gc', gc: 'IT+MO'}], ['inc', {perfil: 'sv', gc: 'G2', sv: '1'}],
                                     ['inc', {perfil: 'rota', gc: 'G2', rota: 'G211'}]]){
-        const {page, ctx, erros} = await abre(dados, {largura, altura, entrar, aba: null});
+        const {page, ctx, erros} = await abre(dados, {largura, altura, entrar, aba: null, antes: NA_JANELA});
         await page.evaluate(() => document.fonts.ready);
         const onde = `${largura}x${altura} ${JSON.stringify(entrar)}`;
         const esc = ESCALA_PC[altura <= 820 ? 'baixa' : 'cheia'];
@@ -19092,7 +19095,7 @@ describe('Parte DB — aba "Análises" na Gerência e na Supervisão, com o esco
     for(const [largura, altura] of [[1920, 1080], [1440, 900], [1366, 768], [1280, 720]]){
       for(const [dados, entrar] of [['grupo', {perfil: 'gc', gc: 'IT+MO'}], ['prio', {perfil: 'gc', gc: 'G2'}], ['prio', {perfil: 'sv', gc: 'G2', sv: 'SV.G2.1'}],
                                     ['prio', 'dir']]){
-        const {page, ctx, erros} = await abre(dados, {largura, altura, entrar, aba: null});
+        const {page, ctx, erros} = await abre(dados, {largura, altura, entrar, aba: null, antes: NA_JANELA});
         await page.evaluate(() => document.fonts.ready);
         const onde = `${largura}x${altura} ${JSON.stringify(entrar)}`;
         for(const rec of [false, true]){
