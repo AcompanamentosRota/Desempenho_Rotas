@@ -2944,6 +2944,10 @@ Código em `backend/gerador/caderno_itens.py`; nomes e constantes em `mapeamento
 `MACRO_DO_ITEM_CADERNO`, `EQUIVALENCIAS_CADERNO_ITENS`, `AGRUPADORES_CADERNO_ITENS`, `CADERNO_ITENS_LIMITE_S`).
 **Dados por cliente (o caderno do vendedor) ficam para um PR próprio.**
 
+#### Quando a consulta trava: fila com prioridade e a chave publicada do mesmo dia (16/12/2026)
+
+As consultas dos itens disputam 3 vagas, nesta ordem: primeiro as do mês (o núcleo), depois o Real dos itens de regra própria, a pré-venda e, por último, o mês anterior inteiro. Se uma consulta do núcleo não terminar em 85 s, a chave desta rodada fica fora e o aviso diz qual consulta atrasou. Nesse caso, o `gerar.py` mantém a `CADERNO_ITENS` do payload publicado **no mesmo dia** (mesmo calendário e mesmas tabelas de índice), junto com o fim da `PRE_VENDA`/`MES_ANT_CHEIO` e a `COBERTOS_CADERNO`, com o aviso "mantida a do payload publicado hoje" no log. Os números dos itens são então os da última rodada boa. Se o publicado for de outro dia, nada é mantido. Medido com dado real em 16/12/2026: uma consulta do núcleo que costuma levar de 7 a 18 s ficou cerca de 60 s presa no SAP.
+
 #### A lista de itens é FECHADA (30/11/2026)
 
 A grafia do item na planilha é de uso interno (e tem erros, como "EISENBANH ESTILOS"): vale o **nome exato do

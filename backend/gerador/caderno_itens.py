@@ -82,6 +82,8 @@ sempre (os itens novos vão no FIM das tabelas de índice delas por `acrescentar
 """
 from __future__ import annotations
 
+import heapq
+import itertools
 import logging
 import math
 import threading
@@ -104,6 +106,21 @@ log = logging.getLogger(__name__)
 # anterior e as do Caderno); em 27/11/2026, com as minhas todas de uma vez, a consulta de metas do gerador levou
 # HTTP 500 depois de ~150 s. Com este limite a pressão extra sobre a view fica pequena e a rodada segue.
 SIMULTANEAS = 3
+# Em que ordem as consultas dos itens ganham uma das `SIMULTANEAS` vagas (16/12/2026): primeiro o NÚCLEO (as
+# consultas do mês, sem as quais a chave inteira sai), depois o Real do mês dos itens de REAL_ITEM_CADERNO (o card
+# do item no painel), depois a pré-venda e, por último, o mês anterior inteiro. Antes, a vaga ia para quem chegasse
+# primeiro na ordem do dicionário, e as consultas do mês anterior inteiro passavam na frente do B2B e das metas
+# do B2B: na rodada completa de 16/12/2026 10:33 BRT, com o Datasphere lento, as 16 consultas dos itens levaram
+# 85 s em fila de 3, uma consulta do NÚCLEO não terminou no prazo e a CADERNO_ITENS saiu inteira (ARTD KO de
+# volume, ARTD 3 SKUS e os outros itens dos incentivos sumiram do painel).
+PRIORIDADE = (("real|", 1), ("pre_", 2), ("cheio_", 3))
+
+
+def prioridade(nome: str) -> int:
+    """0 = núcleo; os prefixos de `PRIORIDADE` são as acessórias, na ordem em que entram na fila."""
+    return next((p for pre, p in PRIORIDADE if nome.startswith(pre)), 0)
+
+
 # segundos ANTES do limite da carga em que as consultas acessórias que ainda rodam são dadas como falha (o resto
 # da chave precisa desse tempo para ser montado e o `resultado()` ainda o encontrar pronto)
 FOLGA_S = 5.0
@@ -188,18 +205,42 @@ def consulta_metas_b2b(cons: Consulta, anomes: str, rota: str | None) -> list[di
 
 
 # ------------------------------------------------------------------ agregações (puras)
-def _limitado(tarefas: dict[str, Callable[[], object]], n: int = SIMULTANEAS) -> dict[str, Callable[[], object]]:
-    """As mesmas tarefas, cada uma atrás de um semáforo de `n` vagas: continuam em threads daemon (nenhuma segura o
-    fim do processo), mas no máximo `n` consultas dos itens ficam em voo ao mesmo tempo."""
-    vagas = threading.Semaphore(n)
+def _limitado(tarefas: dict[str, Callable[[], object]], n: int = SIMULTANEAS,
+              prio: Callable[[str], int] = prioridade,
+              prazo: float | None = None) -> dict[str, Callable[[], object]]:
+    """As mesmas tarefas, cada uma atrás de uma fila de `n` vagas: continuam em threads daemon (nenhuma segura o
+    fim do processo), mas no máximo `n` consultas dos itens ficam em voo ao mesmo tempo, e a vaga que abre vai
+    para a tarefa de MENOR `prio(nome)` que espera (empate: a ordem do dicionário). O dicionário devolvido já
+    vem nessa ordem, para as threads também nascerem nela. Com `prazo` (instante de `time.monotonic()`), a
+    tarefa que só ganha a vaga depois dele nem consulta: volta como `TempoEsgotado` (o resultado dela já seria
+    descartado por `caderno._tolerante`, e a consulta só pesaria no Datasphere)."""
+    livres = [n]
+    fila: list[tuple[int, int]] = []
+    cond = threading.Condition()
+    ordem = itertools.count()
 
-    def com_vaga(fn):
+    def com_vaga(fn, chave):
         def roda():
-            with vagas:
+            with cond:
+                heapq.heappush(fila, chave)
+                while not (livres[0] > 0 and fila[0] == chave):
+                    cond.wait()
+                heapq.heappop(fila)
+                if prazo is not None and time.monotonic() >= prazo:
+                    cond.notify_all()
+                    raise caderno.TempoEsgotado("a vaga na fila só abriu depois do prazo da carga")
+                livres[0] -= 1
+                cond.notify_all()
+            try:
                 return fn()
+            finally:
+                with cond:
+                    livres[0] += 1
+                    cond.notify_all()
         return roda
 
-    return {nome: com_vaga(fn) for nome, fn in tarefas.items()}
+    nomes = sorted(tarefas, key=lambda nome: prio(nome))
+    return {nome: com_vaga(tarefas[nome], (prio(nome), next(ordem))) for nome in nomes}
 
 
 def _por_rota_item(linhas: list[dict], col_rota: str, medida: str, ind: Callable[[object], str | None]) -> dict:
@@ -399,8 +440,16 @@ class Carga:
         # inteira: foi o que aconteceu depois das 3 consultas do ARTD 3 SKUS (52 s -> mais de 90 s) e os cards
         # dos incentivos das segmentadas sumiram do painel. Só o atraso do NÚCLEO (o mês) ainda tira a chave.
         prazo = self.inicio + max(0.0, self.limite_s - FOLGA_S)
-        bruto = caderno._tolerante(_limitado(tarefas), prazo)
-        nucleo = [n for n in bruto if not n.startswith(("pre_", "cheio_", "real|"))]
+        bruto = caderno._tolerante(_limitado(tarefas, prazo=prazo), prazo)
+        nucleo = [n for n in bruto if prioridade(n) == 0]
+        atrasadas = [n for n in bruto if isinstance(bruto[n][1], caderno.TempoEsgotado)]
+        if atrasadas:
+            log.warning("%s: consultas que não terminaram no prazo (%.0f s do início): %s.", CHAVE,
+                        self.limite_s - FOLGA_S, ", ".join(atrasadas))
+        nucleo_atrasado = [n for n in nucleo if n in atrasadas]
+        if nucleo_atrasado:
+            raise caderno.TempoEsgotado("consultas do mês que não terminaram no prazo: "
+                                        + ", ".join(nucleo_atrasado))
         for n in nucleo:
             if bruto[n][1] is not None:
                 raise bruto[n][1]
@@ -445,8 +494,9 @@ class Carga:
         self._thread.join(max(0.0, self.inicio + self.limite_s - time.monotonic()))
         if self._thread.is_alive() or isinstance(self._erro, caderno.TempoEsgotado):
             # o NÚCLEO (as consultas do mês) não terminou no prazo; as acessórias atrasadas não chegam aqui
+            quais = f"; {self._erro}" if self._erro is not None else ""
             return None, [f"{CHAVE} fora do payload: as consultas dos itens da planilha passaram de "
-                          f"{self.limite_s:.0f} s (a rodada segue sem ela)"]
+                          f"{self.limite_s:.0f} s (a rodada segue sem ela{quais})"]
         if self._erro is not None:
             return None, [f"{CHAVE} fora do payload: a carga dos itens da planilha falhou "
                           f"({type(self._erro).__name__}: {self._erro})"]
@@ -701,4 +751,105 @@ def acrescentar(pre: dict | None, cheio: dict | None, d: Dados, rotas: list[str]
             vals["v"] = list(vals["v"]) + [None if k not in ks else modelo._r1(vol.get(k, 0.0)) for k in VOL]
             vals["c"] = list(vals["c"]) + [None if k not in ks or k in sem else len(cob.get(k, ()))
                                            for k in COB_AG]
+    return avisos
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# A CADERNO_ITENS publicada no MESMO DIA fica no lugar da que faltou (16/12/2026)
+#
+# Uma única consulta do núcleo presa no Datasphere (medido com dado real em 16/12/2026: a `neg_mes`, que leva 7-18
+# s, ficou ~60 s sem resposta) tira a chave inteira, e com ela os cards dos itens nas abas de incentivo. Molde do
+# `online.manter_publicado`: se a chave desta rodada ficou fora e o payload publicado é do MESMO dia (mesmo
+# calendário) e traz a chave com as MESMAS tabelas de índice, ela fica, com aviso no log. Junto vão o fim das
+# tabelas da PRE_VENDA/MES_ANT_CHEIO (só com a mesma data/mês e as mesmas posições antigas) e a COBERTOS_CADERNO
+# (que sai da mesma carga). Nenhum número é recalculado: são os do publicado, de algumas horas antes. Rota nova
+# no payload = `null` nos itens; rota que saiu = fora. Outro dia, outro mês, fechamento diferente ou índice
+# diferente = nada é mantido (a chave fica fora, como antes).
+# ---------------------------------------------------------------------------------------------------------------
+MESMO_DIA = ("MES_LABEL", "FECHAMENTO", "DIA_HOJE", "DIA_ONTEM", "DATA_ONTEM", "DIA_SEMANA")
+
+# ordem das chaves opcionais do fim do payload (CLAUDE.md, "Ordem do fim do payload"): a chave mantida entra no
+# lugar dela, nunca no fim
+ORDEM_FIM = (M.CHAVE_MES_ANTERIOR, M.CHAVE_PRE_VENDA, M.CHAVE_MES_ANT_CHEIO, M.CHAVE_CADERNO_ITENS,
+             M.CHAVE_GERENTE_NOMES, M.CHAVE_CADERNO_CLIENTES, M.CHAVE_COBERTOS_CADERNO,
+             M.CHAVE_VOLUME_CLIENTE_ITENS)
+
+
+def _rotas_payload(p: dict) -> list[str]:
+    return [r for gc in p.get("DATA") or {} for sv in p["DATA"][gc] for r in p["DATA"][gc][sv]]
+
+
+def _insere(p: dict, chave: str, valor) -> None:
+    """Põe `chave` no payload na posição de ORDEM_FIM (antes da 1ª chave presente que vem depois dela)."""
+    depois = set(ORDEM_FIM[ORDEM_FIM.index(chave) + 1:])
+    itens = [(k, v) for k, v in p.items() if k != chave]
+    pos = next((i for i, (k, _) in enumerate(itens) if k in depois), len(itens))
+    itens.insert(pos, (chave, valor))
+    p.clear()
+    p.update(itens)
+
+
+def _cauda(atual: dict | None, pub: dict | None, igual: str, nome: str) -> str | None:
+    """Acrescenta ao `atual` (PRE_VENDA ou MES_ANT_CHEIO sem os itens) o fim das tabelas do publicado. Devolve
+    o aviso quando não dá (o `atual` fica como está)."""
+    if atual is None or pub is None:
+        return None
+    if atual.get(igual) != pub.get(igual):
+        return f"{nome}: o publicado é de outro {igual} ({pub.get(igual)} x {atual.get(igual)}); fica sem os itens"
+    nv, nc = len(atual["IND_VOL"]), len(atual["IND_COB"])
+    if (pub.get("IND_VOL") != list(atual["IND_VOL"]) + list(VOL)
+            or pub.get("IND_COB") != list(atual["IND_COB"]) + COB_AG):
+        return f"{nome}: tabelas de índice do publicado diferentes das de hoje; fica sem os itens"
+    rotas_pub = pub.get("ROTAS") or {}
+    for r, vals in atual["ROTAS"].items():
+        if vals is None:
+            continue
+        vp = rotas_pub.get(r) or {}
+        cauda_v = (vp.get("v") or [])[nv:]
+        cauda_c = (vp.get("c") or [])[nc:]
+        vals["v"] = list(vals["v"]) + (cauda_v if len(cauda_v) == len(VOL) else [None] * len(VOL))
+        vals["c"] = list(vals["c"]) + (cauda_c if len(cauda_c) == len(COB_AG) else [None] * len(COB_AG))
+    atual["IND_VOL"] = list(atual["IND_VOL"]) + list(VOL)
+    atual["IND_COB"] = list(atual["IND_COB"]) + COB_AG
+    return None
+
+
+def manter_publicado(payload: dict, publicado: dict | None) -> list[str]:
+    """Se a CADERNO_ITENS ficou fora desta rodada, põe a do payload publicado do MESMO dia (regras no bloco
+    acima). Mexe no `payload` no lugar e devolve os avisos; lista vazia = nada a fazer ou nada mantido sem
+    motivo a relatar."""
+    if M.CHAVE_CADERNO_ITENS in payload or not publicado:
+        return []
+    pub = publicado.get(M.CHAVE_CADERNO_ITENS)
+    if not pub:
+        return []
+    difere = [k for k in MESMO_DIA if payload.get(k) != publicado.get(k)]
+    if difere:
+        return [f"{M.CHAVE_CADERNO_ITENS} fora e o payload publicado é de outro dia ({', '.join(difere)}): "
+                "nada foi mantido"]
+    if (pub.get("IND_VOL") != list(VOL) or pub.get("IND_COB") != list(COB) or pub.get("IND_FAT") != list(FAT)
+            or pub.get("AGRUPADOR") != dict(M.AGRUPADORES_CADERNO_ITENS)):
+        return [f"{M.CHAVE_CADERNO_ITENS} fora e a publicada tem outras tabelas de índice: nada foi mantido"]
+    rotas = _rotas_payload(payload)
+    vazio = {"v": [None] * len(VOL), "c": [None] * len(COB), "f": [None] * len(FAT)}
+    rotas_pub = pub.get("ROTAS") or {}
+    novas = [r for r in rotas if r not in rotas_pub]
+    chave = {**{k: v for k, v in pub.items() if k != "ROTAS"},
+             "ROTAS": {r: rotas_pub[r] if r in rotas_pub else {k: list(v) for k, v in vazio.items()}
+                       for r in rotas}}
+    _insere(payload, M.CHAVE_CADERNO_ITENS, chave)
+    avisos = [f"{M.CHAVE_CADERNO_ITENS} desta rodada ficou fora: mantida a do payload publicado hoje "
+              f"({len(rotas)} rotas" + (f"; sem os itens nas rotas novas: {', '.join(novas)}" if novas else "")
+              + "). Os números dos itens são os da última rodada boa."]
+    for nome, igual in ((M.CHAVE_PRE_VENDA, "DATA"), (M.CHAVE_MES_ANT_CHEIO, "MES_LABEL")):
+        aviso = _cauda(payload.get(nome), publicado.get(nome), igual, nome)
+        if aviso:
+            avisos.append(aviso)
+    cob_pub = publicado.get(M.CHAVE_COBERTOS_CADERNO)
+    if M.CHAVE_COBERTOS_CADERNO not in payload and cob_pub:
+        cob = {r: cob_pub[r] for r in rotas if r in cob_pub}
+        if cob:
+            _insere(payload, M.CHAVE_COBERTOS_CADERNO, cob)
+            avisos.append(f"{M.CHAVE_COBERTOS_CADERNO} desta rodada ficou fora: mantida a do payload publicado "
+                          "hoje")
     return avisos

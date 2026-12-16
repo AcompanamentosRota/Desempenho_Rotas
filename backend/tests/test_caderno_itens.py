@@ -11,8 +11,10 @@ agrupador do próprio modelo (que são públicos e já estão em gerador/mapeame
 """
 import contextlib
 import io
+import json
 import math
 import sys
+import threading
 import time
 import unittest
 from datetime import date, datetime
@@ -587,13 +589,85 @@ class TestFalhas(unittest.TestCase):
         self.assertIsNotNone(d, avisos)
         self.assertTrue(d.pre.erro)
         self.assertIn("TempoEsgotado", d.pre.erro)
-        self.assertFalse(d.cheio.erro)
+        # (16/12/2026) a pré-venda lenta segura as 3 vagas da fila, e o mês anterior inteiro, que vem DEPOIS
+        # dela na ordem de prioridade, também pode ficar fora: o que não pode é o núcleo sair
+
+    def test_mes_anterior_atrasado_nao_tira_a_pre_venda(self):
+        """O mês anterior inteiro é o ÚLTIMO da fila: atrasado, ele não segura nem a chave nem a pré-venda."""
+        (d, avisos), _ = self._carga_lenta(lambda sel, f: f"{CM.ANOMES} eq '{SET}'" in f)
+        self.assertIsNotNone(d, avisos)
+        self.assertTrue(d.cheio.erro)
+        self.assertIn("TempoEsgotado", d.cheio.erro)
+        self.assertFalse(d.pre.erro)
+        self.assertEqual(d.sem_real, set())             # o Real do ARTD 3 SKUS do mês entrou
 
     def test_nucleo_atrasado_ainda_tira_a_chave(self):
         (d, avisos), seg = self._carga_lenta(lambda sel, f: CM.META_COBERTURA in sel)
         self.assertLess(seg, 2.5)
         self.assertIsNone(d)
         self.assertIn("passaram de", avisos[0])
+
+    def test_nucleo_vem_antes_na_fila(self):
+        """(16/12/2026) Com o Datasphere lento, a fila de `SIMULTANEAS` dava a vaga na ordem do dicionário e o mês
+        anterior inteiro passava na frente do B2B: uma consulta do NÚCLEO estourou o prazo e a chave saiu
+        inteira. Agora toda acessória espera o núcleo; e entre elas, Real do item < pré-venda < mês anterior."""
+        ordem, trava = [], threading.Lock()
+
+        def tarefa(nome):
+            def fn():
+                with trava:
+                    ordem.append(nome)
+                time.sleep(0.02)
+                return nome
+            return fn
+
+        nomes = ["cheio_vol", "vol", "pre_vol", "real|X", "cheio_real|X", "metas_b2b", "pre_real|X", "b2b"]
+        res = caderno._tolerante(
+            CI._limitado({n: tarefa(n) for n in nomes}, 1))
+        self.assertEqual({n: v for n, (v, _) in res.items()}, {n: n for n in nomes})
+        self.assertEqual(ordem, ["vol", "metas_b2b", "b2b", "real|X", "pre_vol", "pre_real|X",
+                                 "cheio_vol", "cheio_real|X"])
+        self.assertEqual([CI.prioridade(n) for n in ordem], [0, 0, 0, 1, 2, 2, 3, 3])
+
+    def test_fila_respeita_o_limite_de_simultaneas(self):
+        em_voo, pico, trava = [0], [0], threading.Lock()
+
+        def fn():
+            with trava:
+                em_voo[0] += 1
+                pico[0] = max(pico[0], em_voo[0])
+            time.sleep(0.03)
+            with trava:
+                em_voo[0] -= 1
+
+        nomes = ["vol", "cob", "pre_vol", "cheio_cob", "real|X", "neg_mes", "pre_cob", "metas_vol"]
+        res = caderno._tolerante(CI._limitado({n: fn for n in nomes}, 3))
+        self.assertTrue(all(erro is None for _, erro in res.values()))
+        self.assertEqual(pico[0], 3)
+
+    def test_vaga_depois_do_prazo_nem_consulta(self):
+        """Quem só ganha a vaga depois do prazo volta como TempoEsgotado SEM consultar (não pesa no Datasphere)."""
+        chamou = []
+
+        def lenta():
+            time.sleep(0.4)
+            return 1
+
+        def rapida():
+            chamou.append(1)
+            return 2
+
+        prazo = time.monotonic() + 0.2
+        res = caderno._tolerante(CI._limitado({"vol": lenta, "cheio_vol": rapida}, 1, prazo=prazo), prazo)
+        self.assertIsInstance(res["vol"][1], caderno.TempoEsgotado)
+        self.assertIsInstance(res["cheio_vol"][1], caderno.TempoEsgotado)
+        time.sleep(0.4)                                   # a lenta termina e libera a vaga depois do prazo
+        self.assertEqual(chamou, [])
+
+    def test_aviso_diz_quais_consultas_do_nucleo_atrasaram(self):
+        (d, avisos), _ = self._carga_lenta(lambda sel, f: CM.META_COBERTURA in sel)
+        self.assertIsNone(d)
+        self.assertIn("metas_cob", avisos[0])
 
     def test_threads_daemon(self):
         """Uma consulta presa não segura o fim do processo (ThreadPoolExecutor seguraria)."""
@@ -758,6 +832,89 @@ class TestPayload(unittest.TestCase):
                                            "f": [[1234567.89, 2345678.9]] * len(CI.FAT)}
                              for i in range(250)})
         self.assertLess(len(serializar({M.CHAVE_CADERNO_ITENS: grande})), 1_000_000)
+
+
+class TestMantemPublicado(unittest.TestCase):
+    """A CADERNO_ITENS fora desta rodada (consulta presa no Datasphere) = fica a do payload publicado do MESMO
+    dia (16/12/2026; caderno_itens.manter_publicado)."""
+
+    @classmethod
+    def setUpClass(cls):
+        _, cls.pub = _payload()
+        _, cls.sem = _payload(falha_itens=True)
+        # o falha_itens derruba também as do caderno do vendedor (as consultas dele levam os itens)
+        cls.fora = (M.CHAVE_GERENTE_NOMES, M.CHAVE_CADERNO_CLIENTES)
+
+    def _atual(self):
+        return json.loads(serializar(self.sem))
+
+    def _pub(self):
+        return json.loads(serializar(self.pub))
+
+    def test_mesmo_dia_volta_a_chave_inteira_no_lugar_dela(self):
+        atual = self._atual()
+        self.assertNotIn(M.CHAVE_CADERNO_ITENS, atual)
+        avisos = CI.manter_publicado(atual, self._pub())
+        self.assertTrue(any("mantida a do payload publicado" in a for a in avisos), avisos)
+        esperado = {k: v for k, v in self._pub().items() if k not in self.fora}
+        # chaves, ORDEM e valores: CADERNO_ITENS, o fim da PRE_VENDA/MES_ANT_CHEIO e a COBERTOS_CADERNO
+        self.assertEqual(list(atual), list(esperado))
+        self.assertEqual(serializar(atual), serializar(esperado))
+        erros, _ = validar_payload(atual)
+        self.assertEqual(erros, [])
+
+    def test_chave_desta_rodada_presente_nada_muda(self):
+        atual = self._pub()
+        outro = self._pub()
+        outro[M.CHAVE_CADERNO_ITENS]["ROTAS"] = {}
+        self.assertEqual(CI.manter_publicado(atual, outro), [])
+        self.assertEqual(serializar(atual), serializar(self.pub))
+
+    def test_sem_publicado_nada_muda(self):
+        for pub in (None, {}, self._atual()):
+            atual = self._atual()
+            self.assertEqual(CI.manter_publicado(atual, pub), [])
+            self.assertEqual(serializar(atual), serializar(self.sem))
+
+    def test_outro_dia_nada_muda(self):
+        for campo, valor in (("DIA_HOJE", 99), ("DIA_SEMANA", "Domingo"), ("MES_LABEL", "Janeiro/27"),
+                             ("FECHAMENTO", True), ("DATA_ONTEM", "2000-01-01"), ("DIA_ONTEM", 98)):
+            atual, pub = self._atual(), self._pub()
+            pub[campo] = valor
+            avisos = CI.manter_publicado(atual, pub)
+            self.assertTrue(any("outro dia" in a and campo in a for a in avisos), (campo, avisos))
+            self.assertEqual(serializar(atual), serializar(self.sem), campo)
+
+    def test_outra_tabela_de_indice_nada_muda(self):
+        atual, pub = self._atual(), self._pub()
+        pub[M.CHAVE_CADERNO_ITENS]["IND_VOL"] = pub[M.CHAVE_CADERNO_ITENS]["IND_VOL"][:-1]
+        avisos = CI.manter_publicado(atual, pub)
+        self.assertTrue(any("outras tabelas de índice" in a for a in avisos), avisos)
+        self.assertEqual(serializar(atual), serializar(self.sem))
+
+    def test_rota_nova_fica_nula_e_rota_que_saiu_fica_fora(self):
+        atual, pub = self._atual(), self._pub()
+        rotas = list(pub[M.CHAVE_CADERNO_ITENS]["ROTAS"])
+        nova = rotas[0]
+        del pub[M.CHAVE_CADERNO_ITENS]["ROTAS"][nova]
+        pub[M.CHAVE_CADERNO_ITENS]["ROTAS"]["ZZZ"] = pub[M.CHAVE_CADERNO_ITENS]["ROTAS"][rotas[1]]
+        avisos = CI.manter_publicado(atual, pub)
+        self.assertTrue(any(nova in a for a in avisos), avisos)
+        r = atual[M.CHAVE_CADERNO_ITENS]["ROTAS"]
+        self.assertEqual(list(r), rotas)
+        self.assertNotIn("ZZZ", r)
+        self.assertEqual(r[nova], {"v": [None] * len(CI.VOL), "c": [None] * len(CI.COB), "f": [None] * len(CI.FAT)})
+
+    def test_pre_venda_de_outra_data_fica_sem_os_itens(self):
+        atual, pub = self._atual(), self._pub()
+        if M.CHAVE_PRE_VENDA not in atual:
+            self.skipTest("sintético sem PRE_VENDA")
+        pub[M.CHAVE_PRE_VENDA]["DATA"] = "2000-01-01"
+        antes = serializar(atual[M.CHAVE_PRE_VENDA])
+        avisos = CI.manter_publicado(atual, pub)
+        self.assertTrue(any(M.CHAVE_PRE_VENDA in a and "outro DATA" in a for a in avisos), avisos)
+        self.assertEqual(serializar(atual[M.CHAVE_PRE_VENDA]), antes)
+        self.assertIn(M.CHAVE_CADERNO_ITENS, atual)
 
 
 class TestValidacao(unittest.TestCase):
