@@ -15316,7 +15316,8 @@ describe('Parte AT — Back Office para staff', {skip: pular}, () => {
     await page.waitForFunction(t => BOS.estado().tela === t, t); };
   // a seção "Fechamentos" (Etapa B, 08/12/2026; Parte BF) entra depois de Volume
   // a seção "Matinais" (14/12/2026) entra no fim, no lugar de "Já existentes": Caderno, Painel de ritmo, Análise sem compra e Venda Zero
-  const SECOES = ['Visão geral', 'Clientes', 'Volume', 'Fechamentos', 'Coberturas', 'Outros', 'Matinais'];
+  // 'Análises' = o Resumo de vendas (16/12/2026; Parte RV), logo antes das Matinais
+  const SECOES = ['Visão geral', 'Clientes', 'Volume', 'Fechamentos', 'Coberturas', 'Outros', 'Análises', 'Matinais'];
   const MATRIZ_GCS_AT = ['G1', 'G2', 'G3'];
 
   test('(1) a senha abre direto no Resumo; menu com as seções e as telas na ordem e os números da recontagem', async () => {
@@ -15330,7 +15331,7 @@ describe('Parte AT — Back Office para staff', {skip: pular}, () => {
       gc: BOS.estado().gc, topo: !!document.querySelector('.boTopo').offsetParent, faixa: !!document.getElementById('bosFaixa').offsetParent}));
     assert.deepEqual(m.secs, SECOES);
     assert.deepEqual(m.itens.map(i => i[0]), ['resumo', 'base', 'tendencia', 'dim', 'evolucao', 'fechamentos', 'ics', 'nn', 'tab',
-      'estrutura', 'caderno', 'ritmo', 'semcompra', 'vz']);
+      'estrutura', 'resvendas', 'caderno', 'ritmo', 'semcompra', 'vz']);
     assert.deepEqual([m.on, m.cur, m.tit], ['resumo', 'resumo', 'Resumo da gerência']);
     assert.equal(m.marca, 'Comercial Bandeirantes');
     assert.equal(m.cred, await page.evaluate(() => CONFIG.CREDITOS));
@@ -15517,7 +15518,8 @@ describe('Parte AT — Back Office para staff', {skip: pular}, () => {
      menu valem (as páginas de cada gerência do grupo, na ordem, sem somar); supervisão e rota da faixa também. */
   test('(7b) Painel de ritmo nas Matinais: tela própria, sem o botão nas outras, MATRIZ e pares valendo', async () => {
     const {page, ctx, erros} = await abreBo('vol5');
-    const telas = await page.evaluate(() => BOS.TELAS.filter(t => t.k !== 'ritmo' && !t.nativa && !t.fora).map(t => t.k));
+    // o Resumo de vendas (Parte RV) tem o PDF próprio e não leva o Excel na faixa
+    const telas = await page.evaluate(() => BOS.TELAS.filter(t => t.k !== 'ritmo' && t.k !== 'resvendas' && !t.nativa && !t.fora).map(t => t.k));
     for(const t of telas){ await vai(page, t); assert.equal(await page.$('#bosRitmo'), null, `${t}: sem o botão do Painel de ritmo`);
       assert.ok(await page.$('#bosXlsx'), `${t}: Exportar Excel continua`); }
     await vai(page, 'ritmo');
