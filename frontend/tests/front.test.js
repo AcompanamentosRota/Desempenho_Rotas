@@ -19495,7 +19495,7 @@ async function vaiRv(page){
   if(await page.getAttribute('.anaB[data-ana="resvendas"]', 'aria-pressed') !== 'true') await page.click('.anaB[data-ana="resvendas"]');
   await page.waitForSelector('#rvAna #rvFolha');
 }
-const {LE_RV, rvNo, rvVolume, rvOnlCob, rvFmt} = require('./resumo_vendas_invariantes.js');
+const {LE_RV, rvNo, rvVolume, rvOnlCob, rvFmt, rvCartoes, LE_CARTOES} = require('./resumo_vendas_invariantes.js');
 
 describe('Parte RV — Resumo de vendas nas Análises e no Back Office', {skip: pular}, () => {
   test('(1) a barra de antes some das abas da Diretoria, da Gerência e da Supervisão com o config.js de verdade; com true, volta', async () => {
@@ -19585,7 +19585,7 @@ describe('Parte RV — Resumo de vendas nas Análises e no Back Office', {skip: 
         md: tr.dataset.md, onl: tr.dataset.onl, tds: [...tr.querySelectorAll('td')].map(t => t.textContent)}))})));
     await page.click('[data-rv-modo="rota"]');
     await page.waitForSelector('#rvRota');
-    const rotas = await page.$$eval('#rvRota option', os => os.map(o => o.value));
+    const rotas = await page.$$eval('#rvRota option', os => os.map(o => o.value).filter(v => v !== '*'));
     assert.ok(rotas.length > 1);
     for(const rota of rotas.slice(0, 3)){
       await page.selectOption('#rvRota', rota);
@@ -19598,14 +19598,26 @@ describe('Parte RV — Resumo de vendas nas Análises e no Back Office', {skip: 
         assert.deepEqual(l.tds.slice(1, 3), [rvFmt(b.meta), rvFmt(b.real)], `${rota} ${l.k}: Meta e Real na tela`);
         assert.ok(Math.abs(+l.onl - e.onl) < 1e-6, `${rota} ${l.k}: online`);
       }
-      // KPI "Meta do dia · volume" = Σ da meta do dia dos 5 macros (as batidas contam 0)
-      const k = await page.evaluate(() => document.querySelector('#rvFolha .rvK .n').textContent);
-      const somaMd = vol.linhas.reduce((a, l) => a + Math.max(0, +l.md || 0), 0);
-      assert.equal(k, rvFmt(somaMd), `${rota}: KPI meta do dia`);
+      // cartões (16/12/2026): agenda x com pedido, coberturas no ritmo e Venda Zero hoje, recontados dos JSONs
+      const c = await page.evaluate(LE_CARTOES), e = rvCartoes(P, O, [rota]);
+      for(const k of ['ag', 'ped', 'cx', 'cn', 'vAg', 'vRev', 'sc', 'scRev']) assert.equal(c[k], e[k], `${rota}: cartão ${k}`);
+      assert.equal(c.txt[0].replace(/\s+/g, ' '), e.ag ? `${rvFmt(e.ped)} / ${rvFmt(e.ag)}` : '—', `${rota}: agenda na tela`);
+      assert.equal(c.txt[2].replace(/\s+/g, ' '), !e.vAg ? '—' : `${rvFmt(e.vRev)} / ${rvFmt(e.vAg)}`, `${rota}: Venda Zero na tela`);
+      assert.equal(c.txt[3].replace(/\s+/g, ' '), !e.sc ? '—' : `${rvFmt(e.scRev)} / ${rvFmt(e.sc)}`, `${rota}: Sem compra hoje na tela`);
+      assert.ok(e.cn ? c.cor.includes(e.cx * 2 >= e.cn ? 'ok' : 'no') : !/ok|no/.test(c.cor.replace('rvK', '')), `${rota}: cor das coberturas`);
+      // sem os cartões de antes
+      assert.ok(!(await page.textContent('#rvFolha .rvKpis')).match(/Meta do dia · volume|Online até agora|Dif do volume/i));
     }
     await page.click('[data-rv-modo="cons"]');
     await page.waitForFunction(() => RV.estado().modo === 'cons');
     const cons = await leR();
+    // cartões do Consolidado: agenda e Venda Zero recontados; coberturas = o KPI Coberturas da Executiva (ICS + NN)
+    const cc = await page.evaluate(LE_CARTOES), rotasCons = await page.evaluate(() => RV.colunas(escopoRv()).cols[0].rotas);
+    const ec = rvCartoes(P, O, rotasCons);
+    for(const k of ['ag', 'ped', 'vAg', 'vRev', 'sc', 'scRev']) assert.equal(cc[k], ec[k], `consolidado: cartão ${k}`);
+    const ex = await page.evaluate(rs => { const a = agrega(rs).ind, i = ritmoGrupo(a, 'ICS_GC'), n = ritmoGrupo(a, 'NOVOS_NEG');
+      return [i.x + n.x, i.n + n.n]; }, rotasCons);
+    assert.deepEqual([cc.cx, cc.cn], ex, 'consolidado: coberturas no ritmo');
     for(const b of cons) for(const l of b.linhas){
       const p0 = pessoa.linhas.find(x => x.b === b.b && x.k === l.k && x.cels[0].cod === 'GC.G2');
       if(!p0 || p0.cels[0].u == null) continue;
@@ -19718,6 +19730,55 @@ describe('Parte RV — Resumo de vendas nas Análises e no Back Office', {skip: 
     await prontaTela(page, 'base');
     assert.ok(await page.$('#bosXlsx'));
     assert.deepEqual(erros, []); await ctx.close();
+  });
+
+  test('(9) "Todas as rotas": uma folha por rota (= a folha da rota sozinha), cabe na largura, e o PDF com uma página por rota', async () => {
+    for(const [entrar, w, h] of [[{perfil: 'sv', gc: 'G2', sv: '1'}, 1440, 900], [{perfil: 'gc', gc: 'G2'}, 390, 844]]){
+      const {page, ctx, erros} = await abre('prio', {entrar, aba: null, largura: w, altura: h, rsbox: 'config'});
+      await vaiRv(page);
+      await page.click('[data-rv-modo="rota"]');
+      await page.waitForSelector('#rvRota');
+      const ops = await page.$$eval('#rvRota option', os => os.map(o => [o.value, o.textContent]));
+      const rotas = ops.slice(1).map(o => o[0]);
+      assert.equal(ops[0][0], '*'); assert.equal(ops[0][1], `Todas as rotas (${rotas.length})`);
+      // cada folha sozinha, para comparar
+      const sozinha = {};
+      for(const r of rotas){ await page.selectOption('#rvRota', r);
+        await page.waitForFunction(x => RV.estado().rota === x, r);
+        sozinha[r] = await page.evaluate(() => document.getElementById('rvFolha').innerHTML); }
+      await page.selectOption('#rvRota', '*');
+      await page.waitForFunction(() => RV.estado().rota === '*' && document.querySelector('.rvPalcoN'));
+      const g = await page.evaluate(() => { const pc = document.querySelector('#rvAna .rvPalco').getBoundingClientRect();
+        return {fs: [...document.querySelectorAll('.rvPalcoN .rvFolha')].map(f => { const b = f.getBoundingClientRect();
+          return {r: f.dataset.rota, html: f.innerHTML, l: b.left, rt: b.right, k: f.dataset.escala}; }),
+          pl: pc.left, pr: pc.right, sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth,
+          id: document.querySelectorAll('#rvFolha').length}; });
+      assert.deepEqual(g.fs.map(f => f.r), rotas, 'uma folha por rota, na ordem do seletor');
+      assert.equal(g.id, 1, 'um #rvFolha só');
+      for(const f of g.fs){
+        assert.equal(f.html, sozinha[f.r], `${f.r}: a folha = a da rota sozinha`);
+        assert.ok(f.l >= g.pl - 1 && f.rt <= g.pr + 1, `${w}px ${f.r}: cabe na largura`);
+      }
+      assert.equal(new Set(g.fs.map(f => f.k)).size, 1, 'todas na mesma escala');
+      assert.ok(g.sw <= g.cw, 'sem rolagem lateral');
+      // nome do arquivo e PDF (bibliotecas de mentira: uma página por rota)
+      const cod = await page.evaluate(() => RV.colunas(escopoRv()).cod);
+      assert.match(await page.evaluate(() => RV.nomeArq(RV.colunas(escopoRv()))), new RegExp(`^Resumo_Vendas_${cod.replace(/[.+]/g, '\\$&').replace(/\s+/g, '')}_rotas_\\d{8}_\\d{4}\\.pdf$`));
+      await page.evaluate(() => {
+        window.__h = []; window.html2canvas = async el => { window.__h.push(el.querySelector('.rvTit').textContent);
+          return {width: 1, height: 1, toDataURL: () => 'data:image/jpeg;base64,AA'}; };
+        window.jspdf = {jsPDF: function(op){ this.pgs = [op.format]; this.addPage = f => this.pgs.push(f); this.addImage = () => {};
+          this.setProperties = p => { this.props = p; }; this.output = () => { window.__pdf = {pgs: this.pgs, props: this.props}; return new Blob(['%PDF']); }; }};
+        window.confirm = () => true; window.__nomes = []; RS.salvaPdf = async (b, n) => { window.__nomes.push(n); return 'salvo'; };
+      });
+      await page.click('#rvPdf');
+      await page.waitForFunction(() => window.__pdf && document.getElementById('rvAviso').textContent === 'PDF salvo');
+      const pdf = await page.evaluate(() => ({pgs: window.__pdf.pgs.length, h: window.__h, t: window.__pdf.props.title}));
+      assert.equal(pdf.pgs, rotas.length, 'uma página por rota');
+      assert.deepEqual(pdf.h.map(t => t.split(' · ')[0]), rotas.map(r => 'Rota ' + r));
+      assert.ok(pdf.t.includes('todas as rotas'));
+      assert.deepEqual(erros, []); await ctx.close();
+    }
   });
 
   test('(8) Análises: as outras telas seguem iguais depois de abrir o Resumo de vendas (a faixa volta)', async () => {

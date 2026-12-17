@@ -1071,6 +1071,20 @@ Para o supervisor mandar ao vendedor no meio e no fim do dia o andamento de hoje
   R$ `mdFatPb`), Online de hoje e Dif = Online − Meta dia (crus, arredondado só no fim). Meta do dia batida (volume <= 0;
   cobertura Real >= Meta) = "batida" e Dif "—"; volume em dia não útil e fechamento = "—". Cor do Online = a da caixa Online.
   Faturamento B2B sem "R$" nas colunas (a marca R$ fica ao lado do nome do item, como V e C).
+- **Cartões da Rota e do Consolidado** (pedido do Fernandes, 16/12/2026; nenhum número novo): **Agenda de hoje** =
+  clientes da agenda (`CLIENTES_HOJE`) com pedido online hoje (o `QUALQUER` do `online.json`) / visitas agendadas ("—"
+  sem online); **Coberturas no ritmo** = `ritmoGrupo` do ICS GC + Novos Negócios (o KPI da Executiva; verde com x × 2 >= n);
+  **Venda Zero hoje** = clientes do `VENDAZERO_CLIENTES` com visita hoje (`hoje` = 1, contados por cliente) revertidos
+  (`revertido`, pedido online hoje) / todos eles ("—" no fechamento, sem Venda Zero e só com Neutraliza); **Sem compra
+  hoje** (17/12/2026) = clientes da agenda de hoje sem compra no mês (`SEM_COMPRA_HOJE`, a gaveta "Sem compra hoje")
+  revertidos (pedido online hoje, `QUALQUER`) / todos eles ("—" no fechamento; rota sem a chave fora) — não é a Venda
+  Zero, que é cliente com geladeira sem giro, com ou sem compra no mês (no dado de 16/12/2026: 1.600 sem compra e 842 VDZ
+  na agenda, 776 nos dois); **Itens com a meta do dia** como antes. Saíram "Meta do dia · volume", "Online até agora" e "Dif do volume" (os números seguem nas
+  tabelas). `#rvKAg[data-ag][data-ped]`, `#rvKCob[data-x][data-n]`, `#rvKVz[data-ag][data-rev]`, `#rvKSc[data-sem][data-rev]`.
+- **"Todas as rotas"** (16/12/2026): 1ª opção do seletor da visão Rota (valor `*`, com mais de uma rota no macro): uma folha
+  por rota, uma embaixo da outra (`.rvPalcoN > .rvSlot > .rvFolha[data-rota]`, todas na mesma escala, só pela largura; o
+  `#rvFolha` é a 1ª) e o PDF com uma página por rota (`Resumo_Vendas_<escopo>_rotas_<AAAAMMDD_hhmm>.pdf`; acima de 12
+  páginas pergunta antes, como o Caderno).
 - **Tag**: verde "Online até hh:mm" (hora do `online.json`), vermelha "Fechamento <mês>" no fechamento, cinza sem online de hoje.
 - **Cabe na tela**: a folha encolhe por `transform` para caber na largura e, no PC, na altura que sobra na janela (nunca
   rola nem corta). Com todos os blocos ligados na Diretoria a folha fica pequena na tela (escala ~0,25 em 1280x720 com dado
@@ -1079,9 +1093,11 @@ Para o supervisor mandar ao vendedor no meio e no fim do dia o andamento de hoje
   `Resumo_Vendas_<escopo ou rota>_<AAAAMMDD_hhmm do online>.pdf` (sem online, a data do payload).
 - **Testes**: Parte RV do `front.test.js` (barra escondida com o config.js de verdade; colunas e cada célula do Volume
   recontadas direto dos JSONs, cobertura = a cascata; Rota e Consolidado; blocos; cabe na tela em 1440x900, 1366x768 e
-  1280x720 e sem rolagem lateral a 360/390 px; tag, fechamento e nome do PDF; Back Office) com
+  1280x720 e sem rolagem lateral a 360/390 px; tag, fechamento e nome do PDF; Back Office; cartões recontados por
+  `rvCartoes`; "Todas as rotas" com cada folha = a da rota sozinha e o PDF de mentira com uma página por rota) com
   `frontend/tests/resumo_vendas_invariantes.js`, e o bloco "Resumo de vendas nas Análises com dado real" do
-  `conferencia_real.test.js` (Diretoria, as 12 opções da entrada, três supervisões e o Back Office).
+  `conferencia_real.test.js` (Diretoria, as 12 opções da entrada, três supervisões, o Back Office e os cartões de cada rota
+  da 1ª supervisão de cada gerência, com o "Todas as rotas").
 
 ### Online de outro dia (03/12/2026; só front)
 

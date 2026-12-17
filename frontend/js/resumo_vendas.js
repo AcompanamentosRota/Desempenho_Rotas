@@ -25,6 +25,8 @@ const RV = (()=>{
     {k:'vol', rot:'Volume'}, {k:'ics', rot:'ICS GC'}, {k:'nn', rot:'Novos Neg.', tit:'Novos Negócios'},
     {k:'tab', rot:'Todos a Bordo', tit:'Todos a Bordo 3.0'}, {k:'pb', rot:'Prêmia Band'}];
   const NIVEL = {dir:'gerência', gc:'supervisão', sv:'rota', grupo:'gerência'};
+  const TODAS = '*';                   // "Todas as rotas" no seletor da visão Rota: uma folha por rota (tela e PDF)
+  const MAX_SEM_PERGUNTA = 12;         // acima disso o PDF de todas as rotas pergunta antes (como o Caderno)
   const st = {modo:'pessoa', rota:'', bl:{vol:true, ics:true, nn:false, tab:false, pb:false}};
   let ocupado = false, _ro = null;
 
@@ -165,18 +167,52 @@ const RV = (()=>{
   }
 
   /* ---------- visões "Rota" e "Consolidado": Meta | Real | Meta dia | Online | Dif ---------- */
+  /* cartões da visão Rota e do Consolidado (pedido do Fernandes, 16/12/2026): nenhum número novo.
+     Agenda de hoje = clientes da agenda (CLIENTES_HOJE, a lista da gaveta "Visitas de hoje") e, deles, os com pedido
+     online hoje (QUALQUER do online.json, o critério do "Pediu online" + "Comprou + online hoje" da tela da rota);
+     Coberturas no ritmo = ritmoGrupo do ICS GC + Novos Negócios (o KPI da Executiva e a faixa da tela da rota; verde
+     com x × 2 >= n); Venda Zero hoje = revertidos hoje x clientes VDZ na agenda de hoje (os números do bloco Venda Zero
+     = os clientes do VENDAZERO_CLIENTES com visita hoje e, deles, os revertidos (pedido online hoje), contados por
+     cliente; fora no fechamento, sem a Venda Zero e só com Neutraliza);
+     Sem compra hoje (pedido do Fernandes, 17/12/2026) = os clientes da agenda de hoje sem compra no mês
+     (SEM_COMPRA_HOJE, a lista da gaveta "Sem compra hoje" e o "sem" da Agenda da Executiva) e, deles, os revertidos =
+     com pedido online hoje (QUALQUER, o "pediu" da agendaDe); rota sem SEM_COMPRA_HOJE fica fora; fora no fechamento.
+     NÃO é a Venda Zero: aquela é cliente com geladeira sem giro, com ou sem compra no mês;
+     Itens com a meta do dia = como antes. */
   function kpis(rotas){
-    let md = 0, onl = 0, temMd = false, temOn = !!ONLINE, x = 0, n = 0;
-    itensDe('vol').forEach(it=>{ const v = it.m(rotas); if(!v) return;
-      if(v.md!=null){ md += Math.max(0, v.md); temMd = true; } if(v.onl!=null) onl += v.onl; });
+    const a = agrega(rotas), ind = a.ind;
+    let ag = 0, ped = 0;
+    rotas.forEach(r=>{ const l = CLIENTES_HOJE[r] || [], on = new Set(onlineIds(r));
+      ag += l.length; ped += l.filter(c=>on.has(c[0])).length; });
+    const temOn = !!ONLINE;
+    const ics = ritmoGrupo(ind, 'ICS_GC'), nn = ritmoGrupo(ind, 'NOVOS_NEG'), cx = ics.x + nn.x, cn = ics.n + nn.n;
+    const vz = ind.VENDAZERO, temVz = !P.FECHAMENTO && vz && !vz.unavailable && !rotas.every(ehNeutraliza);
+    // clientes (PVs distintos; a lista tem uma linha por cliente x tipo) do VENDAZERO_CLIENTES com visita hoje e, deles,
+    // os revertidos (pedido online hoje, o campo "revertido" da lista: o mesmo da gaveta e da tela da rota)
+    let vAg = null, vRev = null;
+    if(temVz){ const dia = new Set(), rev = new Set();
+      rotas.forEach(r=>(VENDAZERO_CLIENTES[r] || []).forEach(e=>{ if(e.hoje!==1) return; const id = r + '|' + e.pv;
+        dia.add(id); if(e.revertido) rev.add(id); }));
+      vAg = dia.size; vRev = rev.size; }
+    let sc = null, scRev = null;
+    if(!P.FECHAMENTO) rotas.forEach(r=>{ const l = (P.SEM_COMPRA_HOJE || {})[r]; if(l==null) return;
+      const on = new Set(onlineIds(r)); sc = (sc || 0) + l.length; scRev = (scRev || 0) + l.filter(pv=>on.has(pv)).length; });
+    let x = 0, n = 0;
     blocosAtivos().filter(b=>b.k!=='vol').forEach(b=>itensDe(b.k).forEach(it=>{ const v = it.m(rotas), c = cor(v, it.t);
       if(c!=='nd'){ n++; if(c==='ok') x++; } }));
-    const d = temMd && temOn ? onl - md : null;
+    const xs = (a, b) => `${fmt0(a)} <small>/ ${fmt0(b)}</small>`;
     return `<div class="rvKpis">`+
-      `<div class="rvK"><div class="l">Meta do dia · volume</div><div class="n">${temMd ? fmt0(md) : '—'}</div><div class="x">caixas, os ${GROUPS.VOLUME.length} macros</div></div>`+
-      `<div class="rvK"><div class="l">Online até agora</div><div class="n">${temOn ? fmt0(onl) : '—'}</div><div class="x">${temOn ? 'caixas · ' + esc(horaAgenda()) : 'sem online de hoje'}</div></div>`+
-      `<div class="rvK ${d==null ? '' : Math.round(d) < 0 ? 'no' : 'ok'}" data-dif="${d==null ? '' : d}"><div class="l">Dif do volume</div>`+
-        `<div class="n ${difCls(d)}">${fd(d, 'v')}</div><div class="x">${d==null ? '—' : Math.round(d) < 0 ? 'falta para a meta do dia' : 'na meta do dia'}</div></div>`+
+      `<div class="rvK" id="rvKAg" data-ag="${ag}" data-ped="${temOn ? ped : ''}"><div class="l">Agenda de hoje</div>`+
+        `<div class="n">${ag ? (temOn ? xs(ped, ag) : `— <small>/ ${fmt0(ag)}</small>`) : '—'}</div>`+
+        `<div class="x">${!ag ? 'sem visitas agendadas hoje' : temOn ? `com pedido de ${fmt0(ag)} visitas agendadas` : 'visitas agendadas · sem online de hoje'}</div></div>`+
+      `<div class="rvK ${cn ? (cx*2 >= cn ? 'ok' : 'no') : ''}" id="rvKCob" data-x="${cx}" data-n="${cn}"><div class="l">Coberturas no ritmo</div>`+
+        `<div class="n">${cn ? xs(cx, cn) : '—'}</div><div class="x">${cn ? 'ICS GC e Novos Negócios' : 'sem cobertura com meta'}</div></div>`+
+      `<div class="rvK" id="rvKVz" data-ag="${vAg==null ? '' : vAg}" data-rev="${vRev==null ? '' : vRev}"><div class="l">Venda Zero hoje</div>`+
+        `<div class="n">${vAg==null || !vAg ? '—' : xs(vRev, vAg)}</div>`+
+        `<div class="x">${vAg==null ? (P.FECHAMENTO ? 'indisponível no fechamento' : 'sem Venda Zero') : vAg ? `revertidos de ${fmt0(vAg)} clientes VDZ do dia` : 'nenhum cliente VDZ na agenda de hoje'}</div></div>`+
+      `<div class="rvK" id="rvKSc" data-sem="${sc==null ? '' : sc}" data-rev="${sc==null || !temOn ? '' : scRev}"><div class="l">Sem compra hoje</div>`+
+        `<div class="n">${!sc ? '—' : temOn ? xs(scRev, sc) : `— <small>/ ${fmt0(sc)}</small>`}</div>`+
+        `<div class="x">${sc==null ? (P.FECHAMENTO ? 'indisponível no fechamento' : 'sem dado de compras') : !sc ? 'todos da agenda já compraram no mês' : temOn ? `revertidos de ${fmt0(sc)} da agenda sem compra no mês` : 'da agenda sem compra no mês · sem online de hoje'}</div></div>`+
       `<div class="rvK" data-x="${x}" data-n="${n}"><div class="l">Itens com a meta do dia</div><div class="n">${n ? `${x} / ${n}` : '—'}</div>`+
         `<div class="x">${n ? 'coberturas e itens dos blocos ligados' : 'ligue um bloco de itens'}</div></div></div>`;
   }
@@ -193,9 +229,9 @@ const RV = (()=>{
     }).filter(Boolean);
     return `<div class="rvBlocos${bls.length > 1 ? ' rvDuas' : ''}">${bls.join('')}</div>`;
   }
-  function vRota(C){
-    const r = st.rota, sv = ehNeutraliza(r) ? SV_NEUTRA : rotaSv('', r), nome = consultorDe(r);
-    return cab(`Rota ${r}${nome ? ' · ' + nome : ''}`, [C.nivel==='dir' ? '' : C.cod, sv].filter(Boolean).join(' · ')) + kpis([r]) + tabelas([r]) +
+  function vRota(C, r){
+    const sv = ehNeutraliza(r) ? SV_NEUTRA : rotaSv('', r), nome = consultorDe(r);
+    return cab(`Rota ${r}${nome ? ' · ' + nome : ''}`, [C.nivel==='dir' ? '' : C.cod, sv].filter((x, i, l)=>x && l.indexOf(x)===i).join(' · ')) + kpis([r]) + tabelas([r]) +
       rod('Meta e Real do mês até ontem · Meta dia e Online de hoje · Dif = Online − Meta dia');
   }
   function vCons(C){
@@ -211,35 +247,48 @@ const RV = (()=>{
       .map(b=>`<button type="button" class="rvB rvChk" data-rv-bl="${b.k}" aria-pressed="${!!st.bl[b.k]}">${esc(b.rot)}</button>`).join('');
     return `<div class="rvBarra" role="group" aria-label="Resumo de vendas">`+
       `<div class="rvGrp" role="group" aria-label="Visão">${modo('pessoa', pes)}${modo('rota', 'Rota')}${modo('cons', 'Consolidado ' + C.cod)}</div>`+
-      `<label class="rvRota"${st.modo==='rota' ? '' : ' hidden'}><span class="sr-only">Rota</span><select id="rvRota">${rotas.map(r=>
+      `<label class="rvRota"${st.modo==='rota' ? '' : ' hidden'}><span class="sr-only">Rota</span><select id="rvRota">`+
+      (rotas.length > 1 ? `<option value="${TODAS}"${st.rota===TODAS ? ' selected' : ''}>Todas as rotas (${rotas.length})</option>` : '')+
+      `${rotas.map(r=>
         `<option value="${esc(r)}"${r===st.rota ? ' selected' : ''}>${esc(r)}${consultorDe(r) ? ' · ' + esc(consultorDe(r)) : ''}</option>`).join('')}</select></label>`+
       `<span class="rvDiv" aria-hidden="true"></span><div class="rvGrp" role="group" aria-label="Blocos"><span class="rvRot">Blocos</span>${bl}</div>`+
       `<button type="button" class="rvPdf" id="rvPdf">Exportar PDF</button>`+
       `<span id="rvAviso" class="sr-only" role="status" aria-live="polite"></span></div>`;
   }
   // a folha encolhe para caber no palco (largura e, no PC, a altura que sobra na janela); nunca corta nem rola
+  // com "Todas as rotas" as folhas vêm uma embaixo da outra (.rvSlot), todas na mesma escala, só pela largura
   function encaixa(raiz){
-    const pc = raiz.querySelector('.rvPalco'), f = pc && pc.querySelector('.rvFolha');
-    if(!f) return;
-    f.style.transform = '';
-    const w = f.offsetWidth, h = f.offsetHeight, pc0 = pc.getBoundingClientRect();
-    const pcLarg = innerWidth >= 1000;
-    const altDisp = Math.max(320, innerHeight - Math.max(0, pc0.top + scrollY - scrollY) - 12);
-    const k = Math.min(1, pc.clientWidth / w, pcLarg ? altDisp / h : 1);
-    f.style.transform = `scale(${k})`;
-    pc.style.height = Math.ceil(h*k) + 'px';
-    f.dataset.escala = k.toFixed(3);
+    const pc = raiz.querySelector('.rvPalco');
+    if(!pc) return;
+    const multi = pc.classList.contains('rvPalcoN');
+    const slots = multi ? [...pc.querySelectorAll('.rvSlot')] : [pc];
+    const fs = slots.map(s=>s.querySelector('.rvFolha')).filter(Boolean);
+    if(!fs.length) return;
+    fs.forEach(f=>{ f.style.transform = ''; });
+    const w = Math.max(...fs.map(f=>f.offsetWidth)), pc0 = pc.getBoundingClientRect();
+    let k = Math.min(1, pc.clientWidth / w);
+    if(!multi && innerWidth >= 1000){
+      const altDisp = Math.max(320, innerHeight - Math.max(0, pc0.top) - 12);
+      k = Math.min(k, altDisp / fs[0].offsetHeight);
+    }
+    fs.forEach((f, i)=>{ const h = f.offsetHeight;
+      f.style.transform = `scale(${k})`;
+      slots[i].style.height = Math.ceil(h*k) + 'px';
+      f.dataset.escala = k.toFixed(3); });
   }
   function monta(raiz, e){
     if(!raiz || !P) return;
     const C = colunas(e), rotas = rotasDoMacro(C);
-    if(!rotas.includes(st.rota)) st.rota = rotas[0] || '';
+    if(!rotas.includes(st.rota) && !(st.rota===TODAS && rotas.length > 1)) st.rota = rotas[0] || '';
     if(st.modo==='rota' && !st.rota) st.modo = 'pessoa';
     if(!blocosAtivos().length) st.bl.vol = true;
     const foco = document.activeElement && raiz.contains(document.activeElement) ? document.activeElement : null;
     const fk = foco ? (foco.id || foco.dataset.rvModo && 'm' + foco.dataset.rvModo || foco.dataset.rvBl && 'b' + foco.dataset.rvBl) : '';
-    const folha = st.modo==='rota' ? vRota(C) : st.modo==='cons' ? vCons(C) : vPessoa(C);
-    raiz.innerHTML = barra(C, rotas) + `<div class="rvPalco"><div class="rvFolha rvF-${st.modo}" id="rvFolha" data-modo="${st.modo}" data-escopo="${esc(C.cod)}">${folha}</div></div>`;
+    const fl = (html, i, r) => `<div class="rvFolha rvF-${st.modo}"${i ? '' : ' id="rvFolha"'} data-modo="${st.modo}" data-escopo="${esc(C.cod)}"`+
+      `${r ? ` data-rota="${esc(r)}"` : ''}>${html}</div>`;
+    raiz.innerHTML = barra(C, rotas) + (st.modo==='rota' && st.rota===TODAS
+      ? `<div class="rvPalco rvPalcoN" data-n="${rotas.length}">${rotas.map((r, i)=>`<div class="rvSlot">${fl(vRota(C, r), i, r)}</div>`).join('')}</div>`
+      : `<div class="rvPalco">${fl(st.modo==='rota' ? vRota(C, st.rota) : st.modo==='cons' ? vCons(C) : vPessoa(C), 0, st.modo==='rota' ? st.rota : '')}</div>`);
     raiz.dataset.rv = '1';
     raiz.onclick = ev => {
       const m = ev.target.closest('[data-rv-modo]'), b = ev.target.closest('[data-rv-bl]');
@@ -266,12 +315,14 @@ const RV = (()=>{
     const u = ONLINE && ONLINE.updatedAt ? String(ONLINE.updatedAt) : '';
     const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(u);
     const quando = m ? `${m[1]}${m[2]}${m[3]}_${m[4]}${m[5]}` : RT.diaArq();
-    const esc0 = (st.modo==='rota' ? st.rota : C.cod).replace(/\s+/g, '').replace(/[^\w.+-]+/g, '_');
+    const esc0 = (st.modo==='rota' ? (st.rota===TODAS ? C.cod + '_rotas' : st.rota) : C.cod).replace(/\s+/g, '').replace(/[^\w.+-]+/g, '_');
     return `Resumo_Vendas_${esc0}_${quando}.pdf`;
   }
   async function exporta(C){
-    const b = document.getElementById('rvPdf'), f = document.getElementById('rvFolha');
-    if(ocupado || !b || !f) return;
+    const b = document.getElementById('rvPdf'), fs = [...document.querySelectorAll('.rvPalco .rvFolha')];
+    if(ocupado || !b || !fs.length) return;
+    // "Todas as rotas": uma página por rota; acima de MAX_SEM_PERGUNTA pergunta antes de carregar as bibliotecas
+    if(fs.length > MAX_SEM_PERGUNTA && !confirm(`Exportar ${fs.length} páginas?`)) return;
     ocupado = true; b.setAttribute('aria-busy', 'true'); b.disabled = true; b.textContent = 'Gerando…';
     let palco = null, msg = '';
     try{
@@ -279,14 +330,22 @@ const RV = (()=>{
       catch(err){ msg = 'Sem conexão para gerar o PDF'; return; }
       if(document.fonts) await document.fonts.ready;
       palco = document.createElement('div'); palco.className = 'rvPalcoPdf'; palco.setAttribute('aria-hidden', 'true');
-      const cl = f.cloneNode(true); cl.removeAttribute('id'); cl.style.transform = '';
-      palco.appendChild(cl); document.body.appendChild(palco);
-      const W = cl.offsetWidth, H = cl.offsetHeight;
-      let canvas = await html2canvas(cl, {scale:1.5, backgroundColor:'#ffffff', useCORS:true, width:W, height:H, windowWidth:W, windowHeight:H, logging:false});
-      const pdf = new window.jspdf.jsPDF({orientation:W >= H ? 'landscape' : 'portrait', unit:'px', format:[W, H], hotfixes:['px_scaling'], compress:true});
-      pdf.addImage(canvas.toDataURL('image/jpeg', 0.9), 'JPEG', 0, 0, W, H);
-      canvas.width = canvas.height = 0; canvas = null;
-      pdf.setProperties({title:`Resumo de vendas · ${st.modo==='rota' ? 'Rota ' + st.rota : C.cod} · dia útil ${P.DIA_HOJE}/${P.TOTAL_DIAS_UTEIS}` +
+      document.body.appendChild(palco);
+      let pdf = null;
+      for(let i = 0; i < fs.length; i++){
+        if(fs.length > 1) b.textContent = `Gerando ${i + 1}/${fs.length}`;
+        const cl = fs[i].cloneNode(true); cl.removeAttribute('id'); cl.style.transform = '';
+        palco.replaceChildren(cl);
+        const W = cl.offsetWidth, H = cl.offsetHeight, ori = W >= H ? 'landscape' : 'portrait';
+        let canvas = await html2canvas(cl, {scale:1.5, backgroundColor:'#ffffff', useCORS:true, width:W, height:H, windowWidth:W, windowHeight:H, logging:false});
+        if(!pdf) pdf = new window.jspdf.jsPDF({orientation:ori, unit:'px', format:[W, H], hotfixes:['px_scaling'], compress:true});
+        else pdf.addPage([W, H], ori);
+        pdf.addImage(canvas.toDataURL('image/jpeg', 0.9), 'JPEG', 0, 0, W, H);
+        canvas.width = canvas.height = 0; canvas = null;
+        await new Promise(r=>setTimeout(r, 0));
+      }
+      const quem = st.modo==='rota' ? (st.rota===TODAS ? `${C.cod} · todas as rotas` : 'Rota ' + st.rota) : C.cod;
+      pdf.setProperties({title:`Resumo de vendas · ${quem} · dia útil ${P.DIA_HOJE}/${P.TOTAL_DIAS_UTEIS}` +
         (horaAgenda() ? ` · online até ${horaAgenda()}` : ''), author:'Comercial Bandeirantes'});
       const nome = nomeArq(C), r = await RS.salvaPdf(pdf.output('blob'), nome);
       if(r==='salvo') msg = 'PDF salvo';
