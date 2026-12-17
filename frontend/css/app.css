@@ -2404,6 +2404,9 @@ body.cadSelAberto{overflow:hidden}
 .rvK .l{font-size:var(--rv-fs-kl);font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--txt-apoio)}
 .rvK .n{font-family:var(--serif);font-size:var(--rv-fs-kn);font-weight:700;line-height:1.1;letter-spacing:-.01em}
 .rvK .x{font-size:var(--rv-fs-kx);color:var(--txt-apoio)}
+.rvK .n small{font-size:.6em;font-weight:600;color:var(--txt-apoio)}
+.rvPalcoN{display:flex;flex-direction:column;gap:12px}
+.rvSlot{position:relative;overflow:hidden;min-width:0}
 .rvK.ok{border-left:5px solid var(--verde);background:var(--menta)}
 .rvK.no{border-left:5px solid var(--ruim);background:var(--rosa)}
 .rvBlocos{display:grid;gap:14px 22px}

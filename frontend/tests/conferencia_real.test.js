@@ -5076,7 +5076,7 @@ describe('Análises na Gerência e na Supervisão, com dado real (KO, 11/12/2026
    JSONs (meta do dia = Σ metaDia das rotas, online = Σ do online.json) e "Bateram" = as células verdes; a barra de antes
    escondida com o config.js de verdade; a folha inteira na tela em 1440x900, 1366x768 e 1280x720; o Back Office. Só
    códigos e contagens no log. */
-const {LE_RV, rvVolume, rvFmt} = require('./resumo_vendas_invariantes.js');
+const {LE_RV, rvVolume, rvFmt, rvCartoes, LE_CARTOES} = require('./resumo_vendas_invariantes.js');
 // gerências que só entram como grupo na caixa (CONFIG.GC_GRUPOS)
 const GRUPOS_REAL = new Set(['PA', 'DI', 'GU', 'PO', 'IT', 'MO', 'UR', 'RI']);
 describe('Resumo de vendas nas Análises com dado real (KO, 16/12/2026)', {skip: pular}, () => {
@@ -5155,6 +5155,50 @@ describe('Resumo de vendas nas Análises com dado real (KO, 16/12/2026)', {skip:
       assert.deepEqual(erros, []); await ctx.close();
     }
     console.log('# ' + tab.join('\n# '));
+  });
+
+  test('cartões da Rota (agenda, coberturas no ritmo, Venda Zero) e "Todas as rotas": a 1ª supervisão de cada gerência, toda rota recontada', async () => {
+    const {page, ctx, erros} = await abre(1440, undefined, {}, {rsbox: 'config', altura: 900});
+    const P = await page.evaluate(() => P), O = await page.evaluate(() => ONLINE), tab = [];
+    let nRotas = 0;
+    const casos = P.GC_ATIVAS.map(g => {
+      const gc = GRUPOS_REAL.has(g) ? ['IT+MO', 'PA+DI', 'GU+PO', 'UR+RI'].find(x => x.split('+').includes(g)) : g;
+      const sv = Object.keys(P.DATA[g]).sort((a, b) => a.localeCompare(b, 'pt-BR', {numeric: true}))
+        .find(s => Object.keys(P.DATA[g][s]).some(r => !(P.NEUTRALIZA_ROTAS || []).includes(r) && !(P.VIRTUAIS_ROTAS || []).includes(r)));
+      return {perfil: 'sv', gc, sv};
+    });
+    for(const c of casos){
+      await entra(page, c);
+      await page.waitForFunction(() => document.getElementById('entrada').hidden);
+      await vaiRv(page);
+      await page.click('[data-rv-modo="rota"]');
+      await page.waitForSelector('#rvRota');
+      const rotas = await page.$$eval('#rvRota option', os => os.map(o => o.value).filter(v => v !== '*'));
+      if(rotas.length > 1){
+        await page.selectOption('#rvRota', '*');
+        await page.waitForFunction(() => document.querySelector('.rvPalcoN'));
+        const fs = await page.$$eval('.rvPalcoN .rvFolha', fs => fs.map(f => f.dataset.rota));
+        assert.deepEqual(fs, rotas, `${c.sv}: uma folha por rota`);
+      }
+      let agT = 0, pedT = 0, vzT = 0, revT = 0, cobOk = 0;
+      for(const r of rotas){
+        await page.selectOption('#rvRota', r);
+        await page.waitForFunction(x => RV.estado().rota === x && document.getElementById('rvFolha').dataset.rota === x, r);
+        const k = await page.evaluate(LE_CARTOES), e = rvCartoes(P, O, [r]);
+        for(const x of ['ag', 'ped', 'cx', 'cn', 'vAg', 'vRev']) assert.equal(k[x], e[x], `${c.sv} ${r}: ${x}`);
+        agT += e.ag; pedT += e.ped || 0; vzT += e.vAg || 0; revT += e.vRev || 0; if(e.cn && e.cx * 2 >= e.cn) cobOk++;
+        nRotas++;
+      }
+      // Consolidado da supervisão: agenda e Venda Zero = soma das rotas; coberturas = KPI da Executiva
+      await page.click('[data-rv-modo="cons"]');
+      await page.waitForFunction(() => RV.estado().modo === 'cons');
+      const kc = await page.evaluate(LE_CARTOES), ec = rvCartoes(P, O, rotas);
+      for(const x of ['ag', 'ped', 'vAg', 'vRev']) assert.equal(kc[x], ec[x], `${c.sv} consolidado: ${x}`);
+      tab.push(`${c.sv}: ${rotas.length} rotas · agenda ${pedT}/${agT} com pedido · VDZ ${revT}/${vzT} revertidos · ${cobOk} rotas com coberturas no ritmo · consolidado cob ${kc.cx}/${kc.cn}`);
+      await page.click('[data-rv-modo="pessoa"]');
+    }
+    console.log(`# Cartões da Rota com dado real (${nRotas} rotas)\n# ` + tab.join('\n# '));
+    assert.deepEqual(erros, []); await ctx.close();
   });
 
   test('Back Office: a seção "Análises" com o Resumo de vendas, G2 e uma supervisão, células recontadas', async () => {
