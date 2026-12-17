@@ -19574,9 +19574,10 @@ describe('Parte RV — Resumo de vendas nas Análises e no Back Office', {skip: 
       }
       // cartões (16/12/2026): agenda x com pedido, coberturas no ritmo e Venda Zero hoje, recontados dos JSONs
       const c = await page.evaluate(LE_CARTOES), e = rvCartoes(P, O, [rota]);
-      for(const k of ['ag', 'ped', 'cx', 'cn', 'vAg', 'vRev']) assert.equal(c[k], e[k], `${rota}: cartão ${k}`);
+      for(const k of ['ag', 'ped', 'cx', 'cn', 'vAg', 'vRev', 'sc', 'scRev']) assert.equal(c[k], e[k], `${rota}: cartão ${k}`);
       assert.equal(c.txt[0].replace(/\s+/g, ' '), e.ag ? `${rvFmt(e.ped)} / ${rvFmt(e.ag)}` : '—', `${rota}: agenda na tela`);
       assert.equal(c.txt[2].replace(/\s+/g, ' '), !e.vAg ? '—' : `${rvFmt(e.vRev)} / ${rvFmt(e.vAg)}`, `${rota}: Venda Zero na tela`);
+      assert.equal(c.txt[3].replace(/\s+/g, ' '), !e.sc ? '—' : `${rvFmt(e.scRev)} / ${rvFmt(e.sc)}`, `${rota}: Sem compra hoje na tela`);
       assert.ok(e.cn ? c.cor.includes(e.cx * 2 >= e.cn ? 'ok' : 'no') : !/ok|no/.test(c.cor.replace('rvK', '')), `${rota}: cor das coberturas`);
       // sem os cartões de antes
       assert.ok(!(await page.textContent('#rvFolha .rvKpis')).match(/Meta do dia · volume|Online até agora|Dif do volume/i));
@@ -19587,7 +19588,7 @@ describe('Parte RV — Resumo de vendas nas Análises e no Back Office', {skip: 
     // cartões do Consolidado: agenda e Venda Zero recontados; coberturas = o KPI Coberturas da Executiva (ICS + NN)
     const cc = await page.evaluate(LE_CARTOES), rotasCons = await page.evaluate(() => RV.colunas(escopoRv()).cols[0].rotas);
     const ec = rvCartoes(P, O, rotasCons);
-    for(const k of ['ag', 'ped', 'vAg', 'vRev']) assert.equal(cc[k], ec[k], `consolidado: cartão ${k}`);
+    for(const k of ['ag', 'ped', 'vAg', 'vRev', 'sc', 'scRev']) assert.equal(cc[k], ec[k], `consolidado: cartão ${k}`);
     const ex = await page.evaluate(rs => { const a = agrega(rs).ind, i = ritmoGrupo(a, 'ICS_GC'), n = ritmoGrupo(a, 'NOVOS_NEG');
       return [i.x + n.x, i.n + n.n]; }, rotasCons);
     assert.deepEqual([cc.cx, cc.cn], ex, 'consolidado: coberturas no ritmo');

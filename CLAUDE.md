@@ -1216,7 +1216,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `.rvOnl.ok|no|nd` (a regra da caixa Online), "batida" com a meta do dia batida, "—" em dia não útil (volume) e no
   fechamento; tag `.rvTagOn` "Online até hh:mm" / `.rvTagOff` "Fechamento <mês>". Cartões da Rota/Consolidado (16/12/2026): Agenda de hoje (`CLIENTES_HOJE` com
   pedido no `QUALQUER` / agendados), Coberturas no ritmo (`ritmoGrupo` ICS + NN), Venda Zero hoje (clientes do
-  `VENDAZERO_CLIENTES` com `hoje` revertidos / todos) e Itens com a meta do dia; `#rvRota` com "Todas as rotas" (`*`): uma
+  `VENDAZERO_CLIENTES` com `hoje` revertidos / todos), Sem compra hoje (17/12/2026: `SEM_COMPRA_HOJE` com pedido no
+  `QUALQUER` / todos; não é a Venda Zero) e Itens com a meta do dia; `#rvRota` com "Todas as rotas" (`*`): uma
   folha por rota (`.rvSlot`) e o PDF com uma página por rota (`rvCartoes`/`LE_CARTOES` nos testes). Testes: Parte RV do front.test.js
   (`resumo_vendas_invariantes.js`: `LE_RV`, recontagem direta dos JSONs) e o bloco "Resumo de vendas nas Análises com dado
   real" do `conferencia_real.test.js` (`abre(largura, tema, troca, {rsbox, altura})`). A seção "Análises" do menu entra

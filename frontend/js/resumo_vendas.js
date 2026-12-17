@@ -174,6 +174,10 @@ const RV = (()=>{
      com x × 2 >= n); Venda Zero hoje = revertidos hoje x clientes VDZ na agenda de hoje (os números do bloco Venda Zero
      = os clientes do VENDAZERO_CLIENTES com visita hoje e, deles, os revertidos (pedido online hoje), contados por
      cliente; fora no fechamento, sem a Venda Zero e só com Neutraliza);
+     Sem compra hoje (pedido do Fernandes, 17/12/2026) = os clientes da agenda de hoje sem compra no mês
+     (SEM_COMPRA_HOJE, a lista da gaveta "Sem compra hoje" e o "sem" da Agenda da Executiva) e, deles, os revertidos =
+     com pedido online hoje (QUALQUER, o "pediu" da agendaDe); rota sem SEM_COMPRA_HOJE fica fora; fora no fechamento.
+     NÃO é a Venda Zero: aquela é cliente com geladeira sem giro, com ou sem compra no mês;
      Itens com a meta do dia = como antes. */
   function kpis(rotas){
     const a = agrega(rotas), ind = a.ind;
@@ -190,6 +194,9 @@ const RV = (()=>{
       rotas.forEach(r=>(VENDAZERO_CLIENTES[r] || []).forEach(e=>{ if(e.hoje!==1) return; const id = r + '|' + e.pv;
         dia.add(id); if(e.revertido) rev.add(id); }));
       vAg = dia.size; vRev = rev.size; }
+    let sc = null, scRev = null;
+    if(!P.FECHAMENTO) rotas.forEach(r=>{ const l = (P.SEM_COMPRA_HOJE || {})[r]; if(l==null) return;
+      const on = new Set(onlineIds(r)); sc = (sc || 0) + l.length; scRev = (scRev || 0) + l.filter(pv=>on.has(pv)).length; });
     let x = 0, n = 0;
     blocosAtivos().filter(b=>b.k!=='vol').forEach(b=>itensDe(b.k).forEach(it=>{ const v = it.m(rotas), c = cor(v, it.t);
       if(c!=='nd'){ n++; if(c==='ok') x++; } }));
@@ -203,6 +210,9 @@ const RV = (()=>{
       `<div class="rvK" id="rvKVz" data-ag="${vAg==null ? '' : vAg}" data-rev="${vRev==null ? '' : vRev}"><div class="l">Venda Zero hoje</div>`+
         `<div class="n">${vAg==null || !vAg ? '—' : xs(vRev, vAg)}</div>`+
         `<div class="x">${vAg==null ? (P.FECHAMENTO ? 'indisponível no fechamento' : 'sem Venda Zero') : vAg ? `revertidos de ${fmt0(vAg)} clientes VDZ do dia` : 'nenhum cliente VDZ na agenda de hoje'}</div></div>`+
+      `<div class="rvK" id="rvKSc" data-sem="${sc==null ? '' : sc}" data-rev="${sc==null || !temOn ? '' : scRev}"><div class="l">Sem compra hoje</div>`+
+        `<div class="n">${!sc ? '—' : temOn ? xs(scRev, sc) : `— <small>/ ${fmt0(sc)}</small>`}</div>`+
+        `<div class="x">${sc==null ? (P.FECHAMENTO ? 'indisponível no fechamento' : 'sem dado de compras') : !sc ? 'todos da agenda já compraram no mês' : temOn ? `revertidos de ${fmt0(sc)} da agenda sem compra no mês` : 'da agenda sem compra no mês · sem online de hoje'}</div></div>`+
       `<div class="rvK" data-x="${x}" data-n="${n}"><div class="l">Itens com a meta do dia</div><div class="n">${n ? `${x} / ${n}` : '—'}</div>`+
         `<div class="x">${n ? 'coberturas e itens dos blocos ligados' : 'ligue um bloco de itens'}</div></div></div>`;
   }

@@ -1074,9 +1074,12 @@ Para o supervisor mandar ao vendedor no meio e no fim do dia o andamento de hoje
   clientes da agenda (`CLIENTES_HOJE`) com pedido online hoje (o `QUALQUER` do `online.json`) / visitas agendadas ("—"
   sem online); **Coberturas no ritmo** = `ritmoGrupo` do ICS GC + Novos Negócios (o KPI da Executiva; verde com x × 2 >= n);
   **Venda Zero hoje** = clientes do `VENDAZERO_CLIENTES` com visita hoje (`hoje` = 1, contados por cliente) revertidos
-  (`revertido`, pedido online hoje) / todos eles ("—" no fechamento, sem Venda Zero e só com Neutraliza); **Itens com a
-  meta do dia** como antes. Saíram "Meta do dia · volume", "Online até agora" e "Dif do volume" (os números seguem nas
-  tabelas). `#rvKAg[data-ag][data-ped]`, `#rvKCob[data-x][data-n]`, `#rvKVz[data-ag][data-rev]`.
+  (`revertido`, pedido online hoje) / todos eles ("—" no fechamento, sem Venda Zero e só com Neutraliza); **Sem compra
+  hoje** (17/12/2026) = clientes da agenda de hoje sem compra no mês (`SEM_COMPRA_HOJE`, a gaveta "Sem compra hoje")
+  revertidos (pedido online hoje, `QUALQUER`) / todos eles ("—" no fechamento; rota sem a chave fora) — não é a Venda
+  Zero, que é cliente com geladeira sem giro, com ou sem compra no mês (no dado de 16/12/2026: 1.600 sem compra e 842 VDZ
+  na agenda, 776 nos dois); **Itens com a meta do dia** como antes. Saíram "Meta do dia · volume", "Online até agora" e "Dif do volume" (os números seguem nas
+  tabelas). `#rvKAg[data-ag][data-ped]`, `#rvKCob[data-x][data-n]`, `#rvKVz[data-ag][data-rev]`, `#rvKSc[data-sem][data-rev]`.
 - **"Todas as rotas"** (16/12/2026): 1ª opção do seletor da visão Rota (valor `*`, com mais de uma rota no macro): uma folha
   por rota, uma embaixo da outra (`.rvPalcoN > .rvSlot > .rvFolha[data-rota]`, todas na mesma escala, só pela largura; o
   `#rvFolha` é a 1ª) e o PDF com uma página por rota (`Resumo_Vendas_<escopo>_rotas_<AAAAMMDD_hhmm>.pdf`; acima de 12

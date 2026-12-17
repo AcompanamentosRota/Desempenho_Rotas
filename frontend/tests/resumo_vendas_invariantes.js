@@ -44,17 +44,21 @@ const rvFmt = v => Math.round(v).toLocaleString('pt-BR');
 
 /* cartões da visão Rota e do Consolidado (16/12/2026), direto dos JSONs: agenda (CLIENTES_HOJE x QUALQUER do online),
    coberturas no ritmo da ROTA (Real ÷ Meta x PACE_ONTEM_PCT, ICS GC + NN pelo COV_GRUPO; o Consolidado soma rotas e o onPace sai do
-   agrega, então lá a conferência é contra o KPI da Executiva) e Venda Zero (clientes do VENDAZERO_CLIENTES com visita hoje e, deles, os revertidos) */
+   agrega, então lá a conferência é contra o KPI da Executiva) e Venda Zero (clientes do VENDAZERO_CLIENTES com visita hoje e, deles, os revertidos); Sem compra hoje (17/12/2026) =
+   SEM_COMPRA_HOJE x os dele no QUALQUER do online (rota sem a chave fora) */
 function rvCartoes(P, O, rotas){
-  let ag = 0, ped = 0, vAg = 0, vRev = 0;
+  let ag = 0, ped = 0, vAg = 0, vRev = 0, sc = null, scRev = null;
   for(const r of rotas){
+    const scl = (P.SEM_COMPRA_HOJE || {})[r];
+    if(scl != null){ const on = new Set((((O || {}).clientes || {})[r] || {}).QUALQUER || []);
+      sc = (sc || 0) + scl.length; scRev = (scRev || 0) + scl.filter(pv => on.has(pv)).length; }
     const l = (P.CLIENTES_HOJE || {})[r] || [], on = new Set((((O || {}).clientes || {})[r] || {}).QUALQUER || []);
     ag += l.length; ped += l.filter(c => on.has(c[0])).length;
     const dia = new Set(((P.VENDAZERO_CLIENTES || {})[r] || []).filter(e => e.hoje === 1).map(e => e.pv));
     vAg += dia.size;
     vRev += new Set(((P.VENDAZERO_CLIENTES || {})[r] || []).filter(e => e.hoje === 1 && e.revertido).map(e => e.pv)).size;
   }
-  const out = {ag, ped: O ? ped : null, vAg, vRev};
+  const out = {ag, ped: O ? ped : null, vAg, vRev, sc, scRev: O && sc != null ? scRev : null};
   if(rotas.length === 1){
     const ind = (rvNo(P, rotas[0]) || {}).indicators || {};
     const disp = g => P.COV_GRUPO[g].filter(k => ind[k] && !ind[k].unavailable);
@@ -66,12 +70,13 @@ function rvCartoes(P, O, rotas){
     const vz = ind.VENDAZERO, neu = (P.NEUTRALIZA_ROTAS || []).includes(rotas[0]);
     if(P.FECHAMENTO || !vz || vz.unavailable || neu){ out.vAg = null; out.vRev = null; }
   }
-  if(P.FECHAMENTO){ out.vAg = null; out.vRev = null; }
+  if(P.FECHAMENTO){ out.vAg = null; out.vRev = null; out.sc = null; out.scRev = null; }
   return out;
 }
 const LE_CARTOES = () => { const g = id => document.getElementById(id);
   const d = (id, k) => { const v = g(id) && g(id).dataset[k]; return v === '' || v == null ? null : +v; };
   return {ag: d('rvKAg', 'ag'), ped: d('rvKAg', 'ped'), cx: d('rvKCob', 'x'), cn: d('rvKCob', 'n'), vAg: d('rvKVz', 'ag'), vRev: d('rvKVz', 'rev'),
-    txt: ['rvKAg', 'rvKCob', 'rvKVz'].map(i => g(i).querySelector('.n').textContent), cor: g('rvKCob').className}; };
+    sc: d('rvKSc', 'sem'), scRev: d('rvKSc', 'rev'),
+    txt: ['rvKAg', 'rvKCob', 'rvKVz', 'rvKSc'].map(i => g(i).querySelector('.n').textContent), cor: g('rvKCob').className}; };
 
 module.exports = {LE_RV, rvNo, rvVolume, rvOnlCob, rvFmt, rvCartoes, LE_CARTOES};

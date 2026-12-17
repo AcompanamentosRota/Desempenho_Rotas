@@ -2399,7 +2399,7 @@ body.cadSelAberto{overflow:hidden}
 .rvFolha .neg{color:var(--vermelho2)}
 .rvFolha .pos{color:var(--verdeE)}
 .rvFolha .nd{color:var(--txt-apoio)}
-.rvKpis{display:grid;grid-template-columns:repeat(4,minmax(150px,1fr));gap:10px}
+.rvKpis{display:grid;grid-template-columns:repeat(5,minmax(130px,1fr));gap:10px}
 .rvK{background:#fff;border:1px solid var(--borda-card);box-shadow:var(--sombra-card);border-radius:12px;padding:10px 14px}
 .rvK .l{font-size:var(--rv-fs-kl);font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--txt-apoio)}
 .rvK .n{font-family:var(--serif);font-size:var(--rv-fs-kn);font-weight:700;line-height:1.1;letter-spacing:-.01em}
