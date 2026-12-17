@@ -1126,6 +1126,11 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `CONFIG.CDN`, números arredondados como a tela, "—" = vazio, sem fórmula; `BackOffice_<Tela|Completo>_<GC>_AAAAMMDD.xlsx`
   com `RT.diaArq()`. **Painel de ritmo** (só na tela dele desde 14/12/2026): `RT.exporta(escopo)` (gerência; supervisão;
   Neutraliza = gerência; rota = a supervisão dela; grupo do menu = as gerências dele).
+  **Menu sem rolagem, hora com cor e "D-1" (17/12/2026)**: no PC o menu cabe sem rolar de 1080 até ~600 px de altura
+  (quatro faixas `@media (min-width:1000px) and (max-height:...)`, só `.bosM*`); a hora do online no `#bosMAte` vai em
+  `span.bosMHora` com `.bosMHoraV`/`.bosMHoraR` pela cor do `statusAtualizado` (o `atualizarStatusTag` do app.js a troca a
+  cada minuto); "Dados até dd/mm" virou "D-1: dd/mm" no menu e na `etiqueta()` (fora do fechamento). Antes x depois
+  contra fronts antigos: `desfazD1` (front.test.js; no `menuBoHtml` e nos `#bosCorpo` das Partes AW, BF, DA e DB).
   CSS: bloco no fim do `app.css` entre `/* Back Office para staff */` e `/* fim do Back Office para staff */`, só `.bos*`
   (o `.bosGauges` redefine as variáveis dos medidores, que vivem no escopo `.lado, .wrap`). `index.html`: só a linha do
   `<script src="js/backoffice_staff.js" defer>`, antes do `backoffice.js`.

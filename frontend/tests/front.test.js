@@ -619,6 +619,10 @@ async function abreTabelaBo(page){
    refeito como o de hoje (sai o item da Tabela, a seção "Já existentes" vira "Matinais" com Caderno, Análise sem compra
    e Venda Zero, nessa ordem) para os antes x depois compararem o resto byte a byte. */
 // o botão "Painel de ritmo" da faixa (o front de antes de 14/12/2026 o tinha em toda tela; hoje ele é a tela 'ritmo')
+/* "D-1: dd/mm" no lugar de "dados até dd/mm" e a hora do online com cor no menu do Back Office (17/12/2026): os antes x
+   depois contra fronts de antes voltam o texto e tiram o span da hora (o resto do HTML segue comparado inteiro) */
+const desfazD1 = h => String(h).replace(/ · D-1: (\d\d\/\d\d)/g, ' · dados até $1').replace(/>D-1: (\d\d\/\d\d)/g, '>Dados até $1')
+  .replace(/<span class="bosMHora[^"]*">(online [^<]*)<\/span>/g, '$1');
 const tiraRitmoFaixa = h => h.replace(/<button type="button" class="bosBtn" id="bosRitmo"[^>]*>[^<]*<\/button>/, '');
 async function menuBoHtml(page, antigo, semFech = false){
   return page.evaluate(([antigo, semFech]) => {
@@ -636,7 +640,7 @@ async function menuBoHtml(page, antigo, semFech = false){
     // a seção "Fechamentos" (Parte BF: o front de antes não a tem)
     if(semFech) [...m.querySelectorAll('.bosMSec')].filter(s => s.querySelector('[data-tela="fechamentos"]')).forEach(s => s.remove());
     return m.innerHTML;
-  }, [antigo, semFech]);
+  }, [antigo, semFech]).then(desfazD1);
 }
 async function vaiTabelaBo(page, tela){
   await page.waitForFunction(() => !document.getElementById('bo').hidden &&
@@ -16061,7 +16065,7 @@ describe('Parte AW — Prioridades de hoje em caixas (Back Office e Executiva)',
     // Back Office: o Resumo inteiro fora do bloco "Prioridades de hoje" e, dentro dele, o mesmo conteúdo
     // (os medidores do Resumo são os da Executiva: o rodapé e o faltam deles mudaram em 07/12/2026, KO; desfazDif nos dois lados)
     const semPrio = page => page.evaluate(() => { const c = document.getElementById('bosCorpo').cloneNode(true);
-      const b = c.querySelector('#bosPrioridades'); b.innerHTML = ''; return c.innerHTML; }).then(require('./executiva_invariantes.js').desfazDif);
+      const b = c.querySelector('#bosPrioridades'); b.innerHTML = ''; return c.innerHTML; }).then(require('./executiva_invariantes.js').desfazDif).then(desfazD1);
     const agenda = page => page.evaluate(() => { const a = document.querySelector('#bosPrioridades .bosAgenda'); return a ? a.outerHTML : ''; });
     const conteudo = page => page.evaluate(() => [...document.querySelectorAll('#bosPrioridades .prCx, #bosPrioridades .bosPrio')]
       .map(c => ({id: c.dataset.prio, n: c.dataset.n, tit: (c.querySelector('.prTit, .bosPrioTx b') || {}).textContent,
@@ -17268,7 +17272,7 @@ describe('Parte BF — Fechamentos dos 3 meses anteriores no Back Office', {skip
           for(const t of telas){
             await page.evaluate(t => BOS.vai(t), t);
             await page.waitForFunction(t => BOS.estado().tela === t, t);
-            out[`${gc}|${s}|${t}`] = await page.evaluate(() => document.getElementById('bosCorpo').innerHTML);
+            out[`${gc}|${s}|${t}`] = desfazD1(await page.evaluate(() => document.getElementById('bosCorpo').innerHTML));
           }
         }
         await page.selectOption('#bosSv', ''); await page.waitForFunction(() => BOS.estado().sv === '');
@@ -18903,7 +18907,7 @@ describe('Parte DA — Diretoria: item "Análises" e a prioridade ESTRUTURA só 
     const [novo, velho] = [await abreBoDa('G2'), await abreBoDa('G2', {troca: FRONT_PRE_ANA})];
     for(const tela of ['resumo', ...TELAS_ANA_T]) for(const sv of ['', 'SV.G2.2']){
       for(const {page} of [novo, velho]) await boTela(page, {gc: 'G2', tela, sv});
-      assert.equal(await novo.page.innerHTML('#bosCorpo'), await velho.page.innerHTML('#bosCorpo'), `BO ${tela} ${sv}`);
+      assert.equal(desfazD1(await novo.page.innerHTML('#bosCorpo')), await velho.page.innerHTML('#bosCorpo'), `BO ${tela} ${sv}`);
       assert.equal(await novo.page.innerHTML('#bosFaixa'), tiraRitmoFaixa(await velho.page.innerHTML('#bosFaixa')), `BO ${tela} ${sv}: faixa`);
     }
     await boTela(novo.page, {gc: 'G2', tela: 'resumo', sv: 'SV.G2.2'});
@@ -19175,7 +19179,7 @@ describe('Parte DB — aba "Análises" na Gerência e na Supervisão, com o esco
     const [novo, velho] = [await abreBoDb('G2'), await abre('prio', {entrar: {perfil: 'bo', gc: 'G2', tela: null}, aba: null, largura: 1440, altura: 900, troca: FRONT_PRE_ANAGS})];
     for(const tela of ['resumo', ...TELAS_ANA_T]) for(const sv of ['', 'SV.G2.1']){
       for(const {page} of [novo, velho]) await boTela(page, {gc: 'G2', tela, sv});
-      assert.equal(await novo.page.innerHTML('#bosCorpo'), await velho.page.innerHTML('#bosCorpo'), `BO ${tela} ${sv}`);
+      assert.equal(desfazD1(await novo.page.innerHTML('#bosCorpo')), await velho.page.innerHTML('#bosCorpo'), `BO ${tela} ${sv}`);
       assert.equal(await novo.page.innerHTML('#bosFaixa'), tiraRitmoFaixa(await velho.page.innerHTML('#bosFaixa')), `BO ${tela} ${sv}: faixa`);
       assert.deepEqual(await novo.page.evaluate(() => BOS.abasDe(false)), await velho.page.evaluate(() => BOS.abasDe(false)), `BO ${tela} ${sv}: Excel`);
     }
