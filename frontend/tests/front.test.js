@@ -14225,6 +14225,32 @@ describe('Parte AS — Caderno do vendedor: montaCadernoVendedor (função pura,
     assert.throws(() => contextoCv().ONLINE, /leu ONLINE/);
   });
 
+  test('(1b) carteira em ORDEM ALFABÉTICA pelo nome (16/12/2026; era a ordem da agenda)', () => {
+    const p = payloadCad('cadvend'), ctx = contextoCv();
+    const nome = {};
+    for(const lista of [...Object.values(p.CLIENT_ROSTER), ...Object.values(p.CLIENTES_HOJE)]) for(const c of lista) nome[String(c[0])] = c[1];
+    const cmp = (a, b) => a.localeCompare(b, 'pt-BR', {sensitivity: 'base', numeric: true});
+    let mudou = 0, rotas = 0;
+    for(const [gc, r] of [['G2', 'G211'], ['G2', 'G221'], ['G2', 'G222'], ['AT', 'AT21'], ['AT', 'AT22']]){
+      const m = rotaCv(p, gc, r, ctx);
+      const pvs = m.clientes.map(c => c.pv);
+      if(!pvs.length) continue;
+      rotas++;
+      const esp = [...pvs].sort((a, b) => cmp(String(nome[a] || ''), String(nome[b] || '')) || cmp(a, b));
+      assert.deepEqual(pvs, esp, `${r}: clientes em ordem alfabética`);
+      // e as folhas seguem a mesma ordem (frente, verso, frente...)
+      assert.deepEqual(m.folhas.flatMap(f => f.clientes.map(c => c.pv)), pvs, `${r}: folhas na ordem da carteira`);
+      const agenda = (p.CLIENTES_HOJE[r] || []).map(c => String(c[0])).filter(pv => pvs.includes(pv));
+      if(agenda.join() !== pvs.filter(pv => agenda.includes(pv)).join()) mudou++;
+    }
+    assert.ok(rotas >= 3 && mudou >= 1, `o sintético prova a troca: ${mudou} de ${rotas} rotas com a agenda fora da ordem alfabética`);
+    // acento e caixa não separam; empate pelo PV; sem nome vai para o fim
+    const o = ctx.cadCvOrdemNome;
+    assert.ok(o('Ágata', '1', 'abel', '2') > 0 && o('Ágata', '1', 'Agenor', '2') < 0, 'acento e caixa');
+    assert.ok(o('Bar Zé', '9', 'BAR ZE', '10') < 0, 'empate pelo PV, numérico');
+    assert.ok(o(null, '1', 'Zeca', '2') > 0 && o('', '1', 'Zeca', '2') > 0, 'sem nome no fim');
+  });
+
   test('(2) itens: cargo CONSULTOR + as linhas TODOS, pelo segmento da rota; Cokenet com o da supervisão', () => {
     const p = payloadCad('cadvend'), PL = PL_GC(), PLCV = CV_INV.lePlanilhaCv(null, PLCV_TESTE());
     const casos = [['G2', 'G211', 'MISTA'], ['G2', 'G221', 'SEGMENTADA'], ['G2', 'G222', 'MISTA'],

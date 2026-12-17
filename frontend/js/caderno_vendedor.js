@@ -208,10 +208,9 @@ function cadCvRota(P, alvo, memo){
     for(const c of [...(P.CLIENT_ROSTER || {})[rota] || [], ...(P.CLIENTES_HOJE || {})[rota] || []]){
       nomeDe.set(String(c[0]), c[1]); segDe.set(String(c[0]), (P.SEGS || [])[c[2]]);
     }
-    // ordem de CLIENTES_HOJE; quem está na chave e não na agenda vai para o fim, na ordem da chave
-    const agenda = ((P.CLIENTES_HOJE || {})[rota] || []).map(c => String(c[0])).filter(pv => pv in doDia);
-    const vistos = new Set(agenda);
-    const ordem = [...agenda, ...Object.keys(doDia).filter(pv => !vistos.has(pv))];
+    // ORDEM ALFABÉTICA pelo nome do cliente (pedido do Fernandes, 16/12/2026; era a ordem do CLIENTES_HOJE): sem
+    // diferença de acento nem de caixa, empate pelo PV; quem não tem nome (sai "PV x") vai para o fim, pelo PV
+    const ordem = Object.keys(doDia).sort((a, b) => cadCvOrdemNome(nomeDe.get(a), a, nomeDe.get(b), b));
     // o que a ROTA tem com meta > 0, por item de cobertura da folha (o bloco do indicador ou o do item da planilha)
     const CI = P.CADERNO_ITENS;
     const metaRota = it => {
@@ -290,7 +289,7 @@ function cadCvRota(P, alvo, memo){
   /* ---- folhas: FRENTE e VERSO alternados (04/12/2026) ----
      Frente (folhas 1, 3, 5…): o placar + a carteira, até CAD_CV.maxClientes e até a altura da carteira. Verso (2, 4,
      6…): sem o placar, a carteira em DUAS colunas (a da esquerda, depois a da direita), cada uma até a altura de uma
-     carteira, e até CAD_CV.maxClientesVerso no total. O cliente nunca é partido; ordem = a da agenda. */
+     carteira, e até CAD_CV.maxClientesVerso no total. O cliente nunca é partido; ordem = a alfabética da carteira. */
   const cabe = CAD_CV.corpo - K.titulo;
   let pos = 0;
   function pega(max, chave){
@@ -344,6 +343,15 @@ function cadCvRota(P, alvo, memo){
   if(vazio) folhas.push({rota, gc, sv, verso: true, vazio: true, parte: n + 1, partes, cab, placar: [], colunas: [],
     clientes: [], disponivel, mista, rod, altura: CAD_CV.alt});
   return {rota, gc, sv, segmento: seg, cab, placar, clientes, disponivel, folhas};
+}
+
+/* Ordem da carteira: alfabética pelo nome (pt-BR, sem diferença de acento nem de caixa), empate pelo PV; cliente sem
+   nome vai para o fim, pelo PV. PURA. */
+const CAD_CV_COLLATOR = new Intl.Collator('pt-BR', {sensitivity: 'base', numeric: true});
+function cadCvOrdemNome(nomeA, pvA, nomeB, pvB){
+  const ta = nomeA != null && String(nomeA).trim() !== '', tb = nomeB != null && String(nomeB).trim() !== '';
+  if(ta !== tb) return ta ? -1 : 1;
+  return (ta ? CAD_CV_COLLATOR.compare(String(nomeA).trim(), String(nomeB).trim()) : 0) || CAD_CV_COLLATOR.compare(String(pvA), String(pvB));
 }
 
 /* Rotas de um escopo do PDF, na ordem da tela: a rota; as rotas com página da supervisão; ou as de cada supervisão

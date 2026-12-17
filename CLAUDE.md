@@ -1477,8 +1477,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   % · Tend. (cobertura: Ritmo) · Pré-v. · Meta dia; ▼ atrás / △ no ritmo ao lado do % pelo `atras` da linha. **Cada
   célula = a da linha da rota no cartão da folha da SUPERVISÃO**: `montaCaderno(P, {nivel:'sv', gc, sv, cartoes})` com os
   itens do consultor, e o placar lê a linha `cod === rota` de cada cartão — nenhuma conta nova (memo por sv+segmento).
-  **Carteira (direita)**: clientes de `CADERNO_CLIENTES.ROTAS[rota]` na ordem do `CLIENTES_HOJE` (quem não está na agenda
-  vai para o fim); nome do `CLIENTES_HOJE`/`CLIENT_ROSTER` e, embaixo dele na coluna do nome (`.cadCvId`, 6,5 px, #444,
+  **Carteira (direita)**: clientes de `CADERNO_CLIENTES.ROTAS[rota]` em ORDEM ALFABÉTICA pelo nome (16/12/2026, era a
+  do `CLIENTES_HOJE`; `cadCvOrdemNome`: pt-BR sem acento nem caixa, empate pelo PV, sem nome no fim); nome do `CLIENTES_HOJE`/`CLIENT_ROSTER` e, embaixo dele na coluna do nome (`.cadCvId`, 6,5 px, #444,
   linha de 8 px = `CAD_CV.id`; 04/12/2026), `PV <pv> · <Segmento>` (`cadCvIdCliente`: o `SEGS[c[2]]` do KS TT com a 1ª
   maiúscula, NFC; sem segmento, só o PV; PV e nome na folha estão autorizados, R-BO-11, mas NUNCA em PR, commit, log de
   teste ou captura). ícone de celular (SVG em traço) com `b2b === 1`. VENDER (formas
