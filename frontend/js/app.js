@@ -183,6 +183,11 @@ function atualizarStatusTag(){
   }
   const rEl = document.getElementById('rodapeStatus');
   if(rEl) rEl.textContent = st ? st.texto : 'sem dados de venda online neste export';
+  // a hora do online no menu do Back Office segue a mesma cor da tag (passou do fim da janela = vermelho)
+  for(const h of document.querySelectorAll('.bosMHora')){
+    h.classList.toggle('bosMHoraV', !!st && st.cor==='verde');
+    h.classList.toggle('bosMHoraR', !!st && st.cor==='vermelho');
+  }
 }
 setInterval(atualizarStatusTag, CONFIG.STATUS_TICK_MS);
 

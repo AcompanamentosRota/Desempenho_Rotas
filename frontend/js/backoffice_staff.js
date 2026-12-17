@@ -174,6 +174,9 @@ const BOS = (()=>{
   const mesCurto = () => { const m = /^(\S+?)\/(\d+)$/.exec(String(P.MES_LABEL || ''));
     return m ? `${m[1].slice(0, 3)}/${m[2]}` : String(P.MES_LABEL || ''); };
   const horaOnline = () => ONLINE && ONLINE.updatedAt ? String(ONLINE.updatedAt).slice(11, 16) : '';
+  /* cor da hora do online no menu = a da tag do painel (statusAtualizado): verde = online de hoje dentro da janela de
+     vendas; vermelho = fora dela (a última atualização ficou para trás); fechamento sem cor */
+  const corHora = st => 'bosMHora' + (st && st.cor==='verde' ? ' bosMHoraV' : st && st.cor==='vermelho' ? ' bosMHoraR' : '');
   const lista = (xs, fmt = x => x) => xs.length <= 1 ? xs.map(fmt).join('')
     : xs.slice(0, -1).map(fmt).join(', ') + ' e ' + fmt(xs[xs.length - 1]);
   const ICS_ITENS = () => (GROUPS.ICS_GC || []).filter(k => k!=='VENDAZERO' && k!=='IMPERDOAVEIS');
@@ -194,7 +197,7 @@ const BOS = (()=>{
   function etiqueta(){
     const ate = dataCurtaIso(P.DATA_ONTEM);
     if(P.FECHAMENTO) return `Fechamento ${P.MES_LABEL}${ate ? ` · dados até ${ate}` : ''}`;
-    return `${mesCurto()} · dia útil ${P.DIA_HOJE} de ${P.TOTAL_DIAS_UTEIS}${ate ? ` · dados até ${ate}` : ''}` +
+    return `${mesCurto()} · dia útil ${P.DIA_HOJE} de ${P.TOTAL_DIAS_UTEIS}${ate ? ` · D-1: ${ate}` : ''}` +
       ` · ritmo esperado ${P.PACE_ONTEM_PCT}%`;
   }
 
@@ -898,8 +901,8 @@ const BOS = (()=>{
       `title="${S.recolhido ? 'Abrir o menu' : 'Recolher o menu'}">${S.recolhido ? '»' : '«'}</button></div>` +
       `<div class="bosMCorpo"><div class="bosMTit">Back Office</div><div class="bosMSub">Desempenho de Rotas · GC.${esc(S.gc)}</div>` +
       `<div class="bosMRit" id="bosMRit"><span>Ritmo esperado <b class="bosMRitP">${P.PACE_ONTEM_PCT}%</b></span>` +
-      `<span id="bosMDia">${dia}</span><span id="bosMAte">${ate ? `Dados até ${ate}` : 'Dados do payload'}` +
-      `${velho ? ` · <span class="bosMVelho">${esc(velho)}</span>` : hh ? ` · online ${hh}` : ''}</span></div>` +
+      `<span id="bosMDia">${dia}</span><span id="bosMAte">${ate ? (P.FECHAMENTO ? `Dados até ${ate}` : `D-1: ${ate}`) : 'Dados do payload'}` +
+      `${velho ? ` · <span class="bosMVelho">${esc(velho)}</span>` : hh ? ` · <span class="${corHora(stO)}">online ${hh}</span>` : ''}</span></div>` +
       (CTX ? `<label class="bosMFil"><span>Gerência</span><select id="bosGcMenu" title="Vale para todas as páginas; ` +
         `as visões agrupadas valem no Painel de ritmo; nas outras, vale a 1ª gerência do grupo">${CTX.opcoes}</select></label>` : '') +
       secs.map(s => `<div class="bosMSec"><div class="bosMSecT">${esc(s)}</div>` + ts.filter(t => t.sec===s).map(t => {
