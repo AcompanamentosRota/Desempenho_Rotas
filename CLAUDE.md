@@ -1714,6 +1714,14 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   log (no sintético, só as 4 páginas da AT perdem a linha). **Os antes x depois só rodam com o clone completo**
   (`git fetch --unshallow`): sem os commits de referência eles PULAM — foi assim que 16 falhas chegaram ao CI do #93.
   `premia_invariantes.esperado` ganhou `op.rotasItem`.
+- **Itens próprios da GC.AT nos incentivos (17/12/2026, pedido do Fernandes; só front, `app.js` `ITENS_GC_ABA` /
+  `itensGcAba`)**: no escopo da GERÊNCIA AT (Gerência sem supervisão nem rota no filtro; Diretoria com a AT no filtro) o
+  Novos Negócios mostra PERFETTI TT, CAMPARI, DREHER, APEROL e ARTD KO de COBERTURA (o card do painel, fonte `ind`; saem o ARTD KO de volume e o ARTD 3 SKUS; ajuste do Fernandes no mesmo dia) e a Prêmia Band
+  MONSTER, REFRI SABORES ZERO, ARTD KO e SUCOS (saem Powerade e Refri SS), no lugar da lista do segmento. Supervisão e
+  rota (também pelo filtro lateral do gerente) e as outras unidades segmentadas seguem a planilha; planilha, Caderno e
+  tela da rota não mudam. Os números de cada item são os de sempre (ajuste 3 do #93). Ordem: a regra do `itensAbaCalc`
+  (os do `GROUPS` na posição dele). PERFETTI TT não tem meta em nenhuma rota da AT (17/12/2026): card "indisponível".
+  Recontagem: `DA_GC` em `segmento_invariantes.js` (Parte SG).
 - **Incentivos: marca C / V nos cards e o cliente numa linha só (KO, 10/12/2026; README, "Marca C / V e o cliente numa
   linha só"; só front, `app.js` + bloco do `app.css` entre `/* Incentivos: marca C / V` e `/* fim da marca C / V`)**:
   (1) `marcaCv(html, d)`: nas abas `ABAS_CV` (Novos Negócios, Todos a Bordo, Prêmia Band), em TODO escopo (Diretoria,

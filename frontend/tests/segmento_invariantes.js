@@ -91,8 +91,20 @@ function regras(P, {PL, CV}){
     }
     return [...m.values()];
   }
+  // itens próprios de uma gerência (pedido do Fernandes, 17/12/2026): escopo da GC.AT = esta lista, no lugar da
+  // que o segmento daria (a planilha não muda); escrita aqui de novo, sem ler o app.js
+  const DA_GC = {AT: {
+    NOVOS_NEG: [['ind', 'PERFETTI TT'], ['ind', 'CAMPARI'], ['ind', 'DREHER'], ['ind', 'APEROL'], ['ind', 'ARTD KO']],
+    PREMIA: [['itv', 'MONSTER'], ['itv', 'REFRI SABORES ZERO'], ['itv', 'ARTD KO'], ['itv', 'SUCOS']]}};
+  function itensDaGc(aba, esc){
+    // só no escopo da GERÊNCIA: supervisão e rota seguem a planilha (os itens do supervisor e do consultor)
+    const gcs = esc.nivel === 'gc' ? gcsDe(esc) : [];
+    const l = gcs.length === 1 ? (DA_GC[gcs[0]] || {})[aba] : null;
+    return l ? l.map(([fonte, chave]) => ({key: fonte === 'ind' ? chave : `PB ${fonte} ${chave}`, fonte, chave,
+      tipo: fonte === 'itv' ? 'VOLUME' : 'COBERTURA', segs: null})) : null;
+  }
   function itens(aba, esc){
-    const segs = segmentos(aba, esc), todos = itensDoPrograma(PROG[aba]);
+    const segs = segmentos(aba, esc), todos = itensDoPrograma(PROG[aba]), daGc = segs ? itensDaGc(aba, esc) : null;
     const G = aba === 'PREMIA' ? [] : (P.GROUPS[aba] || []), doProg = new Set(todos.map(d => d.key));
     // ICS GC da mista: a lista de hoje (GROUPS, fora o Imperdoáveis sem fonte e a regra da Venda Zero)
     if(aba === 'ICS_GC' && segs.length === 1 && segs[0] === 'MISTA')
@@ -100,7 +112,7 @@ function regras(P, {PL, CV}){
     const fora = G.filter(k => !doProg.has(k)).map(k => ({key: k, fonte: 'ind', chave: k, tipo: 'COBERTURA', segs: null, fora: true}));
     const pos = d => G.includes(d.key) ? G.indexOf(d.key) : G.length;
     const rotas = rotasEscopo(P, esc);
-    return [...todos.filter(d => segs.some(s => d.segs.has(s))), ...fora].map((d, i) => ({d, i}))
+    return [...(daGc || todos.filter(d => segs.some(s => d.segs.has(s)))), ...fora].map((d, i) => ({d, i}))
       .sort((a, b) => pos(a.d) - pos(b.d) || a.i - b.i).map(x => x.d)
       // item da planilha sem nenhuma rota com ele no escopo: não aparece (os da aba de antes ficam)
       .filter(d => G.includes(d.key) || rotasItem(aba, esc, d, rotas).length);
