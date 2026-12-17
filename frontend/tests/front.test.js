@@ -17868,12 +17868,12 @@ describe('Parte SG — cards por segmento (mista x segmentada) e a AT fora do "p
     assert.ok(!nn({nivel: 'sv', gc: 'AN', sv: 'SV.AN.1'}).includes('PERFETTI TT'));
     assert.ok(nn({nivel: 'gc', gc: 'AN'}).includes('PERFETTI TT') && !nn({nivel: 'gc', gc: 'AN'}).includes('PB itc ARTD 3 SKUS'));
     // itens próprios da GC.AT (pedido do Fernandes, 17/12/2026): no escopo da GERÊNCIA, Novos Negócios = Perfetti,
-    // Campari, Dreher, Aperol e ARTD 3 SKUS (sem o ARTD KO de volume) e Prêmia Band = Monster, Refri Sabores Zero, ARTD KO
+    // Campari, Dreher, Aperol e a cobertura ARTD KO do painel (sem o ARTD 3 SKUS nem o ARTD KO de volume) e Prêmia Band = Monster, Refri Sabores Zero, ARTD KO
     // e Sucos (sem Powerade e Refri SS); a supervisão e a rota da AT seguem a planilha (os itens do supervisor/consultor)
     const keysAt = (aba, esc) => R.itens(aba, esc).map(d => d.key);
     const gcAt = {nivel: 'gc', gc: 'AT'}, svAt = {nivel: 'sv', gc: 'AT', sv: 'SV.AT.1'};
-    for(const k of ['CAMPARI', 'DREHER', 'APEROL', 'PB itc ARTD 3 SKUS']) assert.ok(keysAt('NOVOS_NEG', gcAt).includes(k), k);
-    assert.ok(!keysAt('NOVOS_NEG', gcAt).includes('PB itv ARTD KO'));
+    for(const k of ['CAMPARI', 'DREHER', 'APEROL', 'ARTD KO']) assert.ok(keysAt('NOVOS_NEG', gcAt).includes(k), k);
+    assert.ok(!keysAt('NOVOS_NEG', gcAt).includes('PB itv ARTD KO') && !keysAt('NOVOS_NEG', gcAt).includes('PB itc ARTD 3 SKUS'));
     assert.ok(keysAt('NOVOS_NEG', svAt).includes('PB itv ARTD KO'));
     assert.ok(!keysAt('PREMIA', gcAt).includes('PB itv POWERADE') && !keysAt('PREMIA', gcAt).includes('PB itv REFRI SS'));
     assert.ok(keysAt('PREMIA', svAt).includes('PB itv POWERADE'));

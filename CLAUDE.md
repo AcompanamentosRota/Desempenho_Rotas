@@ -1711,7 +1711,7 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `premia_invariantes.esperado` ganhou `op.rotasItem`.
 - **Itens próprios da GC.AT nos incentivos (17/12/2026, pedido do Fernandes; só front, `app.js` `ITENS_GC_ABA` /
   `itensGcAba`)**: no escopo da GERÊNCIA AT (Gerência sem supervisão nem rota no filtro; Diretoria com a AT no filtro) o
-  Novos Negócios mostra PERFETTI TT, CAMPARI, DREHER, APEROL e ARTD 3 SKUS (sai o ARTD KO de volume) e a Prêmia Band
+  Novos Negócios mostra PERFETTI TT, CAMPARI, DREHER, APEROL e ARTD KO de COBERTURA (o card do painel, fonte `ind`; saem o ARTD KO de volume e o ARTD 3 SKUS; ajuste do Fernandes no mesmo dia) e a Prêmia Band
   MONSTER, REFRI SABORES ZERO, ARTD KO e SUCOS (saem Powerade e Refri SS), no lugar da lista do segmento. Supervisão e
   rota (também pelo filtro lateral do gerente) e as outras unidades segmentadas seguem a planilha; planilha, Caderno e
   tela da rota não mudam. Os números de cada item são os de sempre (ajuste 3 do #93). Ordem: a regra do `itensAbaCalc`

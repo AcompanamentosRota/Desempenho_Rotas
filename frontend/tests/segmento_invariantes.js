@@ -94,7 +94,7 @@ function regras(P, {PL, CV}){
   // itens próprios de uma gerência (pedido do Fernandes, 17/12/2026): escopo da GC.AT = esta lista, no lugar da
   // que o segmento daria (a planilha não muda); escrita aqui de novo, sem ler o app.js
   const DA_GC = {AT: {
-    NOVOS_NEG: [['ind', 'PERFETTI TT'], ['ind', 'CAMPARI'], ['ind', 'DREHER'], ['ind', 'APEROL'], ['itc', 'ARTD 3 SKUS']],
+    NOVOS_NEG: [['ind', 'PERFETTI TT'], ['ind', 'CAMPARI'], ['ind', 'DREHER'], ['ind', 'APEROL'], ['ind', 'ARTD KO']],
     PREMIA: [['itv', 'MONSTER'], ['itv', 'REFRI SABORES ZERO'], ['itv', 'ARTD KO'], ['itv', 'SUCOS']]}};
   function itensDaGc(aba, esc){
     // só no escopo da GERÊNCIA: supervisão e rota seguem a planilha (os itens do supervisor e do consultor)

@@ -3146,7 +3146,7 @@ const ITENS_GC_ABA = Object.freeze({
       {item:'CAMPARI', tipo:'COBERTURA', fonte:'ind', chave:'CAMPARI'},
       {item:'DREHER', tipo:'COBERTURA', fonte:'ind', chave:'DREHER'},
       {item:'APEROL', tipo:'COBERTURA', fonte:'ind', chave:'APEROL'},
-      {item:'ARTD 3 SKUS', tipo:'COBERTURA', fonte:'itc', chave:'ARTD 3 SKUS'}
+      {item:'ARTD KO', tipo:'COBERTURA', fonte:'ind', chave:'ARTD KO'}
     ],
     PREMIA: [
       {item:'MONSTER', tipo:'VOLUME', fonte:'itv', chave:'MONSTER'},
