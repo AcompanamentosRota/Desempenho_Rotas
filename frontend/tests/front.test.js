@@ -17867,6 +17867,16 @@ describe('Parte SG — cards por segmento (mista x segmentada) e a AT fora do "p
     const nn = esc => R.itens('NOVOS_NEG', esc).map(d => d.key);
     assert.ok(!nn({nivel: 'sv', gc: 'AN', sv: 'SV.AN.1'}).includes('PERFETTI TT'));
     assert.ok(nn({nivel: 'gc', gc: 'AN'}).includes('PERFETTI TT') && !nn({nivel: 'gc', gc: 'AN'}).includes('PB itc ARTD 3 SKUS'));
+    // itens próprios da GC.AT (pedido do Fernandes, 17/12/2026): no escopo da GERÊNCIA, Novos Negócios = Perfetti,
+    // Campari, Dreher, Aperol e ARTD 3 SKUS (sem o ARTD KO de volume) e Prêmia Band = Monster, Refri Sabores Zero, ARTD KO
+    // e Sucos (sem Powerade e Refri SS); a supervisão e a rota da AT seguem a planilha (os itens do supervisor/consultor)
+    const keysAt = (aba, esc) => R.itens(aba, esc).map(d => d.key);
+    const gcAt = {nivel: 'gc', gc: 'AT'}, svAt = {nivel: 'sv', gc: 'AT', sv: 'SV.AT.1'};
+    for(const k of ['CAMPARI', 'DREHER', 'APEROL', 'PB itc ARTD 3 SKUS']) assert.ok(keysAt('NOVOS_NEG', gcAt).includes(k), k);
+    assert.ok(!keysAt('NOVOS_NEG', gcAt).includes('PB itv ARTD KO'));
+    assert.ok(keysAt('NOVOS_NEG', svAt).includes('PB itv ARTD KO'));
+    assert.ok(!keysAt('PREMIA', gcAt).includes('PB itv POWERADE') && !keysAt('PREMIA', gcAt).includes('PB itv REFRI SS'));
+    assert.ok(keysAt('PREMIA', svAt).includes('PB itv POWERADE'));
     const nnS = nn({nivel: 'gc', gc: 'AN', seg: 'SEGMENTADA'});
     assert.ok(!nnS.includes('PERFETTI TT') && nnS.includes('PB itc ARTD 3 SKUS'), nnS.join(','));
     // ICS GC da mista = a lista de hoje (GROUPS.ICS_GC); Todos a Bordo da mista = os 5 de hoje (EISENBAHN = INC EISENBAHN 600ML)

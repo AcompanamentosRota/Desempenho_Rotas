@@ -3132,6 +3132,37 @@ const segSomaRota = r => { const i = ROTA_IDX[r] || []; return segSvPl(i[0], i[1
 // segmento da própria rota (escoposRota; sem ele, o da supervisão; sem ele, o da gerência)
 const segDaRota = r => ((((plSegCv() || {}).escoposRota) || {})[r] || {}).segmento || segSomaRota(r);
 const temSegItem = (d, s) => !!d.segs && (d.segs.has(s) || d.segs.has('TODOS'));
+/* Itens PRÓPRIOS de uma gerência num incentivo (pedido do Fernandes, 17/12/2026: "no painel da GC Atacados"): no
+   escopo da GERÊNCIA (a Gerência sem supervisão nem rota no filtro, e a Diretoria com ela no filtro) a lista da aba é
+   ESTA, no lugar da que o segmento daria pela planilha. Supervisão e rota (também pelo filtro lateral do gerente)
+   seguem os itens da planilha, os do supervisor e do consultor; as outras unidades segmentadas também. Mesma forma de item da planilha (fonte 'ind' = indicador do painel, 'itv'/'itc' = CADERNO_ITENS pelo
+   NOME); a ordem dos cards segue a regra de sempre (os da aba na posição do GROUPS, depois estes na ordem daqui) e o
+   número de cada item é o de todas as rotas do escopo (ajuste 3 do #93). Só o painel: Caderno, tela da rota e
+   planilha não mudam. */
+const ITENS_GC_ABA = Object.freeze({
+  AT: {
+    NOVOS_NEG: [
+      {item:'PERFETTI TT', tipo:'COBERTURA', fonte:'ind', chave:'PERFETTI TT'},
+      {item:'CAMPARI', tipo:'COBERTURA', fonte:'ind', chave:'CAMPARI'},
+      {item:'DREHER', tipo:'COBERTURA', fonte:'ind', chave:'DREHER'},
+      {item:'APEROL', tipo:'COBERTURA', fonte:'ind', chave:'APEROL'},
+      {item:'ARTD 3 SKUS', tipo:'COBERTURA', fonte:'itc', chave:'ARTD 3 SKUS'}
+    ],
+    PREMIA: [
+      {item:'MONSTER', tipo:'VOLUME', fonte:'itv', chave:'MONSTER'},
+      {item:'REFRI SABORES ZERO', tipo:'VOLUME', fonte:'itv', chave:'REFRI SABORES ZERO'},
+      {item:'ARTD KO', tipo:'VOLUME', fonte:'itv', chave:'ARTD KO'},
+      {item:'SUCOS', tipo:'VOLUME', fonte:'itv', chave:'SUCOS'}
+    ]
+  }
+});
+// os itens próprios da gerência na aba, no formato do itensProg (null = a unidade segue a planilha)
+function itensGcAba(a, u){
+  const gs = (u && !u.sv && !u.rota && u.gcs) || [];
+  const its = gs.length===1 ? ((ITENS_GC_ABA[gs[0]] || {})[a] || null) : null;
+  return its ? its.map(l => ({key: l.fonte==='ind' ? l.chave : `PB ${l.fonte} ${l.chave}`, fonte:l.fonte, chave:l.chave,
+    tipo:l.tipo, item:l.item, segs:null})) : null;
+}
 let _segP = null, _segIt = {};
 // itens de um programa da planilha: [{key, fonte, chave, tipo, item, segs}] (um por par fonte+chave, com os segmentos em
 // que ele aparece); a ordem é a da planilha (a do consultor e depois a de GC/SV, a mesma da Prêmia Band de antes)
@@ -3230,7 +3261,8 @@ function itensAbaCalc(a, u){
   // fora da planilha (Venda Zero e Imperdoáveis do ICS GC): ficam como hoje, na posição deles
   const fora = G.filter(k=>!doProg.has(k)).map(k=>({key:k, fonte:'ind', chave:k, tipo:'COBERTURA', segs:null, fora:true}));
   const pos = d => { const i = G.indexOf(d.key); return i < 0 ? G.length : i; };
-  let lista = [...todos.filter(d=>segs.some(s=>temSegItem(d, s))), ...fora].map((d, i)=>({d, i}))
+  const daGc = itensGcAba(a, u);
+  let lista = [...(daGc || todos.filter(d=>segs.some(s=>temSegItem(d, s)))), ...fora].map((d, i)=>({d, i}))
     .sort((x, y)=>pos(x.d) - pos(y.d) || x.i - y.i).map(x=>x.d);
   // item que o escopo não tem (nenhuma rota com ele disponível) não aparece; os da aba de antes (GROUPS) ficam como
   // na main ("Exclusivo portfólio Full" / "Sem meta" do Todos a Bordo, Venda Zero e Imperdoáveis pela regra de sempre)
@@ -3267,6 +3299,9 @@ function itensPremia(){
 function itensChaveTodos(){
   const m = new Map();
   for(const prog of Object.values(PROG_ABA)) for(const d of itensProg(prog))
+    if(d.fonte!=='ind' && !m.has(d.key)) m.set(d.key, {...d, rot:rotItemSeg(d)});
+  // os itens próprios de uma gerência (ITENS_GC_ABA) que a planilha não tem (ex.: MONSTER na Prêmia Band da AT)
+  for(const g of Object.keys(ITENS_GC_ABA)) for(const a of Object.keys(ITENS_GC_ABA[g])) for(const d of itensGcAba(a, {gcs:[g]}))
     if(d.fonte!=='ind' && !m.has(d.key)) m.set(d.key, {...d, rot:rotItemSeg(d)});
   return [...m.values()];
 }
