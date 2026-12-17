@@ -18331,6 +18331,9 @@ describe('Parte CV — incentivos: marca C / V nos cards e o cliente numa linha 
       for(const x of [novo, velho]) if(entrar !== 'dir') await vaiPara(x.page, entrar);
       for(const a of [...INC, 'ICS_GC', 'VOLUME']){
         for(const x of [novo, velho]) await filtra(x.page, {aba: a});
+        // a GC.AT tem itens próprios no Novos Negócios e na Prêmia Band desde 17/12/2026 (ITENS_GC_ABA, Parte SG): ali a
+        // lista muda de propósito e não é comparada com a main
+        if(entrar.perfil === 'gc' && entrar.gc === 'AT' && !entrar.sv && !entrar.rota && (a === 'NOVOS_NEG' || a === 'PREMIA')) continue;
         const ms = await modos(novo.page);
         for(const sg of ms.length ? ms : [null]){
           if(sg) for(const x of [novo, velho]) await escolhe(x.page, sg);
