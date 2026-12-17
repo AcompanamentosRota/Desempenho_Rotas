@@ -847,6 +847,14 @@ verso.
 > `agendaDe`, `dimDados`, `evoDe`, `NUCLEO.mesAnterior`, `noDia`, `doRoster`...). A Tabela por categoria (R-BO-03), o
 > Excel dela e o Caderno (GC, SV e vendedor) ficam como estavam; o menu só os abre.
 
+**Menu sem rolagem, hora do online com cor e "D-1" (17/12/2026, pedido do Fernandes).** No PC (>= 1000 px) o menu fica
+mais compacto em quatro faixas de altura de tela (bloco "Menu do Back Office sem rolagem no PC" no fim do CSS do Back
+Office) e cabe sem rolar de 1080 até ~600 px de altura (antes rolava em 1440x900, 1366x768 e 1280x720). A hora do online
+no menu (`.bosMHora`) tem a cor da etiqueta do painel (`statusAtualizado`: `.bosMHoraV` verde dentro da janela de vendas,
+`.bosMHoraR` vermelho fora; o tique de 1 min do `atualizarStatusTag` troca a cor). "Dados até dd/mm" virou "D-1: dd/mm"
+no menu e na etiqueta das telas (`DATA_ONTEM`; no fechamento continua "dados até"). Nos antes x depois contra fronts
+antigos, `desfazD1` (front.test.js) volta o texto e tira o span da hora.
+
 **Entrada (pedido da Karen, 02/12/2026).** O BACK OFFICE pede **só a senha** (o mesmo hash, a mesma mensagem, a
 sessão com `v: SESSAO_VERSAO` e a virada das 05:00 de sempre). Não há mais a 2ª etapa da caixa: a página abre direto
 **na gerência do acesso guardado** (quando o guardado foi descartado na virada do dia ou por ser de uma versão antiga)
