@@ -242,10 +242,13 @@ function carteiraEsperada(P, PL, PLCV, gc, sv, rota, ROT){
   };
   const cob = its.COBERTURA.filter(temMeta).filter(c => C.IND_COB.includes(c.chave));
   const vol = its.VOLUME.filter(c => c.chave !== 'VOL DEL VALLE FRUT' && C.IND_VOL.includes(c.chave));
-  const seg = {};
-  for(const c of [...(P.CLIENT_ROSTER[rota] || []), ...(P.CLIENTES_HOJE[rota] || [])]) seg[c[0]] = P.SEGS[c[2]];
-  const agenda = (P.CLIENTES_HOJE[rota] || []).map(c => String(c[0])).filter(pv => pv in doDia);
-  const ordem = [...agenda, ...Object.keys(doDia).filter(pv => !agenda.includes(pv))];
+  const seg = {}, nome = {};
+  for(const c of [...(P.CLIENT_ROSTER[rota] || []), ...(P.CLIENTES_HOJE[rota] || [])]){ seg[c[0]] = P.SEGS[c[2]]; nome[c[0]] = c[1]; }
+  // ordem alfabética pelo nome (16/12/2026): sem acento nem caixa, empate pelo PV; sem nome no fim, pelo PV
+  const temNome = pv => nome[pv] != null && String(nome[pv]).trim() !== '';
+  const cmp = (a, b) => String(a).localeCompare(String(b), 'pt-BR', {sensitivity: 'base', numeric: true});
+  const ordem = Object.keys(doDia).sort((a, b) => (temNome(b) - temNome(a))
+    || (temNome(a) ? cmp(String(nome[a]).trim(), String(nome[b]).trim()) : 0) || cmp(a, b));
   const rot = k => ROT[k] || k;
   const vdz = vdzEsperado(P, rota);
   return ordem.map(pv => {
@@ -427,7 +430,7 @@ function confereRota(P, PL, PLCV, ROT, gc, sv, rota, folhas, cardsSv, max, maxVe
     assert.equal(vistos.length, 0, `${onde}: nenhum cliente sem a chave`);
     assert.deepEqual(folhas.map(f => [f.verso, f.vazio]), [[false, false], [true, true]], `${onde}: sem carteira, uma frente e o verso em branco`);
   } else {
-    assert.deepEqual(vistos.map(c => c.pv), esperada.map(c => c.pv), `${onde}: clientes = a chave, na ordem de CLIENTES_HOJE`);
+    assert.deepEqual(vistos.map(c => c.pv), esperada.map(c => c.pv), `${onde}: clientes = a chave, em ordem alfabética`);
     vistos.forEach((c, i) => {
       const e = esperada[i];
       assert.equal(c.id, e.id, `${onde}/${i}: PV e segmento`);

@@ -740,9 +740,10 @@ supervisão.** O placar chama o próprio `montaCaderno` da folha da supervisão,
 R$ inteiro, Tend./Ritmo inteiros, "—" sem meta, "sem dado" sem o item; no fechamento Tend., Ritmo e Meta dia em
 "—"). Item que a rota não tem: a linha com "sem meta" / "sem dado", como no cartão.
 
-**À direita: "Carteira de clientes · o que falta hoje"** — os clientes de `CADERNO_CLIENTES.ROTAS[rota]`, na ordem
-do `CLIENTES_HOJE` da rota (quem está na chave e não na agenda vai para o fim), com o nome do `CLIENTES_HOJE` ou do
-`CLIENT_ROSTER`. Um cliente por linha, separados por um traço cinza:
+**À direita: "Carteira de clientes · o que falta hoje"** — os clientes de `CADERNO_CLIENTES.ROTAS[rota]`, em
+**ordem alfabética pelo nome** (desde 16/12/2026, pedido do Fernandes; era a ordem do `CLIENTES_HOJE`): pt-BR, sem
+diferença de acento nem de caixa, empate pelo PV, e cliente sem nome no fim (`cadCvOrdemNome`), com o nome do
+`CLIENTES_HOJE` ou do `CLIENT_ROSTER`. Um cliente por linha, separados por um traço cinza:
 
 - **PV e segmento** (04/12/2026): embaixo do nome, na coluna do nome, menor (6,5 px) e em cinza escuro,
   `PV 1234567 · Boteco` — o código do cliente e o segmento dele (o mesmo `SEGS[c[2]]` que o KS TT usa, do
@@ -780,7 +781,7 @@ definições das colunas (o mesmo texto do Caderno), **"Visitas realizadas _____
   `CAD_CV.maxClientes` no topo do `caderno_vendedor.js` (a quebra, os testes e esta documentação leem dela);
 - **Verso** (folhas 2, 4, 6…): cabeçalho + carteira + rodapé, **sem o placar**; a carteira ocupa a folha toda em
   **duas colunas** de clientes, cada uma com o desenho da carteira da frente (a mesma grade nome | formas |
-  positivado / total), a da esquerda e depois a da direita, na ordem da agenda; **no máximo 40 clientes** —
+  positivado / total), a da esquerda e depois a da direita, na ordem alfabética da carteira; **no máximo 40 clientes** —
   `CAD_CV.maxClientesVerso` (= 2 × `maxClientes`). PREMISSA: duas colunas; se a Karen preferir uma coluna larga, é a
   única coisa a trocar. As duas colunas têm 532,5 px cada (a carteira da frente tem 545: duas de 545 não cabem nos
   1.081 px da folha) e a conta da altura usa a largura de cada uma. Verso com poucos clientes = só a coluna da esquerda;
