@@ -1557,7 +1557,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   Front (`caderno.js`): `cadPayloadDoDia(P, D, gc, dia)` (pura) devolve uma CÓPIA do payload que troca só a
   `CADERNO_CLIENTES`, o `DIA_SEMANA` e a meta do dia (`metaDia` dos macros e `CADERNO_ITENS.v[i][3]`) e leva `CAD_DIA`/
   `CAD_DATA`; todas as funções puras de antes rodam sobre ela. 'Hoje' = o próprio `P` (byte a byte). **Tela e exportação usam
-  `PD()`, nunca `P`, para montar folha.** Carimbo diferente ou 404 = aviso e nada a exportar, nunca a meta de hoje no lugar.
+  `PD()` (GC/SV) ou `VP()` (vendedor), nunca `P`, para montar folha.** Dia não útil no 'Hoje': `VP()` = a cópia da próxima
+  visita (`cadProximoDia`), e o `#cadImpRotas` fica ligado (pedido do Fernandes, 18/12; sem o arquivo, folha sem carteira). Carimbo diferente ou 404 = aviso e nada a exportar, nunca a meta de hoje no lugar.
   `CADERNO_ITENS` fora na 1ª rodada do dia (consulta presa; aconteceu em 2 de 3 sábados simulados): `gerar._repete_itens`
   tenta mais uma vez, sem as consultas do mês em volta. Medido em 18/12 com `--hoje 2026-12-19`: 18 s a mais, arquivos de 20
   a 170 KB. Testes: `test_caderno_dias.py` e Parte DV (variantes 'dv', 'dvsab', 'dvvelho', `montaArqDias`).
@@ -1568,8 +1569,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   cada SV com folha) e `cadImpRotas(P, gc)` (= `montaCadernoVendedor` com `cadCvEscopoPdf(P,'gc',gc)`, um item por ROTA
   com todas as folhas dela — PREMISSA: rota inteira, então toda rota segue começando em página ímpar), as duas
   `{tipo, gc, pags, grupos:[{id, rotulo, itens:[{id, rotulo, paginas, branco?}]}]}`; `cadImpPaginas(imp, marcados)` = as
-  páginas marcadas na ordem original; `cadImpRotasMotivo(P)` = '' ou o motivo (fechamento; dia não útil =
-  `DIA_HOJE === DIA_ONTEM`, a regra do `semDiaUtil`) — com motivo o `#cadImpRotas` fica `disabled` com o motivo no `title`.
+  páginas marcadas na ordem original; `cadImpRotasMotivo(P)` = '' ou o motivo (só o fechamento; em
+  dia não útil fica ligado desde 18/12/2026) — com motivo o `#cadImpRotas` fica `disabled` com o motivo no `title`.
   Seletor `#cadSel` (no `body`, `role=dialog` `aria-modal`, foco preso, ESC/clique fora/×/Cancelar fecham e o foco volta
   ao botão; `#cadSelLista` rola por dentro; `#cadSelTotal[data-paginas]`; `#cadSelPdf`/`#cadSelImprime` desligados com 0
   marcada), abre com tudo marcado; SEM o `confirm`. `geraImp` = o molde do `exporta()` só com as marcadas ("Folha X de Y"

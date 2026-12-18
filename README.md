@@ -672,8 +672,9 @@ tela, html2canvas escala 1,5, JPEG 0,85, uma página por vez, progresso no botã
   tem frente e verso** — isso não foi testado numa impressora real nesta etapa. Como nenhum navegador deixa a página
   FORÇAR a opção, o seletor do Caderno das rotas sempre diz: "Marque **frente e verso (borda longa)** na impressora".
 
-**Fechamento e dia não útil** (R-BO-09): o caderno do vendedor não existe, então **Caderno das rotas** fica desligado,
-com o motivo no `title`; **Caderno GC e SV** continua (como o `#cadPdf`, que já funcionava no fechamento).
+**Fechamento** (R-BO-09): o caderno do vendedor não existe, então **Caderno das rotas** fica desligado, com o motivo no
+`title`; **Caderno GC e SV** continua (como o `#cadPdf`, que já funcionava no fechamento). Em dia não útil os dois ficam
+ligados desde 18/12/2026 (ver "Caderno por dia de visita").
 
 **Os botões de antes continuam** (`#cadPdf` e o do vendedor com "a rota / todas as rotas da supervisão / todas as rotas
 da gerência"), gerando os mesmos arquivos de antes (conferido com dado real contra a main). Dois deles ficam
@@ -703,9 +704,9 @@ rotas", "Caderno em PDF", o do vendedor e o "Imprimir").
   **Meta dia** é a da data. Meta, Real, %, tendência e pré-venda não mudam. O cabeçalho mostra a data da visita.
 - **A data** é o próximo dia útil daquele dia da semana dentro do mês (hoje conta). Sem nenhum (feriado ou fim do mês), a
   opção fica desligada: "sem dia útil até o fim do mês".
-- **Sábado com antecipação de rotas**: o "Hoje" não tem carteira (não é dia útil); escolha "Segunda-feira" e o caderno das
-  rotas sai com os clientes de segunda. O Real é o do mês até a última carga: o faturado na sexta entra na atualização do
-  sábado.
+- **Sábado (e outro dia não útil)**: o "Caderno das rotas" fica ligado também no "Hoje". A folha traz o mês até o último dia
+  útil (o faturado na sexta entra na atualização do sábado) e a carteira da próxima visita, a de segunda-feira, com a data
+  no cabeçalho; sem o arquivo do dia, sai sem a carteira. O "Caderno GC e SV" no "Hoje" é o de sempre.
 - **Fechamento do mês**: o campo fica no "Hoje", desligado (não há meta do dia).
 
 Os dados vêm de um arquivo por gerência, `frontend/data/gc/dias_<GC>.json`, fora do `payload.json` (que já está perto do

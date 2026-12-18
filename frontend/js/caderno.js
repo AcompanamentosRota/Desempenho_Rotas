@@ -677,14 +677,20 @@ function cadPayloadDoDia(P, D, gc, dia){
     CADERNO_CLIENTES: ok ? {DATA: D.DIAS[dia], IND_VOL: D.IND_VOL, IND_COB: D.IND_COB, ROTAS: rotas} : null};
 }
 
-/* Por que o "Caderno das rotas" pode estar desligado: o caderno do vendedor não existe no fechamento do mês nem em dia
-   não útil (R-BO-09). Dia não útil = a regra do semDiaUtil() do app.js (o calendário só iguala DIA_HOJE e DIA_ONTEM
-   fora de dia útil), repetida aqui para o caderno.js não depender da ordem dos scripts. '' = ligado. */
+/* Dia não útil = a regra do semDiaUtil() do app.js (o calendário só iguala DIA_HOJE e DIA_ONTEM fora de dia útil), repetida
+   aqui para o caderno.js não depender da ordem dos scripts. */
+const cadDiaNaoUtil = P => !P.FECHAMENTO && P.DIA_HOJE === P.DIA_ONTEM;
+// o dia de visita com a data mais próxima no arquivo ('' = nenhuma no mês): a carteira do "Hoje" em dia não útil
+function cadProximoDia(D){
+  return CAD_DIAS.map(x => x[0]).filter(d => D.DIAS[d]).sort((a, b) => D.DIAS[a] < D.DIAS[b] ? -1 : 1)[0] || '';
+}
+
+/* Por que o "Caderno das rotas" pode estar desligado: no fechamento do mês o caderno do vendedor não existe (R-BO-09). Em
+   dia não útil ele sai (pedido do Fernandes, 18/12/2026: no sábado os gerentes olham o fechamento da sexta). '' = ligado. */
 function cadImpRotasMotivo(P){
   if(!P) return 'Sem dados';
   if(P.FECHAMENTO) return 'Indisponível no fechamento do mês: o caderno do vendedor não existe (R-BO-09)';
   if(P.CAD_DIA) return P.CADERNO_CLIENTES ? '' : 'A carteira deste dia de visita não está disponível nesta atualização';
-  if(P.DIA_HOJE === P.DIA_ONTEM) return 'Indisponível em dia não útil: escolha o dia de visita (R-BO-09)';
   return '';
 }
 
@@ -765,13 +771,23 @@ const CAD = (()=>{
   const ehHoje = () => !ST || ST.dia === CAD_HOJE;
   const novoDia = () => ehHoje() ? {estado: 'ok', dados: null} : arqDia();
   // o payload que o Caderno desenha e exporta: o próprio no "Hoje", ou a cópia do dia de visita
-  function PD(){
-    if(ehHoje()) return P;
+  const PD = () => ehHoje() ? P : copiaDoDia(ST.dia);
+  function copiaDoDia(dia){
     const a = arqDia();
-    if(!_doDia || _doDia.P !== P || _doDia.D !== a.dados || _doDia.gc !== ST.gc || _doDia.dia !== ST.dia)
-      _doDia = {P, D: a.dados, gc: ST.gc, dia: ST.dia, v: cadPayloadDoDia(P, a.dados, ST.gc, ST.dia)};
+    if(!_doDia || _doDia.P !== P || _doDia.D !== a.dados || _doDia.gc !== ST.gc || _doDia.dia !== dia)
+      _doDia = {P, D: a.dados, gc: ST.gc, dia, v: cadPayloadDoDia(P, a.dados, ST.gc, dia)};
     return _doDia.v;
   }
+  /* O payload do caderno do VENDEDOR (tela e "Caderno das rotas"). Em dia não útil o "Hoje" não tem carteira: a folha leva
+     o mês até o último dia útil e a carteira da próxima visita, com a data no cabeçalho; sem o arquivo do dia, sai sem a
+     carteira (o próprio P). As folhas de GC e SV seguem o PD(). */
+  const hojeNaoUtil = () => temVendedor() && ehHoje() && cadDiaNaoUtil(P);
+  function VP(){
+    if(!hojeNaoUtil()) return PD();
+    const a = arqDia(), d = a.estado === 'ok' ? cadProximoDia(a.dados) : '';
+    return d ? copiaDoDia(d) : P;
+  }
+  const esperaVP = () => hojeNaoUtil() && arqDia().estado === 'carregando';
   const semDia = () => !ehHoje() && !PD().CADERNO_CLIENTES;      // carregando ou indisponível: nada a exportar
   function pintaDia(){
     const s = $$('cadDia'); if(!s) return;
@@ -833,7 +849,7 @@ const CAD = (()=>{
     $$('cadPdf').onclick = () => exporta();     // sem o MouseEvent como 1º argumento
     if($$('cadRota')) $$('cadRota').onchange = ev => { ST = {...ST, rota: ev.target.value}; repinta(); };
     if($$('cadDia')) $$('cadDia').onchange = ev => { ST = {...ST, dia: ev.target.value}; repinta(); };
-    if($$('cadCvPdf')) $$('cadCvPdf').onclick = () => { if(!semDia()) CV.exporta(PD(), $$('cadCvEsc').value, escopoCaderno()); };
+    if($$('cadCvPdf')) $$('cadCvPdf').onclick = () => { if(!semDia() && !esperaVP()) CV.exporta(VP(), $$('cadCvEsc').value, escopoCaderno()); };
     $$('cadImpGcSv').onclick = () => abreSel('gcsv');
     if($$('cadImpRotas')) $$('cadImpRotas').onclick = () => abreSel('rotas');
   }
@@ -1069,11 +1085,11 @@ const CAD = (()=>{
     if(a && !a.hasAttribute('aria-busy')){ a.hidden = !ST.gc; a.disabled = semDia(); a.textContent = IMP.gcsv.botao;
       a.title = semDia() ? TXT_DIA.erro : IMP.gcsv.dica; }
     if(b && !b.hasAttribute('aria-busy')){
-      const mot = cadImpRotasMotivo(PD());
+      const mot = esperaVP() ? TXT_DIA.carregando : cadImpRotasMotivo(VP());
       b.hidden = !ST.gc; b.textContent = IMP.rotas.botao; b.disabled = !!mot; b.title = mot || IMP.rotas.dica;
     }
   }
-  const imp = t => t === 'rotas' ? cadImpRotas(PD(), ST.gc) : cadImpGcSv(PD(), ST.gc);
+  const imp = t => t === 'rotas' ? cadImpRotas(VP(), ST.gc) : cadImpGcSv(PD(), ST.gc);
   const pl = (n, um, muitos) => `${n} ${n === 1 ? um : muitos}`;
 
   function caixaSel(){
@@ -1149,8 +1165,8 @@ const CAD = (()=>{
   }
   function abreSel(tipo){
     if(!ativo() || !P || !ST || !ST.gc || ocupado || (typeof CV !== 'undefined' && CV.ocupado && CV.ocupado())) return;
-    if(semDia() || (tipo === 'rotas' && (!temVendedor() || cadImpRotasMotivo(PD())))) return;
-    const I = imp(tipo), el = caixaSel(), T = IMP[tipo], pd = PD();
+    if(semDia() || (tipo === 'rotas' && (!temVendedor() || esperaVP() || cadImpRotasMotivo(VP())))) return;
+    const I = imp(tipo), el = caixaSel(), T = IMP[tipo], pd = tipo === 'rotas' ? VP() : PD();
     // a data do arquivo é a da carteira que abriu a caixa (o seletor de dia fica atrás dela)
     if(tipo === 'rotas') I.data = CV.diaArq(pd);
     if(pd.CAD_DIA) I.dia = `${pd.DIA_SEMANA}, ${cadDataBR(pd.CAD_DATA)}`;
@@ -1309,7 +1325,7 @@ const CAD = (()=>{
     if(!caixa()) return;
     liga();
     ajusta();
-    if(!ehHoje()) PD();                 // dispara a carga do arquivo do dia, se ainda não veio
+    VP();                               // dispara a carga do arquivo do dia, se ainda não veio
     pintaFiltros();
     pintaDia();
     pintaBotao();
@@ -1330,18 +1346,18 @@ const CAD = (()=>{
     $$('cadFolhas').innerHTML = '';
   }
   // " · visita de segunda-feira, 21/12/2026" no aviso de cima (nada no "Hoje")
-  const txtVisita = () => ehHoje() ? '' : ` · visita de ${PD().DIA_SEMANA.toLowerCase()}, ${cadDataBR(PD().CAD_DATA)}`;
+  const txtVisita = (p = PD()) => p.CAD_DIA ? ` · visita de ${p.DIA_SEMANA.toLowerCase()}, ${cadDataBR(p.CAD_DATA)}` : '';
   /* nível Vendedor: a(s) folha(s) da rota escolhida, com o verso quando o número de folhas é ímpar (R-BO-10). O
      desenho é do caderno_vendedor.js (CV.folhaHtml); aqui só o aviso de cima. */
   function renderVendedor(){
     const e = escopoCaderno();
-    const m = e.rota ? montaCadernoVendedor(PD(), e) : {rotas: [], folhas: []};
+    const m = e.rota ? montaCadernoVendedor(VP(), e) : {rotas: [], folhas: []};
     const r = m.rotas[0];
     $$('cadAviso').textContent = r
       ? `Relatório matinal: só os dados do payload (sem os pedidos de hoje). Rota ${r.rota} · ` +
         `${r.disponivel ? r.clientes.length + (r.clientes.length === 1 ? ' cliente' : ' clientes') + ' na carteira'
           : 'carteira do dia indisponível'} · ${m.folhas.length} ${m.folhas.length === 1 ? 'folha' : 'folhas'}` +
-        ` · ${P.MES_LABEL} · dia útil ${P.DIA_ONTEM}/${P.TOTAL_DIAS_UTEIS}${txtVisita()}`
+        ` · ${P.MES_LABEL} · dia útil ${P.DIA_ONTEM}/${P.TOTAL_DIAS_UTEIS}${txtVisita(VP())}`
       : 'Nenhuma rota com página nesta supervisão.';
     $$('cadFolhas').innerHTML = m.folhas.map(f => CV.folhaHtml(f)).join('');
   }

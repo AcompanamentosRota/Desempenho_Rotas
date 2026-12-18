@@ -15217,7 +15217,7 @@ describe('Parte BA — Caderno: impressão por gerência, seletor de páginas e 
     await ctx.close();
   });
 
-  for(const [nome, mot] of [['incfech', /fechamento do mês/], ['sab', /dia não útil/]]){
+  for(const [nome, mot] of [['incfech', /fechamento do mês/]]){
     test(`(5) ${nome}: "Caderno das rotas" desligado com o motivo; "Caderno GC e SV" continua`, async () => {
       const {page, ctx, erros} = await abreBa(nome);
       const r = await page.evaluate(() => ['cadImpGcSv', 'cadImpRotas'].map(id => {
@@ -15429,11 +15429,20 @@ describe('Parte DV — Caderno por dia de visita', {skip: pular}, () => {
     await ctx.close();
   });
 
-  test('(3) sábado: Hoje sem o caderno das rotas (o motivo manda escolher o dia); com Seg, as rotas saem com a data da visita', async () => {
+  test('(3) sábado: "Caderno das rotas" ligado no Hoje, igual ao da próxima visita (Seg); GC e SV no Hoje como antes', async () => {
     const {page, ctx, erros} = await abreDv('dvsab');
-    assert.deepEqual(await botoes(page), [false, true]);
-    assert.match(await page.getAttribute('#cadImpRotas', 'title'), /escolha o dia de visita/);
+    await page.waitForFunction(() => !document.getElementById('cadImpRotas').disabled);
+    assert.deepEqual(await botoes(page), [false, false]);
+    assert.equal(await page.inputValue('#cadDia'), 'Hoje');
+    assert.doesNotMatch(await page.textContent('.cadApoio'), /Meta dia:/, 'a folha da GC no Hoje não muda');
+    await page.selectOption('#cadNivel', 'cv');
+    const noHoje = await folhas(page);
+    assert.match(noHoje, /na visita de segunda-feira/);
+    await page.click('#cadImpRotas');
+    assert.match(await page.textContent('#cadSelTit'), /GC\.G2 · Segunda-feira, 19\/10\/26/);
+    await page.keyboard.press('Escape');
     await dia(page, 'Seg');
+    assert.equal(await folhas(page), noHoje, 'Hoje no sábado = a próxima visita');
     assert.deepEqual(await botoes(page), [false, false]);
     await page.click('#cadImpRotas');
     assert.match(await page.textContent('#cadSelTit'), /GC\.G2 · Segunda-feira, 19\/10\/26/);
@@ -15465,6 +15474,17 @@ describe('Parte DV — Caderno por dia de visita', {skip: pular}, () => {
       assert.deepEqual(erros, []);
       await ctx.close();
     });
+
+  test('(3b) sábado sem o arquivo do dia: o botão continua ligado e a folha sai com o mês, sem a carteira', async () => {
+    const {page, ctx, erros} = await abreDv('dvsab', {nega: ['/data/gc/dias_G2.json']});
+    await page.waitForFunction(() => !document.getElementById('cadImpRotas').disabled);
+    await page.selectOption('#cadNivel', 'cv');
+    assert.match(await page.textContent('#cadFolhas'), /Carteira do dia indisponível/);
+    await page.click('#cadImpRotas');
+    assert.ok(await page.evaluate(() => CAD.impressao.estado().paginas) > 0);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
 
   test('(5) fechamento do mês: o campo fica no Hoje, desligado', async () => {
     const {page, ctx, erros} = await abreDv('incfech');
