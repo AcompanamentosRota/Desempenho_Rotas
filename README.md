@@ -3469,9 +3469,15 @@ O que o corte deixa passar:
 | dia útil comum (sexta 04/12) | quinta 03/12 | só sexta |
 | segunda (07/12) | sexta 04/12 | sábado, domingo e segunda |
 | dia seguinte a feriado (terça 13/10, 12/10 feriado) | sexta 09/10 | feriado e terça |
-| sábado de rota antecipada (rodada manual) | sexta 04/12 | só o sábado |
+| sábado de rota antecipada (rodada manual) | sexta 04/12 (corte na quinta 03/12) | sexta ainda não faturada e sábado |
 | fechamento do mês | último dia útil do mês de referência (M−1) | **todo o mês novo** (o online não muda) |
 
+- **Dia não útil** (sábado, domingo, feriado; pedido do Fernandes de 18/12/2026, antecipação das rotas de segunda
+  no sábado 19/12): o corte recua **um dia útil** (`calendario.corte_online`), então o online traz também os
+  pedidos do último dia útil que ainda não foram faturados (os que serão faturados no sábado). O pedido já faturado
+  sai da linha 'WF Online' e não volta. Em dia útil e no fechamento o corte é o `DATA_ONTEM`, como antes. Vale
+  também na rodada só-online e no `itensCaderno`. Lembrete: o agendamento roda só de segunda a sexta; no sábado as
+  rodadas são disparadas à mão.
 - **Fechamento**: o corte é o último dia útil de M−1 (ex.: 30/11 enquanto o painel mostra Novembro/26) e o online
   é do mês M, então nenhuma linha sai. É de propósito: no fechamento o "hoje" do online é um dia do mês novo, que
   por definição vem depois do último dia fechado de M−1. As **duas** consultas de vendas do fechamento levam o mesmo

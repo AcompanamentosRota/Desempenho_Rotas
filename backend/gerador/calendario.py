@@ -172,6 +172,24 @@ def fechado(hoje: date, ref: date, total_dias_uteis: int) -> Calendario:
     )
 
 
+def corte_online(cal: Calendario) -> date | None:
+    """Data do corte do online (`fontes.filtro_online_depois`): só entram os pedidos 'WF Online' DEPOIS dela.
+
+    Dia útil (e fechamento): o DATA_ONTEM, como sempre. Dia NÃO útil (sábado, domingo, feriado; decisão do
+    Fernandes de 18/12/2026, antecipação das rotas de segunda no sábado 19/12): o dia útil ANTERIOR ao
+    DATA_ONTEM, para o online trazer também os pedidos digitados no último dia útil que ainda não foram
+    faturados (os que vão ser faturados no sábado). Pedido faturado sai da linha 'WF Online', então o que já
+    virou nota não volta. Sem DATA_ONTEM = None (o chamador segue com o filtro de sempre).
+    """
+    d = cal.data_ontem
+    if d is None or cal.fechamento or cal.hoje_util:
+        return d
+    d -= timedelta(days=1)
+    while not eh_dia_util(d):
+        d -= timedelta(days=1)
+    return d
+
+
 def calcular_local(hoje: date) -> Calendario:
     """Plano B sem o Datasphere: seg-sex menos feriados nacionais."""
     uteis = dias_uteis_do_mes(hoje.year, hoje.month)
