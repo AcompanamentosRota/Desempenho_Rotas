@@ -897,7 +897,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   imediato (digitado e faturado no mesmo dia), a linha 'WF Online' só sai da fonte quando o pedido é faturado e em
   03/12/2026 (pedidos de 02/12 não exportados) o online trouxe 5.741,7 cx de Refrigerantes de um dia anterior (3,6% da
   BAND, 30% na DI). Dia útil comum = só hoje; segunda = sábado + domingo + segunda; dia seguinte a feriado = feriado +
-  hoje; sábado de rota antecipada = só o sábado. **Fechamento**: o corte é o último dia útil do mês de REFERÊNCIA
+  hoje; sábado de rota antecipada = a sexta ainda não faturada + o sábado (em dia NÃO útil o corte recua um dia útil,
+  `calendario.corte_online`, pedido do Fernandes de 18/12/2026; no fechamento e em dia útil, o `DATA_ONTEM`). **Fechamento**: o corte é o último dia útil do mês de REFERÊNCIA
   (M-1), e o online é do mês M, então nada sai (a consulta extra do fechamento leva o mesmo termo). Sem `DATA_ONTEM` =
   o filtro de situação de sempre, com aviso no log (`_avisa_sem_data_ontem`), nunca outra conta.
   `online.manter_publicado` não muda. **No payload mudam SÓ as chaves que derivam do online de hoje** (medido em

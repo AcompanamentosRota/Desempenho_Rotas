@@ -156,10 +156,25 @@ class TestCortePorCalendario(unittest.TestCase):
         self.assertEqual(self._corte(cons), "2026-10-09")
 
     def test_sabado(self):
-        # sábado 05/12/2026 (rodada manual): o corte é a sexta 04/12, então só o sábado fica
+        # sábado 05/12/2026 (rodada manual, antecipação): o DATA_ONTEM é a sexta 04/12, mas o corte do online
+        # recua um dia útil (quinta 03/12), então a sexta (pedidos ainda não faturados) e o sábado ficam
         cons, f = self._roda(date(2026, 12, 5), [])
         self.assertEqual(f.cal.data_ontem, date(2026, 12, 4))
-        self.assertEqual(self._corte(cons), "2026-12-04")
+        self.assertEqual(self._corte(cons), "2026-12-03")
+
+    def test_sabado_com_calendario_do_datasphere(self):
+        # sábado 19/12/2026 com a linha do calendário repetindo o dia útil da sexta
+        cons, f = self._roda(date(2026, 12, 19), _cal(("2026-12-18", 14), ("2026-12-19", 14)),
+                             ontem="2026-12-18", antes="2026-12-17")
+        self.assertEqual(f.cal.data_ontem, date(2026, 12, 18))
+        self.assertFalse(f.cal.hoje_util)
+        self.assertEqual(self._corte(cons), "2026-12-17")
+
+    def test_sabado_so_online(self):
+        # rodada só-online do sábado 19/12/2026: corte pelo calendário local, também na quinta 17/12
+        cons = ConsultaOnline(_dados([], "2026-12-19", "2026-12-18", "2026-12-17"))
+        fontes.carregar(cons, datetime(2026, 12, 19, 10), so_online=True)
+        self.assertEqual(self._corte(cons), "2026-12-17")
 
     def test_fechamento_corta_no_ultimo_dia_util_do_mes_de_referencia(self):
         # 01/12/2026 (1º dia útil): o painel mostra Novembro/26 e o corte é o último dia útil dele (30/11),
@@ -257,6 +272,47 @@ class TestOnlineFiltrado(unittest.TestCase):
         for chave in ("COBERTOS", "CLIENT_ROSTER", "SEM_COMPRA_MES", "VOLUME_CLIENTE"):
             self.assertEqual(com.get(chave), sem.get(chave), chave)
         self.assertEqual(com["DATA"]["G1"], sem["DATA"]["G1"])
+
+
+class TestSabadoDeAntecipacao(unittest.TestCase):
+    """Sábado 19/12/2026 (antecipação das rotas de segunda): o pedido digitado na sexta e ainda não faturado
+    aparece no online, junto com o de sábado; o da quinta (dia útil anterior) continua fora."""
+
+    def _roda(self, so_online=False):
+        dados = _dados(_cal(("2026-12-18", 14), ("2026-12-19", 14)), "2026-12-19", "2026-12-18", "2026-12-16")
+        dados["vendas"].append(_on(2, "Refrigerantes", "2026-12-17", 100.0))
+        cons = ConsultaOnline(dados)
+        f = fontes.carregar(cons, datetime(2026, 12, 19, 10, 0, 0), so_online=so_online)
+        return montar_online(f.online)
+
+    def test_sexta_e_sabado_no_online(self):
+        o = self._roda()
+        self.assertEqual(o["volume"]["111"]["VOL REFRIGERANTES"], 12.0)
+        self.assertEqual(sorted(o["clientes"]["111"]["QUALQUER"]), [1, 2])
+
+    def test_so_online_igual(self):
+        o = self._roda(so_online=True)
+        self.assertEqual(o["volume"]["111"]["VOL REFRIGERANTES"], 12.0)
+
+
+class TestCorteOnlinePuro(unittest.TestCase):
+    """calendario.corte_online: só muda em dia NÃO útil fora do fechamento."""
+
+    def test_casos(self):
+        from gerador import calendario as calmod
+        sab = calmod.calcular_local(date(2026, 12, 19))
+        self.assertEqual(sab.data_ontem, date(2026, 12, 18))
+        self.assertEqual(calmod.corte_online(sab), date(2026, 12, 17))
+        dom = calmod.calcular_local(date(2026, 12, 20))
+        self.assertEqual(calmod.corte_online(dom), date(2026, 12, 17))
+        sex = calmod.calcular_local(date(2026, 12, 18))
+        self.assertEqual(calmod.corte_online(sex), sex.data_ontem)
+        seg = calmod.calcular_local(date(2026, 12, 21))
+        self.assertEqual(calmod.corte_online(seg), date(2026, 12, 18))
+        # sábado 26/12 (25/12 feriado): DATA_ONTEM quinta 24/12, corte quarta 23/12
+        self.assertEqual(calmod.corte_online(calmod.calcular_local(date(2026, 12, 26))), date(2026, 12, 23))
+        fech = calmod.fechado(date(2026, 12, 5), date(2026, 11, 1), 19)
+        self.assertEqual(calmod.corte_online(fech), fech.data_ontem)
 
 
 if __name__ == "__main__":

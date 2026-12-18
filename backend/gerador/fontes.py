@@ -846,6 +846,9 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
         # local (o mesmo calendário que esta rodada devolve)
         cal_local = calmod.calcular_local(hoje)
         _avisa_sem_data_ontem(cal_local.data_ontem)
+        # em dia não útil o corte recua um dia útil (calmod.corte_online): os pedidos do último dia útil que
+        # ainda não foram faturados (antecipação no sábado) continuam no online
+        corte_local = calmod.corte_online(cal_local)
         # online de hoje dos itens da planilha (chave `itensCaderno`): também aqui, que é a rodada que
         # atualiza o online.json a cada 10 min. Thread daemon, limite próprio; falhou ou demorou = a chave
         # fica fora e o arquivo sai como sempre.
@@ -853,10 +856,10 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
         # a segmentação das rotas (campo "Segmentação Atual" da base) também aqui: é dela que sai o
         # `volumeCliente` dos itens, e a consulta roda dentro da thread do itens_online (uma por rodada)
         seg = volume_cliente_itens.segmentacao(cons, rota)
-        carga_io = itens_online.iniciar(cons, anomes_hoje, cal_local.data_ontem, list(M.GC_ORIGEM), rota,
+        carga_io = itens_online.iniciar(cons, anomes_hoje, corte_local, list(M.GC_ORIGEM), rota,
                                         seg=seg)
         segmento = carregar_vendas(cons, anomes_hoje, list(M.GC_ORIGEM), rota, online,
-                                   data_ontem=cal_local.data_ontem)[-1]
+                                   data_ontem=corte_local)[-1]
         avisos_io = _juntar_itens_online(online, carga_io)
         for d in (online.clientes, online.qualquer, online.volume, online.volume_cliente, online.gdm_cliente):
             for r in [r for r in d if not M.rota_do_painel(r)]:
@@ -899,7 +902,7 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
     # segmentação das rotas (campo "Segmentação Atual" da base): o MESMO objeto para as duas cargas abaixo, e
     # a consulta roda uma vez por rodada, dentro da thread daemon de quem chegar primeiro
     seg = volume_cliente_itens.segmentacao(cons, rota)
-    carga_io = itens_online.iniciar(cons, anomes_hoje, cal.data_ontem, gcs, rota, seg=seg)
+    carga_io = itens_online.iniciar(cons, anomes_hoje, calmod.corte_online(cal), gcs, rota, seg=seg)
     # volume por CLIENTE dos itens de volume nas rotas SEGMENTADAS (chave VOLUME_CLIENTE_ITENS): consulta
     # própria, limite próprio; falhou ou demorou = a chave fica fora e NENHUMA outra muda
     carga_vci = volume_cliente_itens.iniciar(cons, anomes, seg, rota)
@@ -908,8 +911,10 @@ def carregar(cons: Consulta, agora: datetime, rota: str | None = None, so_online
         log.warning("Fechamento do mês: Venda Zero indisponível (o giro do comodato já é do mês novo).")
 
     # corte do online: só os pedidos DEPOIS do último dia útil fechado (filtro_online_depois). No fechamento é o
-    # último dia útil do mês de referência (M-1), então todo o mês novo passa: o online segue como antes.
-    corte_online = cal.data_ontem
+    # último dia útil do mês de referência (M-1), então todo o mês novo passa: o online segue como antes. Em dia
+    # NÃO útil o corte recua um dia útil (calmod.corte_online, 18/12/2026): no sábado de antecipação o online traz
+    # também os pedidos da sexta ainda não faturados.
+    corte_online = calmod.corte_online(cal)
     _avisa_sem_data_ontem(corte_online)
 
     def vendas():
