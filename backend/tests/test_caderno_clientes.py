@@ -320,7 +320,11 @@ class TestDiaNaoUtilEFechamento(unittest.TestCase):
         ch, _, d, cons = _chave(c=cal(dia_hoje=7, dia_ontem=7))    # sábado/feriado: DIA_HOJE = DIA_ONTEM
         self.assertIsNone(ch)
         self.assertFalse(d.com_chave)
-        self.assertFalse([c for c in cons.chamadas if c[0] == M.OBJ_META])
+        # cobertura e B2B por cliente rodam (o caderno por dia de visita usa, caderno_dias.py); a meta de hoje, não
+        self.assertTrue(d.com_dias)
+        self.assertEqual(CC._cobertos(d, 1), CC._cobertos(_carga()[0], 1))
+        self.assertIsNone(d.meta_dia)
+        self.assertFalse([c for c in cons.chamadas if MEDIDA in c[1]])
 
     def test_sem_linha_de_hoje_o_vender_fica_null(self):
         """Como o negHoje: sem nenhuma linha de hoje com valor, VENDER = null (nunca lista vazia)."""

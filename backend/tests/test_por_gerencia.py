@@ -501,7 +501,7 @@ class TestGerarPy(unittest.TestCase):
             self.assertEqual(codigo, 0)
             gc = pasta / "gc"
             self.assertEqual(sorted(x.name for x in gc.glob("*.json")),
-                             ["indice.json", "online_G1.json", "payload_G1.json"])
+                             ["dias_G1.json", "indice.json", "online_G1.json", "payload_G1.json"])
             p = json.loads((pasta / "payload.json").read_text(encoding="utf-8"))
             g1 = json.loads((gc / "payload_G1.json").read_text(encoding="utf-8"))
             self.assertEqual(list(g1), list(p))
@@ -542,7 +542,8 @@ class TestGerarPy(unittest.TestCase):
             self.assertEqual(codigo, 0)
             self.assertTrue((pasta / "payload.json").exists())
             self.assertTrue((pasta / "online.json").exists())
-            self.assertFalse((pasta / "gc").exists())
+            # só o caderno por dia de visita, que não depende do índice (caderno_dias.py)
+            self.assertEqual([x.name for x in (pasta / "gc").glob("*")], ["dias_G1.json"])
             self.assertTrue(any("falha de teste" in m and "gravados normalmente" in m for m in logs), logs)
 
     def test_excecao_no_meio_da_gravacao_apaga_o_selo_e_o_completo_grava(self):

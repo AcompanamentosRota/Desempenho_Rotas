@@ -692,6 +692,28 @@ por gerência com dado real" do `conferencia_real.test.js`. Com o payload real d
 | RI | 9 | 14 | 30 | 2 |
 | PO | 6 | 9 | 18 | 1 |
 
+#### Caderno por dia de visita (18/12/2026)
+
+Campo **"Dia de visita"** ao lado do "Nível": abre **sempre em "Hoje"** (a folha de sempre, sem nenhuma mudança) e oferece
+de segunda a sexta-feira. O dia escolhido vale para a tela e para todas as exportações ("Caderno GC e SV", "Caderno das
+rotas", "Caderno em PDF", o do vendedor e o "Imprimir").
+
+- **O que muda com o dia**: no caderno das rotas, os clientes são os que têm visita naquele dia (o "Dia de visita" da
+  base: "Seg - Qui" sai na segunda e na quinta) e o VENDER é a meta do dia deles na data; em todas as folhas, a coluna
+  **Meta dia** é a da data. Meta, Real, %, tendência e pré-venda não mudam. O cabeçalho mostra a data da visita.
+- **A data** é o próximo dia útil daquele dia da semana dentro do mês (hoje conta). Sem nenhum (feriado ou fim do mês), a
+  opção fica desligada: "sem dia útil até o fim do mês".
+- **Sábado com antecipação de rotas**: o "Hoje" não tem carteira (não é dia útil); escolha "Segunda-feira" e o caderno das
+  rotas sai com os clientes de segunda. O Real é o do mês até a última carga: o faturado na sexta entra na atualização do
+  sábado.
+- **Fechamento do mês**: o campo fica no "Hoje", desligado (não há meta do dia).
+
+Os dados vêm de um arquivo por gerência, `frontend/data/gc/dias_<GC>.json`, fora do `payload.json` (que já está perto do
+limite de tamanho) e baixado só quando alguém escolhe um dia. Ele leva o carimbo `MES_LABEL`/`DATA_ONTEM`/`DIA_SEMANA` da
+rodada; se não for o do payload aberto, ou se o arquivo faltar, a tela avisa que a carteira do dia não está disponível e
+não exporta nada. Quem grava é o `gerar.py` (`gerador/caderno_dias.py`), depois do resto: uma falha não derruba a rodada, e
+o arquivo do mesmo dia já publicado fica. Testes: `test_caderno_dias.py` e a Parte DV do `front.test.js`.
+
 ### Caderno do vendedor (tela e PDF)
 
 > Frente 2, PN-78 (R-BO-09, R-BO-10, R-BO-11, R-BO-12), 02/12/2026. Uma folha **A4 paisagem por rota**, impressa de

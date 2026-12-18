@@ -565,6 +565,11 @@ COL_NOME_GERENTE = "DS_NOME_GC_ATUAL"
 COLUNAS_NOME_GERENTE_CANDIDATAS = [COL_NOME_GERENTE, "DS_NOME_GC_ANTERIOR"]
 # limite de tempo das consultas por cliente (próprio, como CADERNO_ITENS_LIMITE_S)
 CADERNO_CLIENTES_LIMITE_S = 90
+# caderno por dia de visita (caderno_dias.py, arquivos gc/dias_<GC>.json): o dia de visita do cliente no modelo de
+# vendas (só no $filter; o mesmo DIA_VISITA da base, conferido em 18/12/2026) e o limite das consultas, que rodam
+# DEPOIS de o payload estar gravado
+COL_DIA_VISITA_VENDA = "DIA_VIS_Clien"
+CADERNO_DIAS_LIMITE_S = 90
 
 # Rotas Neutraliza e virtuais: listas POR ROTA (valem em qualquer gerência, inclusive na AT, e independem da
 # supervisão). ÚNICA fonte: vão para o payload (NEUTRALIZA_ROTAS, VIRTUAIS_ROTAS) e o front lê de lá.

@@ -613,7 +613,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   01/12/2026: UM nome por gerência nas 16 (PA/DI, GU/PO, IT/MO e UR/RI compartilham o gerente, como as gerências
   agrupadas). Gerência com mais de um nome = a chave NÃO é criada, com aviso.
   **Fechamento e dia não útil**: sem `Calendario.hoje_util` ou com `FECHAMENTO: true` a `CADERNO_CLIENTES` **não é
-  gerada** (não há meta do dia, R-MES-08) e nenhuma consulta de dado roda — só a do nome do gerente, porque a folha
+  gerada** (não há meta do dia, R-MES-08). No fechamento nenhuma consulta de dado roda; em dia não útil rodam a cobertura
+  e o B2B por cliente (caderno por dia de visita, abaixo), nunca a meta de hoje. O nome do gerente sai sempre, porque a folha
   da gerência também é impressa no fechamento. **PREMISSA: a Karen confirma no PR.** Sem nenhuma linha de meta de
   hoje com valor, o VENDER fica `null` em todos os clientes (a regra do `negHoje`), nunca `[]`.
   Consultas PRÓPRIAS (molde do `caderno_itens.py`), nenhum `$select`/`$filter` existente muda: (1) meta do dia por
@@ -1542,6 +1543,24 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   positivado / total; matinal, sem o `revertido`); a altura do cliente conta a marca no `x0` do nome; (3)
   `cadCvIdCliente(pv, seg, gel)` + " · N geladeira(s)" do `COMODATO_CLIENTE[rota][pv][3]` (>= 1). Testes: Parte AS (2)
   e `caderno_vendedor_invariantes.js` (`temReversao`, `revEsperado`, `vdzEsperado`, `gelEsperado`; `LE_CV` lê o `vdz`).
+- **Caderno por dia de visita (18/12/2026; README, "Caderno por dia de visita")**: `#cadDia` na barra do Caderno (só com o
+  nível Vendedor disponível), `ST.dia` = 'Hoje' a CADA `entra()`. Dados em `data/gc/dias_<GC>.json` (16; fora do payload, que
+  está em ~7,4 MB; a pasta `gc/` já entra inteira no `git add` do workflow), de `gerador/caderno_dias.py`, chamado pelo
+  `gerar.py` DEPOIS de tudo gravado (try/except; nunca reprova): `{MES_LABEL, DATA_ONTEM, DIA_SEMANA, IND_VOL, IND_COB,
+  DIAS: {Seg: iso|null..}, METAS: {rota: {Seg: [por IND_VOL] | null}}, ROTAS: {rota: {pv: [cobertos, b2b, {Seg: vender |
+  null}]}}}`. Clientes = `CLIENT_ROSTER` pelo dia de visita (conferido em 18/12: "Sex" = o VISITA_HOJE, 0 diferenças); meta =
+  `M.MEDIDA_META_DIA_CLIENTE` com `DATA_MOVIMENTO` = a data, por cliente (com `contains(DIA_VIS_Clien, 'Seg')` no $filter) e
+  pela rota da meta (= `metaDia`, 1.148 de 1.148 rota x macro). A medida tem valor para os dias úteis futuros; em dia
+  passado vem zerada. `datas(cal)`: próximo dia útil do mês (hoje conta). Cobertura e B2B são os da carga do
+  `caderno_clientes` (`com_dias`: rodam também em dia não útil; a `CADERNO_CLIENTES` continua fora nele). Consulta falhou =
+  null na data; com o arquivo publicado do MESMO carimbo, fica o publicado. Fechamento = nada gravado.
+  Front (`caderno.js`): `cadPayloadDoDia(P, D, gc, dia)` (pura) devolve uma CÓPIA do payload que troca só a
+  `CADERNO_CLIENTES`, o `DIA_SEMANA` e a meta do dia (`metaDia` dos macros e `CADERNO_ITENS.v[i][3]`) e leva `CAD_DIA`/
+  `CAD_DATA`; todas as funções puras de antes rodam sobre ela. 'Hoje' = o próprio `P` (byte a byte). **Tela e exportação usam
+  `PD()`, nunca `P`, para montar folha.** Carimbo diferente ou 404 = aviso e nada a exportar, nunca a meta de hoje no lugar.
+  `CADERNO_ITENS` fora na 1ª rodada do dia (consulta presa; aconteceu em 2 de 3 sábados simulados): `gerar._repete_itens`
+  tenta mais uma vez, sem as consultas do mês em volta. Medido em 18/12 com `--hoje 2026-12-19`: 18 s a mais, arquivos de 20
+  a 170 KB. Testes: `test_caderno_dias.py` e Parte DV (variantes 'dv', 'dvsab', 'dvvelho', `montaArqDias`).
 - **Impressão por gerência: "Caderno GC e SV" e "Caderno das rotas" (KO, 07/12/2026; R-BO-07, R-BO-09, R-BO-10, R-BO-12;
   README, "Impressão por gerência")**: só front, `caderno.js` (barra de ações e exportação) + CSS no bloco do Caderno.
   `#cadImpGcSv` e `#cadImpRotas` (este só com o nível Vendedor disponível) na `.cadAcoes`, visíveis com gerência em
