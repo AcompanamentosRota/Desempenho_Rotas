@@ -324,6 +324,7 @@ function cadCvRota(P, alvo, memo){
   const tipoPlan = ((cadCvPlanilha() || {}).escoposRota || {})[rota] || {};
   const dataCart = CC && CC.DATA ? cadCvDataBR(CC.DATA) : '';
   const cab = {rota, segmento: seg || '', tipoRota: tipoPlan.tipo || '',
+    visita: P.CAD_DIA ? (P.DIA_SEMANA || '').toLowerCase() : '',       // dia de visita escolhido ('' = hoje)
     dia: dataCart ? `${dataCart}${P.DIA_SEMANA ? ' · ' + P.DIA_SEMANA : ''}` : `Dia útil ${P.DIA_HOJE} de ${T}`,
     pessoas: [['Consultor', cadNomeCurto(nodo.consultor)], ['Supervisor', cadNomeCurto((P.NOME_SUPERVISOR || {})[sv])],
       ...(P.GERENTE_NOMES && P.GERENTE_NOMES[gc] ? [['Gerente', cadNomeCurto(P.GERENTE_NOMES[gc])]] : [])],
@@ -449,7 +450,7 @@ const CV = (()=>{
     const corpo = !f.disponivel ? `<p class="cadCvIndisp">${esc(CAD_CV_SEM_CARTEIRA)}</p>`
       : clientes.map(c => clienteHtml(c, f.mista, f.verso)).join('');
     return `<div class="cadCvCart"${col ? ` data-col="${col}"` : ''}>` +
-      `<h4 class="cadCvTit">Carteira de clientes · o que falta hoje</h4>${corpo}</div>`;
+      `<h4 class="cadCvTit">Carteira de clientes · o que falta ${f.cab.visita ? 'na visita de ' + esc(f.cab.visita) : 'hoje'}</h4>${corpo}</div>`;
   }
   function rodapeHtml(f){
     const r = f.rod;
@@ -534,7 +535,7 @@ const CV = (()=>{
       }
       palco.remove(); palco = null;
       const nome = nomeEscopo(tipo, e);
-      pdf.setProperties({title: `Caderno do Vendedor · ${nome} · dia útil ${P.DIA_ONTEM}/${P.TOTAL_DIAS_UTEIS}`,
+      pdf.setProperties({title: `Caderno do Vendedor · ${nome} · dia útil ${P.DIA_ONTEM}/${P.TOTAL_DIAS_UTEIS}${P.CAD_DIA ? ` · visita de ${P.DIA_SEMANA}, ${cadCvDataBR(P.CAD_DATA)}` : ''}`,
         author: 'Comercial Bandeirantes'});
       const nomeArq = `Caderno_Vendedor_${String(nome).replace(/[^\w.+-]+/g, '_')}_${diaArq(P)}.pdf`;
       if(await RS.salvaPdf(pdf.output('blob'), nomeArq) === 'salvo'){ msg = 'PDF salvo'; longa = 'PDF salvo: ' + nomeArq; }

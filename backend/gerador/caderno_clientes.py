@@ -33,8 +33,9 @@ rotas virtuais e as ocultas das EV* não têm clientes e ficam fora.
 da anterior e o `--replay` da main fecha o antes x depois exato nas chaves de sempre.
 
 Dia não útil e fechamento: sem `Calendario.hoje_util` ou com `FECHAMENTO: true` a chave CADERNO_CLIENTES **não
-é gerada** (não há meta do dia, R-MES-08) — nesse caso só a consulta do nome do gerente roda. PREMISSA: a Karen
-confirma no PR.
+é gerada** (não há meta do dia, R-MES-08). No fechamento só a consulta do nome do gerente roda; em dia não útil (o
+sábado em que se imprime a rota antecipada de segunda) rodam também cobertura e B2B por cliente, que o caderno por dia
+de visita usa (caderno_dias.py).
 
 `null` x 0: `null` = sem o dado (a medida não veio); com o dado e sem compra ou sem meta, lista vazia / 0 —
 nunca `null` virando 0 nem 0 virando `null`.
@@ -236,6 +237,7 @@ class Dados:
     com_digitalizado: bool = True                  # False = coluna ausente: o campo b2b fica null
     gerentes: dict = field(default_factory=dict)   # gerência do painel -> nome do gerente (GERENTE_NOMES)
     com_chave: bool = True                         # False = fechamento ou dia não útil: sem CADERNO_CLIENTES
+    com_dias: bool = True                          # False = fechamento: sem cobertos/B2B (caderno_dias.py)
 
 
 def _limitado(tarefas: dict[str, Callable[[], object]], n: int = SIMULTANEAS) -> dict[str, Callable[[], object]]:
@@ -258,7 +260,8 @@ class Carga:
     def __init__(self, cons: Consulta, cal: Calendario, gcs: list[str], rota: str | None,
                  limite_s: float | None = None):
         self.cal = cal
-        self.com_chave = cal.hoje_util            # fechamento e dia não útil: só o nome do gerente
+        self.com_chave = cal.hoje_util            # a chave do payload: só em dia útil, fora do fechamento
+        self.com_dias = not cal.fechamento        # cobertos e B2B (também no sábado): só fora do fechamento
         self.limite_s = M.CADERNO_CLIENTES_LIMITE_S if limite_s is None else limite_s
         self.inicio = time.monotonic()
         self.fim: float | None = None
@@ -298,6 +301,7 @@ class Carga:
             tarefas["gerentes"] = lambda: consulta_gerentes(cons, rota)
         if self.com_chave:
             tarefas["meta_dia"] = lambda: consulta_meta_dia(cons, anomes, gcs, rota, cal.hoje)
+        if self.com_dias:
             tarefas["cob"] = lambda: consulta_cobertura(cons, anomes, gcs, rota)
             # Falha aqui tira a chave INTEIRA (como as outras consultas dela): no bitmask `cobertos` não existe
             # "não sei" por item, e o item está no MEIO de IND_COB (índice 18), então tirá-lo de lá moveria a
@@ -318,7 +322,8 @@ class Carga:
                 raise bruto[nome][1]
         r = {n: v for n, (v, _) in bruto.items()}
 
-        d = Dados(com_b2b=com_b2b, com_digitalizado=com_dig, com_chave=self.com_chave)
+        d = Dados(com_b2b=com_b2b, com_digitalizado=com_dig, com_chave=self.com_chave,
+                  com_dias=self.com_dias)
         if com_ger:
             if bruto["gerentes"][1] is not None:
                 log.warning("%s: consulta do nome do gerente falhou (%s): sem a chave.", M.CHAVE_GERENTE_NOMES,
@@ -332,9 +337,10 @@ class Carga:
         if not self.com_chave:
             log.info("%s: %s: sem a chave (não há meta do dia).", CHAVE,
                      "fechamento do mês" if cal.fechamento else "hoje não é dia útil")
+        if not self.com_dias:
             return d
-        d.meta_dia = meta_dia_por_cliente(r["meta_dia"])
-        if not any(v > 0 for ks in d.meta_dia.values() for v in ks.values()):
+        d.meta_dia = meta_dia_por_cliente(r["meta_dia"]) if self.com_chave else None
+        if self.com_chave and not any(v > 0 for ks in d.meta_dia.values() for v in ks.values()):
             # como o negHoje: sem nenhuma linha de hoje com valor, o VENDER fica null em todos os clientes —
             # nunca uma lista vazia, que no papel seria "nada a vender hoje"
             log.warning("%s: %s de hoje sem nenhuma linha com valor (planejamento do dia não carregado?): o "
@@ -372,7 +378,7 @@ class Carga:
 
 def iniciar(cons: Consulta, cal: Calendario, gcs: list[str], rota: str | None = None,
             limite_s: float | None = None) -> Carga:
-    """Dispara as consultas do caderno do vendedor. Em fechamento ou dia não útil só o nome do gerente roda."""
+    """Dispara as consultas do caderno do vendedor. No fechamento só o nome do gerente roda."""
     if cal.hoje_util:
         log.info("%s: agenda de %s, %d itens de volume e %d de cobertura.", CHAVE, cal.hoje.isoformat(),
                  len(VOL), len(COB))

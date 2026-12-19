@@ -34,6 +34,7 @@ a não ser com --forcar. Códigos de saída: 0 ok / nada a fazer, 1 erro de exec
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import logging
 import os
 import sys
@@ -43,7 +44,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from gerador import caderno_itens, calendario, fechamentos, fontes, por_gerencia, saida, validacao  # noqa: E402
+from gerador import caderno_dias, caderno_itens, calendario, fechamentos, fontes, por_gerencia, saida, validacao  # noqa: E402
 from gerador.consulta import Consulta  # noqa: E402
 from gerador.online import do_publicado, manter_publicado, montar_online  # noqa: E402
 from gerador.payload import montar_payload, online_ks_tt  # noqa: E402
@@ -65,6 +66,29 @@ def _github_output(**valores: str) -> None:
         with open(destino, "a", encoding="utf-8") as f:
             for k, v in valores.items():
                 f.write(f"{k}={v}\n")
+
+
+def _repete_itens(cons, f, agora, payload, log):
+    """A carga dos itens da planilha de novo, sozinha. Deu certo = o payload remontado com ela; senão, o que veio."""
+    from gerador import mapeamento
+    inicio = relogio.monotonic()
+    try:
+        _, linhas_cal = fontes.carregar_calendario(cons, agora.date())
+        dados, avisos = caderno_itens.iniciar(cons, f.cal, linhas_cal, list(mapeamento.GC_ORIGEM)).resultado()
+        if dados is None:
+            log.warning("%s: a 2ª tentativa também falhou (%s).", mapeamento.CHAVE_CADERNO_ITENS, "; ".join(avisos))
+            return payload
+        novos = dataclasses.replace(f, caderno_itens=dados, avisos=[])
+        refeito = montar_payload(novos)
+        if mapeamento.CHAVE_CADERNO_ITENS not in refeito:
+            log.warning("%s: a 2ª tentativa não gerou a chave (%s).", mapeamento.CHAVE_CADERNO_ITENS,
+                        "; ".join(novos.avisos))
+            return payload
+        log.info("%s: veio na 2ª tentativa, em %.1f s.", mapeamento.CHAVE_CADERNO_ITENS, relogio.monotonic() - inicio)
+        return refeito
+    except Exception as erro:  # noqa: BLE001
+        log.warning("%s: a 2ª tentativa falhou (%s: %s).", mapeamento.CHAVE_CADERNO_ITENS, type(erro).__name__, erro)
+        return payload
 
 
 def main() -> int:
@@ -136,6 +160,10 @@ def main() -> int:
         except Exception as erro:  # noqa: BLE001
             log.warning("%s: não deu para manter a publicada (%s); a rodada segue sem ela.",
                         mapeamento.CHAVE_CADERNO_ITENS, erro)
+        # ainda fora e sem nenhuma do mesmo dia para manter (a 1ª rodada do dia; no sábado, a do caderno que vai para a
+        # impressão): mais UMA tentativa, agora sem as consultas do mês disputando o Datasphere
+        if mapeamento.CHAVE_CADERNO_ITENS not in payload:
+            payload = _repete_itens(cons, f, agora, payload, log)
     # KS TT do online pelo segmento do roster (com --so-online, o do payload já publicado) ou, fora dele, o da venda
     base = payload or saida.ler(destino / "payload.json")
     if args.so_online and not f.online.fechamento_mes:
@@ -218,6 +246,21 @@ def main() -> int:
                         f"{por_gerencia.ARQ_INDICE} removido" if tirou else f"sem {por_gerencia.ARQ_INDICE} para remover")
             if tirou and f"{por_gerencia.PASTA}/" not in mudou:
                 mudou.append(f"{por_gerencia.PASTA}/")
+
+    # caderno por dia de visita (frontend/data/gc/dias_<GC>.json): depois de tudo gravado, com limite próprio. Falha
+    # aqui = aviso, e o campo "Dia de visita" do Caderno de Vendas fica só com o "Hoje" até a próxima rodada boa.
+    if payload is not None and not args.rota:
+        inicio_dias = relogio.monotonic()
+        try:
+            gravados, avisos_dias = caderno_dias.gerar(cons, f, payload, destino)
+            for a in avisos_dias:
+                log.warning("Aviso: %s", a)
+            log.info("Caderno por dia de visita: %d arquivos atualizados em %.1f s.", len(gravados),
+                     relogio.monotonic() - inicio_dias)
+            if gravados and f"{por_gerencia.PASTA}/" not in mudou:
+                mudou.append(f"{por_gerencia.PASTA}/")
+        except Exception as erro:  # noqa: BLE001
+            log.warning("Caderno por dia de visita: falhou (%s: %s); a rodada segue sem ele.", type(erro).__name__, erro)
     log.info("Arquivos atualizados: %s (%.0f s no total)", ", ".join(mudou) or "nenhum (dados iguais)",
              relogio.monotonic() - inicio)
     print("CHANGED=" + ",".join(mudou))

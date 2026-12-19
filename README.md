@@ -672,8 +672,9 @@ tela, html2canvas escala 1,5, JPEG 0,85, uma página por vez, progresso no botã
   tem frente e verso** — isso não foi testado numa impressora real nesta etapa. Como nenhum navegador deixa a página
   FORÇAR a opção, o seletor do Caderno das rotas sempre diz: "Marque **frente e verso (borda longa)** na impressora".
 
-**Fechamento e dia não útil** (R-BO-09): o caderno do vendedor não existe, então **Caderno das rotas** fica desligado,
-com o motivo no `title`; **Caderno GC e SV** continua (como o `#cadPdf`, que já funcionava no fechamento).
+**Fechamento** (R-BO-09): o caderno do vendedor não existe, então **Caderno das rotas** fica desligado, com o motivo no
+`title`; **Caderno GC e SV** continua (como o `#cadPdf`, que já funcionava no fechamento). Em dia não útil os dois ficam
+ligados desde 18/12/2026 (ver "Caderno por dia de visita").
 
 **Os botões de antes continuam** (`#cadPdf` e o do vendedor com "a rota / todas as rotas da supervisão / todas as rotas
 da gerência"), gerando os mesmos arquivos de antes (conferido com dado real contra a main). Dois deles ficam
@@ -691,6 +692,28 @@ por gerência com dado real" do `conferencia_real.test.js`. Com o payload real d
 | GU | 9 | 14 | 30 | 2 |
 | RI | 9 | 14 | 30 | 2 |
 | PO | 6 | 9 | 18 | 1 |
+
+#### Caderno por dia de visita (18/12/2026)
+
+Campo **"Dia de visita"** ao lado do "Nível": abre **sempre em "Hoje"** (a folha de sempre, sem nenhuma mudança) e oferece
+de segunda a sexta-feira. O dia escolhido vale para a tela e para todas as exportações ("Caderno GC e SV", "Caderno das
+rotas", "Caderno em PDF", o do vendedor e o "Imprimir").
+
+- **O que muda com o dia**: no caderno das rotas, os clientes são os que têm visita naquele dia (o "Dia de visita" da
+  base: "Seg - Qui" sai na segunda e na quinta) e o VENDER é a meta do dia deles na data; em todas as folhas, a coluna
+  **Meta dia** é a da data. Meta, Real, %, tendência e pré-venda não mudam. O cabeçalho mostra a data da visita.
+- **A data** é o próximo dia útil daquele dia da semana dentro do mês (hoje conta). Sem nenhum (feriado ou fim do mês), a
+  opção fica desligada: "sem dia útil até o fim do mês".
+- **Sábado (e outro dia não útil)**: o "Caderno das rotas" fica ligado também no "Hoje". A folha traz o mês até o último dia
+  útil (o faturado na sexta entra na atualização do sábado) e a carteira da próxima visita, a de segunda-feira, com a data
+  no cabeçalho; sem o arquivo do dia, sai sem a carteira. O "Caderno GC e SV" no "Hoje" é o de sempre.
+- **Fechamento do mês**: o campo fica no "Hoje", desligado (não há meta do dia).
+
+Os dados vêm de um arquivo por gerência, `frontend/data/gc/dias_<GC>.json`, fora do `payload.json` (que já está perto do
+limite de tamanho) e baixado só quando alguém escolhe um dia. Ele leva o carimbo `MES_LABEL`/`DATA_ONTEM`/`DIA_SEMANA` da
+rodada; se não for o do payload aberto, ou se o arquivo faltar, a tela avisa que a carteira do dia não está disponível e
+não exporta nada. Quem grava é o `gerar.py` (`gerador/caderno_dias.py`), depois do resto: uma falha não derruba a rodada, e
+o arquivo do mesmo dia já publicado fica. Testes: `test_caderno_dias.py` e a Parte DV do `front.test.js`.
 
 ### Caderno do vendedor (tela e PDF)
 

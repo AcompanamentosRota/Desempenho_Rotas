@@ -349,6 +349,21 @@ before(async () => {
     JSON.stringify(CV_INV.montaCvVerso(JSON.parse(fs.readFileSync(path.join(DADOS.cadvend, 'payload.json'), 'utf-8')))));
   fs.copyFileSync(path.join(DADOS.normal, 'online.json'), path.join(cvverso, 'online.json'));
   DADOS.cvverso = cvverso;
+  // caderno por dia de visita (Parte DV): o 'cadvend' com dias de visita variados (montaDias) e os gc/dias_<GC>.json;
+  // 'dvsab' = num sábado (sem CADERNO_CLIENTES, como o gerador); 'dvvelho' = os arquivos são de outra rodada
+  for(const nome of ['dv', 'dvsab', 'dvvelho']){
+    const dir = path.join(tmp, nome);
+    fs.mkdirSync(path.join(dir, 'gc'), {recursive: true});
+    const pd = JSON.parse(fs.readFileSync(path.join(DADOS.cadvend, 'payload.json'), 'utf-8'));
+    montaDias(pd);
+    if(nome === 'dvsab'){ pd.DIA_ONTEM = pd.DIA_HOJE; pd.DIA_SEMANA = 'Sábado'; delete pd.CADERNO_CLIENTES; }
+    fs.writeFileSync(path.join(dir, 'payload.json'), JSON.stringify(pd));
+    fs.copyFileSync(path.join(DADOS.normal, 'online.json'), path.join(dir, 'online.json'));
+    for(const [gc, d] of Object.entries(montaArqDias(pd)))
+      fs.writeFileSync(path.join(dir, 'gc', `dias_${gc}.json`),
+        JSON.stringify(nome === 'dvvelho' ? {...d, DATA_ONTEM: '2020-01-01'} : d));
+    DADOS[nome] = dir;
+  }
   // aba Executiva (Parte W): o cenário do Todos a Bordo com clientes sem compra no mês (o sintético compra tudo)
   const exec = path.join(tmp, 'exec');
   fs.mkdirSync(exec);
@@ -7042,6 +7057,28 @@ const FRONT_ETAPA5 = (() => {
 })();
 /* Dias de visita variados (no sintético todos são "Seg - Qui"): em cada rota, os clientes na ordem do roster ficam "Seg -
    Qui" (dois dias), "Ter" e "Qua - Sex"; DIAS só ganha valores no fim (tabela de índice). A visita de hoje (c[4]) não muda. */
+
+/* os arquivos do caderno por dia de visita, na forma do gerador/caderno_dias.py: meta do dia do cliente = posição do dia
+   + 1 (no 1º item) e da rota = 100 x isso em todos os itens; a Qui sem a meta (null) */
+function montaArqDias(p){
+  const DV_DATAS = {Seg: '2026-10-19', Ter: '2026-10-20', Qua: '2026-10-21', Qui: '2026-10-22', Sex: null};
+  const IND_VOL = p.CADERNO_ITENS ? [...p.GROUPS.VOLUME, ...p.CADERNO_ITENS.IND_VOL] : [...p.GROUPS.VOLUME];
+  const IND_COB = [...p.GROUPS.ICS_GC], out = {}, dias = Object.keys(DV_DATAS), v = d => dias.indexOf(d) + 1;
+  for(const gc in p.DATA){
+    const METAS = {}, ROTAS = {};
+    for(const sv in p.DATA[gc]) for(const r in p.DATA[gc][sv]){
+      METAS[r] = {};
+      for(const d of dias) if(DV_DATAS[d]) METAS[r][d] = d === 'Qui' ? null : IND_VOL.map(() => 100 * v(d));
+      ROTAS[r] = {};
+      for(const c of p.CLIENT_ROSTER[r] || []){
+        const meus = dias.filter(d => p.DIAS[c[3]].includes(d));
+        if(meus.length) ROTAS[r][c[0]] = [1, 0, Object.fromEntries(meus.map(d => [d, !DV_DATAS[d] || d === 'Qui' ? null : [[0, v(d)]]]))];
+      }
+    }
+    out[gc] = {MES_LABEL: p.MES_LABEL, DATA_ONTEM: p.DATA_ONTEM, DIA_SEMANA: p.DIA_SEMANA, IND_VOL, IND_COB, DIAS: DV_DATAS, METAS, ROTAS};
+  }
+  return out;
+}
 function montaDias(p){
   const idx = d => { if(!p.DIAS.includes(d)) p.DIAS.push(d); return p.DIAS.indexOf(d); };
   const dias = ['Seg - Qui', 'Ter', 'Qua - Sex'].map(idx);
@@ -15180,7 +15217,7 @@ describe('Parte BA — Caderno: impressão por gerência, seletor de páginas e 
     await ctx.close();
   });
 
-  for(const [nome, mot] of [['incfech', /fechamento do mês/], ['sab', /dia não útil/]]){
+  for(const [nome, mot] of [['incfech', /fechamento do mês/]]){
     test(`(5) ${nome}: "Caderno das rotas" desligado com o motivo; "Caderno GC e SV" continua`, async () => {
       const {page, ctx, erros} = await abreBa(nome);
       const r = await page.evaluate(() => ['cadImpGcSv', 'cadImpRotas'].map(id => {
@@ -15314,6 +15351,146 @@ describe('Parte BA — Caderno: impressão por gerência, seletor de páginas e 
       assert.deepEqual(erros, []);
       await ctx.close();
     }
+  });
+});
+
+/* =====================================================================
+   Parte DV — Caderno de Vendas por dia de visita (18/12/2026; README, "Caderno por dia de visita"): o campo "Dia de visita"
+   abre SEMPRE em "Hoje" (a folha de antes, byte a byte); outro dia = os clientes com visita nele, com a meta do dia da
+   data, na tela e na exportação, também no sábado, quando o "Hoje" não tem carteira.
+   ===================================================================== */
+describe('Parte DV — Caderno por dia de visita', {skip: pular}, () => {
+  const abreDv = async (nome, op = {}) => {
+    const r = await abre(nome, {entrar: 'bo', ...op, troca: {'/js/caderno_planilha_cv.js': CV_INV.planilhaCvTeste}});
+    await r.page.click('#boAba-caderno');
+    await r.page.waitForFunction(() => !document.getElementById('cad').hidden && document.getElementById('cadAviso').textContent);
+    await r.page.selectOption('#bosGcMenu', 'gc:G2');
+    await r.page.waitForFunction(() => document.getElementById('cadGc').value === 'G2');
+    return r;
+  };
+  const folhas = page => page.evaluate(() => document.getElementById('cadFolhas').innerHTML);
+  const dia = async (page, d) => { await page.selectOption('#cadDia', d);
+    await page.waitForFunction(() => !/Carregando/.test(document.getElementById('cadAviso').textContent)); };
+  const botoes = page => page.evaluate(() => ['cadImpGcSv', 'cadImpRotas'].map(id => document.getElementById(id).disabled));
+
+  test('(1) abre no Hoje; Seg e Ter = clientes do dia e meta do dia da data; o payload não muda; reentrar volta ao Hoje', async () => {
+    const {page, ctx, erros} = await abreDv('dv');
+    assert.equal(await page.inputValue('#cadDia'), 'Hoje');
+    const antes = await page.evaluate(() => JSON.stringify(P));
+    for(const nivel of ['gc', 'cv']){
+      await page.selectOption('#cadNivel', nivel);
+      const hoje = await folhas(page);
+      assert.equal(hoje, await page.evaluate(n => n === 'gc'
+        ? CAD.monta(P, {nivel: 'gc', gc: 'G2'}).folhas.length && document.getElementById('cadFolhas').innerHTML
+        : (() => { const t = document.createElement('div');
+            t.innerHTML = montaCadernoVendedor(P, CAD.escopoCaderno()).folhas.map(f => CV.folhaHtml(f)).join(''); return t.innerHTML; })(), nivel));
+      await dia(page, 'Seg');
+      assert.notEqual(await folhas(page), hoje);
+      await dia(page, 'Hoje');
+      assert.equal(await folhas(page), hoje, `${nivel}: voltar ao Hoje = a folha de antes, byte a byte`);
+    }
+    for(const [d, data, n] of [['Seg', '19/10/2026', 1], ['Ter', '20/10/2026', 2]]){
+      await dia(page, d);
+      const r = await page.evaluate(d => {
+        const e = CAD.escopoCaderno();
+        return {esp: P.CLIENT_ROSTER[e.rota].filter(c => noDia(c, d)).map(c => String(c[0])).sort(),
+          tela: [...document.querySelectorAll('#cadFolhas .cadCvCli')].map(x => x.dataset.pv).sort(),
+          cab: document.querySelector('#cadFolhas .cadCvDia').textContent, tit: document.querySelector('#cadFolhas .cadCvCart .cadCvTit').textContent,
+          md: document.querySelector('#cadFolhas .cadCvTab tr[data-k] td.dia').textContent,
+          real: document.querySelector('#cadFolhas .cadCvTab tr[data-k] td.real').textContent,
+          vende: [...document.querySelectorAll('#cadFolhas .cadCvCli .cadCvVender b')].map(x => x.textContent)};
+      }, d);
+      assert.deepEqual(r.tela, r.esp, `${d}: os clientes com visita no dia`);
+      assert.ok(r.cab.startsWith(data), r.cab);
+      assert.match(r.tit, d === 'Seg' ? /na visita de segunda-feira/ : /na visita de terça-feira/);
+      assert.equal(r.md, `${100 * n},0`, 'a meta do dia da rota na data');
+      assert.ok(r.vende.every(x => x === `${n},0`), 'a meta do dia do cliente na data');
+    }
+    await page.selectOption('#cadNivel', 'gc');
+    assert.match(await page.textContent('.cadApoio'), /Meta dia: 20\/10\/26 \(terça-feira\)/);
+    assert.equal(await page.evaluate(() => JSON.stringify(P)), antes, 'o payload não é alterado');
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('#cadDia option')].find(o => o.value === 'Sex').disabled), true, 'sem data no mês');
+    await page.evaluate(() => { CAD.sai(); CAD.entra(ACESSO); BO.render(); });
+    assert.equal(await page.inputValue('#cadDia'), 'Hoje', 'abre sempre no Hoje');
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(2) sem a meta da data: "meta do dia não carregada" e "—", nunca a de hoje', async () => {
+    const {page, ctx, erros} = await abreDv('dv');
+    await page.selectOption('#cadNivel', 'cv');
+    await dia(page, 'Qui');
+    const r = await page.evaluate(() => ({n: document.querySelectorAll('#cadFolhas .cadCvCli').length,
+      nada: [...document.querySelectorAll('#cadFolhas .cadCvNada')].length,
+      md: [...document.querySelectorAll('#cadFolhas .cadCvBloco[data-tipo="VOLUME"] td.dia')].map(x => x.textContent).filter(Boolean)}));
+    assert.ok(r.n > 0); assert.equal(r.nada, r.n);
+    assert.ok(r.md.every(x => x === '—'), r.md.join());
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(3) sábado: "Caderno das rotas" ligado no Hoje, igual ao da próxima visita (Seg); GC e SV no Hoje como antes', async () => {
+    const {page, ctx, erros} = await abreDv('dvsab');
+    await page.waitForFunction(() => !document.getElementById('cadImpRotas').disabled);
+    assert.deepEqual(await botoes(page), [false, false]);
+    assert.equal(await page.inputValue('#cadDia'), 'Hoje');
+    assert.doesNotMatch(await page.textContent('.cadApoio'), /Meta dia:/, 'a folha da GC no Hoje não muda');
+    await page.selectOption('#cadNivel', 'cv');
+    const noHoje = await folhas(page);
+    assert.match(noHoje, /na visita de segunda-feira/);
+    await page.click('#cadImpRotas');
+    assert.match(await page.textContent('#cadSelTit'), /GC\.G2 · Segunda-feira, 19\/10\/26/);
+    await page.keyboard.press('Escape');
+    await dia(page, 'Seg');
+    assert.equal(await folhas(page), noHoje, 'Hoje no sábado = a próxima visita');
+    assert.deepEqual(await botoes(page), [false, false]);
+    await page.click('#cadImpRotas');
+    assert.match(await page.textContent('#cadSelTit'), /GC\.G2 · Segunda-feira, 19\/10\/26/);
+    const r = await page.evaluate(() => CAD.impressao.estado().paginas);
+    assert.ok(r > 0 && r % 2 === 0);
+    await page.evaluate(() => { window.__nomes = [];
+      window.html2canvas = async () => ({width: 1, height: 1, toDataURL: () => 'data:image/jpeg;base64,AA'});
+      window.jspdf = {jsPDF: function(){ this.addPage = this.addImage = () => {}; this.setProperties = x => { window.__tit = x.title; };
+        this.output = () => new Blob(['x']); }};
+      RS.salvaPdf = async (b, n) => { window.__nomes.push(n); return 'salvo'; }; });
+    await page.click('#cadSelPdf');
+    await page.waitForFunction(() => window.__nomes.length);
+    assert.equal(await page.evaluate(() => window.__nomes[0]), 'Caderno_Vendedor_G2_20261019_rotas.pdf');
+    assert.match(await page.evaluate(() => window.__tit), /visita de Segunda-feira, 19\/10\/26/);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  for(const [nome, op] of [['dvvelho', {}], ['dv', {nega: ['/data/gc/dias_G2.json']}]])
+    test(`(4) ${nome}${op.nega ? ' sem o arquivo' : ' (outra rodada)'}: aviso, nada a exportar no dia; o Hoje continua`, async () => {
+      const {page, ctx, erros} = await abreDv(nome, op);
+      await dia(page, 'Seg');
+      assert.match(await page.textContent('#cadAviso'), /não está disponível nesta atualização/);
+      assert.equal(await folhas(page), '');
+      assert.deepEqual(await botoes(page), [true, true]);
+      await dia(page, 'Hoje');
+      assert.notEqual(await folhas(page), '');
+      assert.deepEqual(await botoes(page), [false, false]);
+      assert.deepEqual(erros, []);
+      await ctx.close();
+    });
+
+  test('(3b) sábado sem o arquivo do dia: o botão continua ligado e a folha sai com o mês, sem a carteira', async () => {
+    const {page, ctx, erros} = await abreDv('dvsab', {nega: ['/data/gc/dias_G2.json']});
+    await page.waitForFunction(() => !document.getElementById('cadImpRotas').disabled);
+    await page.selectOption('#cadNivel', 'cv');
+    assert.match(await page.textContent('#cadFolhas'), /Carteira do dia indisponível/);
+    await page.click('#cadImpRotas');
+    assert.ok(await page.evaluate(() => CAD.impressao.estado().paginas) > 0);
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(5) fechamento do mês: o campo fica no Hoje, desligado', async () => {
+    const {page, ctx, erros} = await abreDv('incfech');
+    assert.deepEqual(await page.evaluate(() => { const s = document.getElementById('cadDia'); return [s.value, s.disabled]; }), ['Hoje', true]);
+    assert.deepEqual(erros, []);
+    await ctx.close();
   });
 });
 
