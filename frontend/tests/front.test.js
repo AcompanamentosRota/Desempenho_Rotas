@@ -7081,16 +7081,15 @@ function montaArqDias(p, comHoje){
       METAS[r] = {};
       for(const d of dias) if(DV_DATAS[d]) METAS[r][d] = d === 'Qui' ? null : IND_VOL.map(() => 100 * v(d));
       ROTAS[r] = {};
-      if(comHoje) METAS[r].Hj = METAS[r].Seg;
       for(const c of p.CLIENT_ROSTER[r] || []){
         const meus = dias.filter(d => p.DIAS[c[3]].includes(d));
         const x = Object.fromEntries(meus.map(d => [d, !DV_DATAS[d] || d === 'Qui' ? null : [[0, v(d)]]]));
-        if(comHoje && (p.CLIENTES_HOJE[r] || []).some(h => h[0] === c[0])) x.Hj = [[0, 7]];
+        if(comHoje && (p.CLIENTES_HOJE[r] || []).some(h => h[0] === c[0])) x.Hj = null;
         if(Object.keys(x).length) ROTAS[r][c[0]] = [1, 0, x];
       }
     }
     out[gc] = {MES_LABEL: p.MES_LABEL, DATA_ONTEM: p.DATA_ONTEM, DIA_SEMANA: p.DIA_SEMANA, IND_VOL, IND_COB, METAS, ROTAS,
-      DIAS: comHoje ? {...DV_DATAS, Hj: '2026-10-17'} : DV_DATAS, ...(comHoje ? {HOJE: {DIA: 'Sab', META: '2026-10-19'}} : {})};
+      DIAS: comHoje ? {...DV_DATAS, Hj: '2026-10-17'} : DV_DATAS};
   }
   return out;
 }
@@ -15458,7 +15457,18 @@ describe('Parte DV — Caderno por dia de visita', {skip: pular}, () => {
     return {n, fora};
   });
 
-  test('(3) sábado: o Hoje do "Caderno das rotas" = os clientes com visita HOJE, com a meta do próximo dia útil; GC e SV como antes', async () => {
+  // dia não útil: nenhum VENDER, "sem meta do dia" em cada cliente e "—" na meta do dia dos itens de volume
+  const semMeta = async page => {
+    const r = await page.evaluate(() => ({n: document.querySelectorAll('#cadFolhas .cadCvCli').length,
+      vend: document.querySelectorAll('#cadFolhas .cadCvCli .cadCvVender').length,
+      nada: [...document.querySelectorAll('#cadFolhas .cadCvNada')].map(x => x.textContent),
+      md: [...document.querySelectorAll('#cadFolhas .cadCvBloco[data-tipo="VOLUME"] td.dia')].map(x => x.textContent).filter(Boolean)}));
+    assert.ok(r.n > 0 && r.md.length > 0); assert.equal(r.vend, 0);
+    assert.deepEqual(r.nada, Array(r.n).fill('sem meta do dia'));
+    assert.ok(r.md.every(x => x === '—'), r.md.join());
+  };
+
+  test('(3) sábado: o Hoje do "Caderno das rotas" = os clientes com visita HOJE, sem meta do dia nenhuma; GC e SV como antes', async () => {
     const {page, ctx, erros} = await abreDv('dvsab');
     await page.waitForFunction(() => !document.getElementById('cadImpRotas').disabled);
     assert.deepEqual(await botoes(page), [false, false]);
@@ -15470,8 +15480,8 @@ describe('Parte DV — Caderno por dia de visita', {skip: pular}, () => {
     assert.ok(h.n > 0); assert.deepEqual(h.fora, []);
     const noHoje = await folhas(page);
     assert.match(noHoje, /17\/10\/2026 · Sábado/);
-    assert.match(noHoje, /o que falta hoje · meta do dia de 19\/10\/2026/);
-    assert.ok((await page.$$eval('#cadFolhas .cadCvCli .cadCvVender b', b => b.map(x => x.textContent))).every(x => x === '7,0'));
+    assert.match(noHoje, /o que falta hoje · sem meta do dia · sábado/);
+    await semMeta(page);
     await dia(page, 'Hj');
     assert.equal(await folhas(page), noHoje, 'a opção Sábado = o Hoje');
     await dia(page, 'Seg');
@@ -15517,7 +15527,7 @@ describe('Parte DV — Caderno por dia de visita', {skip: pular}, () => {
       const h = await confereHoje(page);
       assert.ok(h.n > 0); assert.deepEqual(h.fora, []);
       assert.match(await folhas(page), /17\/10\/2026 · Sábado/);
-      assert.equal(await page.$$eval('#cadFolhas .cadCvNada', x => x.length), await page.$$eval('#cadFolhas .cadCvCli', x => x.length));
+      await semMeta(page);
       await page.click('#cadImpRotas');
       assert.ok(await page.evaluate(() => CAD.impressao.estado().paginas) > 0);
       assert.deepEqual(erros, []);

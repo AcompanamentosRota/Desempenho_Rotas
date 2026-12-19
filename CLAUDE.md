@@ -1560,10 +1560,9 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `PD()` (GC/SV) ou `VP()` (vendedor), nunca `P`, para montar folha.** **Dia não útil
   no 'Hoje' (correção de 19/12/2026, pedida pelo Fernandes): `VP()` = os clientes com visita HOJE, nunca os da próxima
   visita.** O arquivo traz a chave fixa 'Hj' (`HOJE_NAO_UTIL`/`CAD_HJ`; não 'Sab', porque num feriado de sexta 'Sex' já é a
-  da outra semana): `DIAS.Hj` = hoje, `HOJE` = {DIA: 'Sab', META: iso | null}, clientes = `CLIENTES_HOJE`; a meta (cliente e
-  rota) é a do próximo dia útil do mês (PREMISSA: a `META_RECUPERAVEL_ROTA` e a `META_NEG` do próprio sábado vêm zeradas,
-  24.254 linhas e 0 com valor; a de 21/12 tinha valor em 4.495 dos 6.043), e a folha diz "meta do dia de <data>"
-  (`CAD_META`, `cab.metaDe`). Sem 'Hj' no arquivo (404, outra rodada, versão antiga): `cadPayloadDaAgenda(P, gc)` (pura) =
+  da outra semana): `DIAS.Hj` = hoje, clientes = `CLIENTES_HOJE`. **Dia não útil NÃO tem meta do dia e
+  nunca se usa a de outro dia de vendas (decisão do Fernandes, 19/12/2026)**: VENDER null, sem 'Hj' em `METAS`, nenhuma
+  consulta a mais; a folha diz "sem meta do dia" (`CAD_CV_DIA_SEM_META`, `cab.semMeta`) e "—" na Meta dia do volume. Sem 'Hj' no arquivo (404, outra rodada, versão antiga): `cadPayloadDaAgenda(P, gc)` (pura) =
   `CLIENTES_HOJE` com os cobertos de `COBERTOS`/`COBERTOS_CADERNO` (pela rota da venda; item fora deles sai da conta) e
   VENDER null. A opção "Sábado" do `#cadDia` só existe com 'Hj'. `cadDataHoje` = a data pelo `DATA_ONTEM` + `DIA_SEMANA`,
   nunca o relógio. O "fica o publicado" do gerador compara também o `DIAS`. `#cadImpRotas` ligado (18/12).

@@ -510,7 +510,8 @@ function montaCaderno(P, escopo){
     else apoio.push(`Corridos: ${P.DIA_ONTEM}`, `Restantes: ${T - P.DIA_ONTEM}`);
     apoio.push(`Pré-venda: ${pvData || '—'}`);
     // dia de visita escolhido: a data da "Meta dia" desta folha (no "Hoje", nada a mais)
-    if(P.CAD_DIA) apoio.push(`Meta dia: ${cadDataBR(P.CAD_META) || '—'} (${P.CAD_DIA === CAD_HJ ? 'próximo dia útil' : P.DIA_SEMANA.toLowerCase()})`);
+    if(P.CAD_DIA) apoio.push(P.CAD_DIA === CAD_HJ ? `Sem meta do dia (${P.DIA_SEMANA.toLowerCase()})`
+      : `Meta dia: ${cadDataBR(P.CAD_DATA) || '—'} (${P.DIA_SEMANA.toLowerCase()})`);
     return {titulo: `CADERNO DE VENDAS · GC/GV · EXERCÍCIO ${exercicio}`, escopo: rotuloEscopo,
       tipo: tipo === 'vol' ? 'VOLUME' : 'COBERTURA', apoio,
       ritmo: P.PACE_ONTEM_PCT == null ? '—' : P.PACE_ONTEM_PCT + '%',
@@ -653,9 +654,8 @@ function cadDiasValido(P, D){
 function cadPayloadDoDia(P, D, gc, dia){
   if(!dia || dia === CAD_HOJE) return P;
   const ok = cadDiasValido(P, D) && !!D.DIAS[dia];
-  const CI = P.CADERNO_ITENS, posCI = ok && CI && Array.isArray(CI.IND_VOL) ? D.IND_VOL.map(k => CI.IND_VOL.indexOf(k)) : [];
-  const rotasCI = posCI.length ? {...CI.ROTAS} : null, dataGc = {};
-  const hj = dia === CAD_HJ;                      // hoje, em dia não útil: a meta é a do próximo dia útil (D.HOJE.META)
+  const CI = P.CADERNO_ITENS, rotasCI = CI && Array.isArray(CI.IND_VOL) ? {...CI.ROTAS} : null, dataGc = {};
+  const hj = dia === CAD_HJ;                      // hoje, em dia não útil: não há meta do dia (nunca a de outro dia)
   for(const sv in (P.DATA || {})[gc] || {}){
     dataGc[sv] = {};
     for(const r in P.DATA[gc][sv]){
@@ -676,7 +676,7 @@ function cadPayloadDoDia(P, D, gc, dia){
   }
   return {...P, DATA: {...P.DATA, [gc]: dataGc}, ...(rotasCI ? {CADERNO_ITENS: {...CI, ROTAS: rotasCI}} : {}),
     DIA_SEMANA: hj ? P.DIA_SEMANA || 'Hoje' : (CAD_DIAS.find(x => x[0] === dia) || [])[1] || '',
-    CAD_DIA: dia, CAD_DATA: ok ? D.DIAS[dia] : null, CAD_META: !ok ? null : hj ? (D.HOJE || {}).META || null : D.DIAS[dia],
+    CAD_DIA: dia, CAD_DATA: ok ? D.DIAS[dia] : null,
     CADERNO_CLIENTES: ok ? {DATA: D.DIAS[dia], IND_VOL: D.IND_VOL, IND_COB: D.IND_COB, ROTAS: rotas} : null};
 }
 
@@ -692,7 +692,7 @@ function cadDataHoje(P){
   return new Date((j0 + ((alvo - sem + 6) % 7) + 1) * 864e5).toISOString().slice(0, 10);
 }
 /* Dia não útil sem o "Hj" no arquivo (arquivo antigo, de outra rodada ou que não veio): os clientes de hoje são os do
-   CLIENTES_HOJE do próprio payload, nunca os da próxima visita. A meta do dia fica null ("não carregada"); o que falta
+   CLIENTES_HOJE do próprio payload, nunca os da próxima visita. Sem meta do dia, como no arquivo; o que falta
    positivar sai da compra do mês na rota (COBERTOS e COBERTOS_CADERNO), só nos itens que eles trazem. PURA. */
 function cadPayloadDaAgenda(P, gc){
   const tabs = [P.COBERTOS || {}, P.COBERTOS_CADERNO || {}], itens = new Set(), rotas = {};
@@ -705,7 +705,7 @@ function cadPayloadDaAgenda(P, gc){
     const quem = IND_COB.map(k => new Set(tabs.flatMap(t => (t[r] || {})[k] || [])));
     rotas[r] = Object.fromEntries(hoje.map(c => [c[0], [null, quem.reduce((a, s, i) => a + (s.has(c[0]) ? 2 ** i : 0), 0), null]]));
   }
-  return {...P, CAD_DIA: CAD_HJ, CAD_DATA: cadDataHoje(P), CAD_META: null,
+  return {...cadPayloadDoDia(P, null, gc, CAD_HJ), CAD_DATA: cadDataHoje(P),
     CADERNO_CLIENTES: {DATA: cadDataHoje(P), IND_VOL: [], IND_COB, ROTAS: rotas}};
 }
 
@@ -804,8 +804,8 @@ const CAD = (()=>{
     return _doDia.v;
   }
   /* O payload do caderno do VENDEDOR (tela e "Caderno das rotas"). Em dia não útil a CADERNO_CLIENTES
-     não existe no payload: o "Hoje" usa o dia de HOJE do arquivo (CAD_HJ: os clientes com visita hoje, com a meta do próximo
-     dia útil) ou, sem ele, a agenda do payload (cadPayloadDaAgenda). Nunca a carteira da próxima visita (19/12/2026). As folhas de GC e SV seguem o PD(). */
+     não existe no payload: o "Hoje" usa o dia de HOJE do arquivo (CAD_HJ: os clientes com visita hoje, sem meta do
+     dia: ela não existe em dia não útil) ou, sem ele, a agenda do payload (cadPayloadDaAgenda). Nunca a carteira da próxima visita (19/12/2026). As folhas de GC e SV seguem o PD(). */
   const hojeNaoUtil = () => temVendedor() && ehHoje() && cadDiaNaoUtil(P);
   function VP(){
     if(!hojeNaoUtil()) return PD();

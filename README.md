@@ -707,10 +707,10 @@ rotas", "Caderno em PDF", o do vendedor e o "Imprimir").
 - **Sábado (e outro dia não útil)**: o "Hoje" do "Caderno das rotas" traz os clientes com visita **hoje** (os mesmos da
   agenda do painel), nunca os da próxima visita: no sábado com antecipação, quem era da segunda e passou para o sábado sai
   no sábado (correção de 19/12/2026; na véspera a tela mostrava a segunda). A folha traz o mês até o último dia útil. A
-  **meta do dia é a do próximo dia útil**, e o título da carteira diz a data ("o que falta hoje · meta do dia de
-  21/12/2026"), porque o SAP não lança meta do dia em dia não útil (em 19/12 veio zerada para todos os clientes; na
-  segunda, 4.495 dos 6.043 clientes do sábado já tinham). O campo ganha a opção "Sábado" quando o arquivo traz o dia. Se o
-  arquivo faltar ou ainda não tiver o dia, os clientes saem da agenda do próprio painel, com "meta do dia não carregada". O
+  **Não há meta do dia** em dia não útil, e a de outro dia nunca entra no lugar (decisão do Fernandes, 19/12/2026): o VENDER
+  diz "sem meta do dia", a coluna Meta dia dos itens de volume sai "—" e o título da carteira avisa "sem meta do dia ·
+  sábado". O POSITIVAR é o de sempre. O campo ganha a opção "Sábado" quando o arquivo traz o dia; se o arquivo faltar ou
+  ainda não tiver o dia, os clientes saem da agenda do próprio painel. O
   "Caderno GC e SV" no "Hoje" é o de sempre.
 - **Fechamento do mês**: o campo fica no "Hoje", desligado (não há meta do dia).
 

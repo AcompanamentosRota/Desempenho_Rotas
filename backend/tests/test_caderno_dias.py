@@ -103,10 +103,10 @@ class TestGerar(unittest.TestCase):
         self.assertEqual([d[k] for k in CD.CARIMBO], ["Dezembro/26", "2026-12-18", "Sábado"])
         r = d["ROTAS"]["111"]
         self.assertEqual(set(r), {"1", "2", "3", "4", "5"})               # 4 só tem a visita de hoje
-        self.assertEqual(r["4"], [0, None, {"Hj": []}])
+        self.assertEqual(r["4"], [0, None, {"Hj": None}])
         self.assertEqual(r["1"], [1 << 0, 1, {"Seg": [[REF, 5.4]]}])
         self.assertEqual(r["2"], [1 << CC.POS_COB[CC.B2B], 0, {"Seg": [[REF, 3.0]], "Qui": [[REF, 7.0]],
-                                                                 "Hj": [[REF, 3.0]]}])
+                                                                 "Hj": None}])
         self.assertEqual(r["3"], [0, None, {"Ter": []}])                  # com o dado e sem meta: nada a vender
         self.assertIsNone(r["5"][2]["Sex"])                               # sem data no mês: null, nunca []
         self.assertEqual(d["METAS"]["111"]["Seg"][REF], 10.0)
@@ -117,27 +117,21 @@ class TestGerar(unittest.TestCase):
             self.assertNotIn(CM.DATA, sel)
             self.assertEqual(f"contains({M.COL_DIA_VISITA_VENDA}," in f, CM.CLIENTE in sel)
 
-    def test_dia_nao_util_traz_os_clientes_de_hoje(self):
-        """Sábado: os clientes do CLIENTES_HOJE (nunca os da próxima visita), com a meta do próximo dia útil."""
+    def test_dia_nao_util_traz_os_clientes_de_hoje_sem_meta_do_dia(self):
+        """Sábado: os clientes do CLIENTES_HOJE (nunca os da próxima visita) e nenhuma meta de outro dia."""
         cons = Cons(DADOS)
         _, d = self._gera(cons)
-        self.assertEqual((d["DIAS"]["Hj"], d["HOJE"]), ("2026-12-19", {"DIA": "Sab", "META": "2026-12-21"}))
-        self.assertEqual({pv for pv, x in d["ROTAS"]["111"].items() if "Hj" in x[2]}, {"2", "4"})
-        self.assertEqual(d["METAS"]["111"]["Hj"], d["METAS"]["111"]["Seg"])
-        self.assertEqual(sum("'Sab'" in f for _, f in cons.filtros), 1)
-        self.assertFalse([f for _, f in cons.filtros if "2026-12-19" in f])        # a do próprio sábado é zerada
+        self.assertEqual(d["DIAS"]["Hj"], "2026-12-19")
+        hj = {pv: x[2]["Hj"] for pv, x in d["ROTAS"]["111"].items() if "Hj" in x[2]}
+        self.assertEqual(hj, {"2": None, "4": None})
+        self.assertNotIn("Hj", d["METAS"]["111"])
+        self.assertFalse([f for _, f in cons.filtros if "2026-12-19" in f or "'Sab'" in f])
 
     def test_dia_util_sem_o_dia_de_hoje_a_parte(self):
         cons = Cons({**DADOS, "2026-12-18": ({1: 1}, {"111": 1})})
         _, d = self._gera(cons, f=fontes(cal(date(2026, 12, 18))))
-        self.assertNotIn("HOJE", d)
         self.assertNotIn("Hj", d["DIAS"])
         self.assertFalse([x for x in d["ROTAS"]["111"].values() if "Hj" in x[2]])
-
-    def test_sem_proximo_dia_util_no_mes_a_meta_de_hoje_e_null(self):
-        _, d = self._gera(Cons({}), f=fontes(cal(date(2027, 1, 31), util=False)))
-        self.assertEqual(d["HOJE"], {"DIA": "Dom", "META": None})
-        self.assertEqual(d["ROTAS"]["111"]["4"][2], {"Hj": None})
 
     def test_falha_nao_mantem_publicado_sem_o_dia_de_hoje(self):
         _, d = self._gera(Cons(DADOS))
@@ -164,7 +158,7 @@ class TestGerar(unittest.TestCase):
     def test_data_sem_nenhum_valor_na_fonte_e_null(self):
         (_, avisos), d = self._gera(Cons({**DADOS, "2026-12-21": ({1: 0}, {"111": 0})}))
         self.assertIsNone(d["ROTAS"]["111"]["1"][2]["Seg"])
-        self.assertEqual(len(avisos), 4)                                  # Seg e o Hj, que usa a meta da Seg
+        self.assertEqual(len(avisos), 2)
 
     def test_fechamento_e_sem_cobertura_nao_gravam(self):
         cons = Cons(DADOS)
