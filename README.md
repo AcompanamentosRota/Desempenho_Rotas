@@ -704,9 +704,14 @@ rotas", "Caderno em PDF", o do vendedor e o "Imprimir").
   **Meta dia** é a da data. Meta, Real, %, tendência e pré-venda não mudam. O cabeçalho mostra a data da visita.
 - **A data** é o próximo dia útil daquele dia da semana dentro do mês (hoje conta). Sem nenhum (feriado ou fim do mês), a
   opção fica desligada: "sem dia útil até o fim do mês".
-- **Sábado (e outro dia não útil)**: o "Caderno das rotas" fica ligado também no "Hoje". A folha traz o mês até o último dia
-  útil (o faturado na sexta entra na atualização do sábado) e a carteira da próxima visita, a de segunda-feira, com a data
-  no cabeçalho; sem o arquivo do dia, sai sem a carteira. O "Caderno GC e SV" no "Hoje" é o de sempre.
+- **Sábado (e outro dia não útil)**: o "Hoje" do "Caderno das rotas" traz os clientes com visita **hoje** (os mesmos da
+  agenda do painel), nunca os da próxima visita: no sábado com antecipação, quem era da segunda e passou para o sábado sai
+  no sábado (correção de 19/12/2026; na véspera a tela mostrava a segunda). A folha traz o mês até o último dia útil. A
+  **meta do dia é a do próximo dia útil**, e o título da carteira diz a data ("o que falta hoje · meta do dia de
+  21/12/2026"), porque o SAP não lança meta do dia em dia não útil (em 19/12 veio zerada para todos os clientes; na
+  segunda, 4.495 dos 6.043 clientes do sábado já tinham). O campo ganha a opção "Sábado" quando o arquivo traz o dia. Se o
+  arquivo faltar ou ainda não tiver o dia, os clientes saem da agenda do próprio painel, com "meta do dia não carregada". O
+  "Caderno GC e SV" no "Hoje" é o de sempre.
 - **Fechamento do mês**: o campo fica no "Hoje", desligado (não há meta do dia).
 
 Os dados vêm de um arquivo por gerência, `frontend/data/gc/dias_<GC>.json`, fora do `payload.json` (que já está perto do

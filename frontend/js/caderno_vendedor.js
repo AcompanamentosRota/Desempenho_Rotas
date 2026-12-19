@@ -324,7 +324,8 @@ function cadCvRota(P, alvo, memo){
   const tipoPlan = ((cadCvPlanilha() || {}).escoposRota || {})[rota] || {};
   const dataCart = CC && CC.DATA ? cadCvDataBR(CC.DATA) : '';
   const cab = {rota, segmento: seg || '', tipoRota: tipoPlan.tipo || '',
-    visita: P.CAD_DIA ? (P.DIA_SEMANA || '').toLowerCase() : '',       // dia de visita escolhido ('' = hoje)
+    visita: P.CAD_DIA && P.CAD_DIA !== CAD_HJ ? (P.DIA_SEMANA || '').toLowerCase() : '',   // dia de visita escolhido ('' = hoje)
+    metaDe: P.CAD_DIA === CAD_HJ && P.CAD_META ? cadCvDataBR(P.CAD_META) : '',   // hoje não útil: a meta é a do próximo dia útil
     dia: dataCart ? `${dataCart}${P.DIA_SEMANA ? ' · ' + P.DIA_SEMANA : ''}` : `Dia útil ${P.DIA_HOJE} de ${T}`,
     pessoas: [['Consultor', cadNomeCurto(nodo.consultor)], ['Supervisor', cadNomeCurto((P.NOME_SUPERVISOR || {})[sv])],
       ...(P.GERENTE_NOMES && P.GERENTE_NOMES[gc] ? [['Gerente', cadNomeCurto(P.GERENTE_NOMES[gc])]] : [])],
@@ -450,7 +451,7 @@ const CV = (()=>{
     const corpo = !f.disponivel ? `<p class="cadCvIndisp">${esc(CAD_CV_SEM_CARTEIRA)}</p>`
       : clientes.map(c => clienteHtml(c, f.mista, f.verso)).join('');
     return `<div class="cadCvCart"${col ? ` data-col="${col}"` : ''}>` +
-      `<h4 class="cadCvTit">Carteira de clientes · o que falta ${f.cab.visita ? 'na visita de ' + esc(f.cab.visita) : 'hoje'}</h4>${corpo}</div>`;
+      `<h4 class="cadCvTit">Carteira de clientes · o que falta ${f.cab.visita ? 'na visita de ' + esc(f.cab.visita) : 'hoje'}${f.cab.metaDe ? ' · meta do dia de ' + esc(f.cab.metaDe) : ''}</h4>${corpo}</div>`;
   }
   function rodapeHtml(f){
     const r = f.rod;

@@ -510,7 +510,7 @@ function montaCaderno(P, escopo){
     else apoio.push(`Corridos: ${P.DIA_ONTEM}`, `Restantes: ${T - P.DIA_ONTEM}`);
     apoio.push(`Pré-venda: ${pvData || '—'}`);
     // dia de visita escolhido: a data da "Meta dia" desta folha (no "Hoje", nada a mais)
-    if(P.CAD_DIA) apoio.push(`Meta dia: ${cadDataBR(P.CAD_DATA) || '—'} (${P.DIA_SEMANA.toLowerCase()})`);
+    if(P.CAD_DIA) apoio.push(`Meta dia: ${cadDataBR(P.CAD_META) || '—'} (${P.CAD_DIA === CAD_HJ ? 'próximo dia útil' : P.DIA_SEMANA.toLowerCase()})`);
     return {titulo: `CADERNO DE VENDAS · GC/GV · EXERCÍCIO ${exercicio}`, escopo: rotuloEscopo,
       tipo: tipo === 'vol' ? 'VOLUME' : 'COBERTURA', apoio,
       ritmo: P.PACE_ONTEM_PCT == null ? '—' : P.PACE_ONTEM_PCT + '%',
@@ -644,6 +644,7 @@ function cadImpPaginas(imp, marcados){
 const CAD_DIAS = [['Seg', 'Segunda-feira'], ['Ter', 'Terça-feira'], ['Qua', 'Quarta-feira'], ['Qui', 'Quinta-feira'],
                   ['Sex', 'Sexta-feira']];
 const CAD_HOJE = 'Hoje';
+const CAD_HJ = 'Hj';      // no arquivo, o dia de HOJE quando ele não é útil (sábado, domingo, feriado)
 // o arquivo é da mesma rodada do payload aberto? (o de outro dia nunca é misturado)
 function cadDiasValido(P, D){
   return !!(P && D && D.ROTAS && D.METAS && D.DIAS && !P.FECHAMENTO &&
@@ -654,6 +655,7 @@ function cadPayloadDoDia(P, D, gc, dia){
   const ok = cadDiasValido(P, D) && !!D.DIAS[dia];
   const CI = P.CADERNO_ITENS, posCI = ok && CI && Array.isArray(CI.IND_VOL) ? D.IND_VOL.map(k => CI.IND_VOL.indexOf(k)) : [];
   const rotasCI = posCI.length ? {...CI.ROTAS} : null, dataGc = {};
+  const hj = dia === CAD_HJ;                      // hoje, em dia não útil: a meta é a do próximo dia útil (D.HOJE.META)
   for(const sv in (P.DATA || {})[gc] || {}){
     dataGc[sv] = {};
     for(const r in P.DATA[gc][sv]){
@@ -673,16 +675,38 @@ function cadPayloadDoDia(P, D, gc, dia){
     if(do_.length) rotas[r] = Object.fromEntries(do_.map(([pv, [cob, b2b, v]]) => [pv, [v[dia], cob, b2b]]));
   }
   return {...P, DATA: {...P.DATA, [gc]: dataGc}, ...(rotasCI ? {CADERNO_ITENS: {...CI, ROTAS: rotasCI}} : {}),
-    DIA_SEMANA: (CAD_DIAS.find(x => x[0] === dia) || [])[1] || '', CAD_DIA: dia, CAD_DATA: ok ? D.DIAS[dia] : null,
+    DIA_SEMANA: hj ? P.DIA_SEMANA || 'Hoje' : (CAD_DIAS.find(x => x[0] === dia) || [])[1] || '',
+    CAD_DIA: dia, CAD_DATA: ok ? D.DIAS[dia] : null, CAD_META: !ok ? null : hj ? (D.HOJE || {}).META || null : D.DIAS[dia],
     CADERNO_CLIENTES: ok ? {DATA: D.DIAS[dia], IND_VOL: D.IND_VOL, IND_COB: D.IND_COB, ROTAS: rotas} : null};
 }
 
 /* Dia não útil = a regra do semDiaUtil() do app.js (o calendário só iguala DIA_HOJE e DIA_ONTEM fora de dia útil), repetida
    aqui para o caderno.js não depender da ordem dos scripts. */
 const cadDiaNaoUtil = P => !P.FECHAMENTO && P.DIA_HOJE === P.DIA_ONTEM;
-// o dia de visita com a data mais próxima no arquivo ('' = nenhuma no mês): a carteira do "Hoje" em dia não útil
-function cadProximoDia(D){
-  return CAD_DIAS.map(x => x[0]).filter(d => D.DIAS[d]).sort((a, b) => D.DIAS[a] < D.DIAS[b] ? -1 : 1)[0] || '';
+// a data de HOJE em dia não útil, pelo payload (nunca o relógio): o 1º dia depois do DATA_ONTEM com o DIA_SEMANA dele
+function cadDataHoje(P){
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(P.DATA_ONTEM || ''), S = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sab'];
+  const alvo = S.indexOf(cadSemAcento(P.DIA_SEMANA || '').toLowerCase().slice(0, 3));
+  if(!m || alvo < 0) return null;
+  const j0 = Math.floor(Date.UTC(+m[1], m[2] - 1, +m[3]) / 864e5), sem = (j0 + 4) % 7;      // 1970-01-01 = quinta
+  return new Date((j0 + ((alvo - sem + 6) % 7) + 1) * 864e5).toISOString().slice(0, 10);
+}
+/* Dia não útil sem o "Hj" no arquivo (arquivo antigo, de outra rodada ou que não veio): os clientes de hoje são os do
+   CLIENTES_HOJE do próprio payload, nunca os da próxima visita. A meta do dia fica null ("não carregada"); o que falta
+   positivar sai da compra do mês na rota (COBERTOS e COBERTOS_CADERNO), só nos itens que eles trazem. PURA. */
+function cadPayloadDaAgenda(P, gc){
+  const tabs = [P.COBERTOS || {}, P.COBERTOS_CADERNO || {}], itens = new Set(), rotas = {};
+  const doGc = Object.values((P.DATA || {})[gc] || {}).flatMap(x => Object.keys(x));
+  for(const r of doGc) for(const t of tabs) for(const k in t[r] || {}) itens.add(k);
+  const IND_COB = [...itens], virt = new Set(P.VIRTUAIS_ROTAS || []);
+  for(const r of doGc){
+    const hoje = (P.CLIENTES_HOJE || {})[r] || [];
+    if(!hoje.length || virt.has(r)) continue;
+    const quem = IND_COB.map(k => new Set(tabs.flatMap(t => (t[r] || {})[k] || [])));
+    rotas[r] = Object.fromEntries(hoje.map(c => [c[0], [null, quem.reduce((a, s, i) => a + (s.has(c[0]) ? 2 ** i : 0), 0), null]]));
+  }
+  return {...P, CAD_DIA: CAD_HJ, CAD_DATA: cadDataHoje(P), CAD_META: null,
+    CADERNO_CLIENTES: {DATA: cadDataHoje(P), IND_VOL: [], IND_COB, ROTAS: rotas}};
 }
 
 /* Por que o "Caderno das rotas" pode estar desligado: no fechamento do mês o caderno do vendedor não existe (R-BO-09). Em
@@ -752,6 +776,7 @@ const CAD = (()=>{
      Um arquivo por gerência (gc/dias_<GC>.json), baixado só quando alguém escolhe um dia, e de novo se o payload mudar.
      `versaoP` = o payload da carga em curso: a resposta de um payload anterior não entra. */
   let ARQ = {};         // gc -> {versao, estado: 'carregando' | 'ok' | 'erro', dados}
+  let _agenda = null;   // a cópia com a agenda do payload (dia não útil sem o arquivo)
   let _doDia = null;    // a última cópia montada (um payload, uma gerência, um dia)
   const TXT_DIA = {carregando: 'Carregando a carteira do dia de visita…',
     erro: 'A carteira deste dia de visita não está disponível nesta atualização. Tente de novo depois da próxima, ou use o "Hoje".'};
@@ -778,21 +803,27 @@ const CAD = (()=>{
       _doDia = {P, D: a.dados, gc: ST.gc, dia, v: cadPayloadDoDia(P, a.dados, ST.gc, dia)};
     return _doDia.v;
   }
-  /* O payload do caderno do VENDEDOR (tela e "Caderno das rotas"). Em dia não útil o "Hoje" não tem carteira: a folha leva
-     o mês até o último dia útil e a carteira da próxima visita, com a data no cabeçalho; sem o arquivo do dia, sai sem a
-     carteira (o próprio P). As folhas de GC e SV seguem o PD(). */
+  /* O payload do caderno do VENDEDOR (tela e "Caderno das rotas"). Em dia não útil a CADERNO_CLIENTES
+     não existe no payload: o "Hoje" usa o dia de HOJE do arquivo (CAD_HJ: os clientes com visita hoje, com a meta do próximo
+     dia útil) ou, sem ele, a agenda do payload (cadPayloadDaAgenda). Nunca a carteira da próxima visita (19/12/2026). As folhas de GC e SV seguem o PD(). */
   const hojeNaoUtil = () => temVendedor() && ehHoje() && cadDiaNaoUtil(P);
   function VP(){
     if(!hojeNaoUtil()) return PD();
-    const a = arqDia(), d = a.estado === 'ok' ? cadProximoDia(a.dados) : '';
-    return d ? copiaDoDia(d) : P;
+    const a = arqDia();
+    if(a.estado === 'carregando') return P;
+    if(a.estado === 'ok' && a.dados.DIAS[CAD_HJ]) return copiaDoDia(CAD_HJ);
+    if(!_agenda || _agenda.P !== P || _agenda.gc !== ST.gc) _agenda = {P, gc: ST.gc, v: cadPayloadDaAgenda(P, ST.gc)};
+    return _agenda.v;
   }
   const esperaVP = () => hojeNaoUtil() && arqDia().estado === 'carregando';
   const semDia = () => !ehHoje() && !PD().CADERNO_CLIENTES;      // carregando ou indisponível: nada a exportar
   function pintaDia(){
     const s = $$('cadDia'); if(!s) return;
     const D = (ARQ[ST.gc] && ARQ[ST.gc].versao === P && ARQ[ST.gc].estado === 'ok') ? ARQ[ST.gc].dados : null;
-    const html = `<option value="${CAD_HOJE}">Hoje</option>` + CAD_DIAS.map(([d, nome]) => {
+    const hj = D && D.DIAS[CAD_HJ];                  // sábado, domingo ou feriado: só quando o arquivo traz o dia
+    if(D && !hj && ST.dia === CAD_HJ) ST.dia = CAD_HOJE;
+    const html = `<option value="${CAD_HOJE}">Hoje</option>` + (hj || ST.dia === CAD_HJ ? `<option value="${CAD_HJ}">${esc(P.DIA_SEMANA || 'Hoje')}${
+      hj ? ' · ' + esc(cadDataBR(hj)) : ''}</option>` : '') + CAD_DIAS.map(([d, nome]) => {
       const data = D && D.DIAS[d], sem = D && !data;
       return `<option value="${d}"${sem ? ' disabled' : ''}>${esc(nome)}${data ? ' · ' + esc(cadDataBR(data)) : sem ?
         ' · sem dia útil até o fim do mês' : ''}</option>`; }).join('');

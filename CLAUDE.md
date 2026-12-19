@@ -1557,11 +1557,20 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   Front (`caderno.js`): `cadPayloadDoDia(P, D, gc, dia)` (pura) devolve uma CÓPIA do payload que troca só a
   `CADERNO_CLIENTES`, o `DIA_SEMANA` e a meta do dia (`metaDia` dos macros e `CADERNO_ITENS.v[i][3]`) e leva `CAD_DIA`/
   `CAD_DATA`; todas as funções puras de antes rodam sobre ela. 'Hoje' = o próprio `P` (byte a byte). **Tela e exportação usam
-  `PD()` (GC/SV) ou `VP()` (vendedor), nunca `P`, para montar folha.** Dia não útil no 'Hoje': `VP()` = a cópia da próxima
-  visita (`cadProximoDia`), e o `#cadImpRotas` fica ligado (pedido do Fernandes, 18/12; sem o arquivo, folha sem carteira). Carimbo diferente ou 404 = aviso e nada a exportar, nunca a meta de hoje no lugar.
+  `PD()` (GC/SV) ou `VP()` (vendedor), nunca `P`, para montar folha.** **Dia não útil
+  no 'Hoje' (correção de 19/12/2026, pedida pelo Fernandes): `VP()` = os clientes com visita HOJE, nunca os da próxima
+  visita.** O arquivo traz a chave fixa 'Hj' (`HOJE_NAO_UTIL`/`CAD_HJ`; não 'Sab', porque num feriado de sexta 'Sex' já é a
+  da outra semana): `DIAS.Hj` = hoje, `HOJE` = {DIA: 'Sab', META: iso | null}, clientes = `CLIENTES_HOJE`; a meta (cliente e
+  rota) é a do próximo dia útil do mês (PREMISSA: a `META_RECUPERAVEL_ROTA` e a `META_NEG` do próprio sábado vêm zeradas,
+  24.254 linhas e 0 com valor; a de 21/12 tinha valor em 4.495 dos 6.043), e a folha diz "meta do dia de <data>"
+  (`CAD_META`, `cab.metaDe`). Sem 'Hj' no arquivo (404, outra rodada, versão antiga): `cadPayloadDaAgenda(P, gc)` (pura) =
+  `CLIENTES_HOJE` com os cobertos de `COBERTOS`/`COBERTOS_CADERNO` (pela rota da venda; item fora deles sai da conta) e
+  VENDER null. A opção "Sábado" do `#cadDia` só existe com 'Hj'. `cadDataHoje` = a data pelo `DATA_ONTEM` + `DIA_SEMANA`,
+  nunca o relógio. O "fica o publicado" do gerador compara também o `DIAS`. `#cadImpRotas` ligado (18/12).
+  Carimbo diferente ou 404 = aviso e nada a exportar, nunca a meta de hoje no lugar.
   `CADERNO_ITENS` fora na 1ª rodada do dia (consulta presa; aconteceu em 2 de 3 sábados simulados): `gerar._repete_itens`
   tenta mais uma vez, sem as consultas do mês em volta. Medido em 18/12 com `--hoje 2026-12-19`: 18 s a mais, arquivos de 20
-  a 170 KB. Testes: `test_caderno_dias.py` e Parte DV (variantes 'dv', 'dvsab', 'dvvelho', `montaArqDias`).
+  a 170 KB. Testes: `test_caderno_dias.py` e Parte DV (variantes 'dv', 'dvsab', 'dvsab0' = arquivo sem 'Hj', 'dvvelho', `montaArqDias`, `montaSabado`).
 - **Impressão por gerência: "Caderno GC e SV" e "Caderno das rotas" (KO, 07/12/2026; R-BO-07, R-BO-09, R-BO-10, R-BO-12;
   README, "Impressão por gerência")**: só front, `caderno.js` (barra de ações e exportação) + CSS no bloco do Caderno.
   `#cadImpGcSv` e `#cadImpRotas` (este só com o nível Vendedor disponível) na `.cadAcoes`, visíveis com gerência em
