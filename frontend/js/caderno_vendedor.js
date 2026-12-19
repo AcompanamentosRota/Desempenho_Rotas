@@ -61,6 +61,7 @@ const CAD_CV_KSTT = new Set(['LANCHONETE', 'RESTAURANTE', 'BOTECO', 'PADARIAS'])
 const CAD_CV_FORA_VENDER = ['VOL DEL VALLE FRUT'];
 const CAD_CV_SEM_CARTEIRA = 'Carteira do dia indisponível (fechamento, dia não útil ou dado não carregado)';
 const CAD_CV_SEM_META_DIA = 'meta do dia não carregada';
+const CAD_CV_DIA_SEM_META = 'sem meta do dia';        // hoje não é dia útil: não existe meta do dia (19/12/2026)
 
 /* Largura ESTIMADA de um texto, em px, POR CIMA: a quebra das formas e do nome em linhas sai daqui, e o navegador
    nunca precisa de mais linhas do que a conta prometeu (a Parte AS confere a altura de cada cliente no navegador).
@@ -240,7 +241,7 @@ function cadCvRota(P, alvo, memo){
       const feitos = validos.filter(it => bitDe(bits, it.bit));
       clientes.push({pv, nome: nomeDe.get(pv) || 'PV ' + pv, id: cadCvIdCliente(pv, segDe.get(pv), (gelDe[pv] || [])[3]),
         vdz: vdzDe.has(pv), b2b: b2b === 1 ? 1 : b2b === 0 ? 0 : null,
-        vender: vend, positivar: validos.filter(it => !bitDe(bits, it.bit)).map(it => ({k: it.k, rotulo: it.rotulo})),
+        vender: vend, semMeta: P.CAD_DIA === CAD_HJ ? CAD_CV_DIA_SEM_META : CAD_CV_SEM_META_DIA, positivar: validos.filter(it => !bitDe(bits, it.bit)).map(it => ({k: it.k, rotulo: it.rotulo})),
         positivado: feitos.length, total: validos.length});
     }
   }
@@ -256,7 +257,7 @@ function cadCvRota(P, alvo, memo){
   const largForma = f => f.txt != null ? cadCvLargura(f.txt, F.px)
     : f.qtd != null ? F.pad + cadCvLargura(f.rotulo + ' ' + f.qtd, F.px)
     : F.pad + cadCvLargura(f.rotulo, F.px);
-  const formasVender = c => c.vender == null ? [{txt: CAD_CV_SEM_META_DIA}] : c.vender;
+  const formasVender = c => c.vender == null ? [{txt: c.semMeta}] : c.vender;
   const formasPositivar = c => c.vdz ? [...c.positivar, {rotulo: CAD_CV_VDZ}] : c.positivar;
   // linhas de um texto que quebra nas palavras numa faixa de largura W (x0 = o que já ocupa a 1ª linha: o ícone)
   function linhasTexto(txt, px, W, x0){
@@ -324,7 +325,8 @@ function cadCvRota(P, alvo, memo){
   const tipoPlan = ((cadCvPlanilha() || {}).escoposRota || {})[rota] || {};
   const dataCart = CC && CC.DATA ? cadCvDataBR(CC.DATA) : '';
   const cab = {rota, segmento: seg || '', tipoRota: tipoPlan.tipo || '',
-    visita: P.CAD_DIA ? (P.DIA_SEMANA || '').toLowerCase() : '',       // dia de visita escolhido ('' = hoje)
+    visita: P.CAD_DIA && P.CAD_DIA !== CAD_HJ ? (P.DIA_SEMANA || '').toLowerCase() : '',   // dia de visita escolhido ('' = hoje)
+    semMeta: P.CAD_DIA === CAD_HJ ? 'sem meta do dia · ' + (P.DIA_SEMANA || '').toLowerCase() : '',   // hoje não é dia útil
     dia: dataCart ? `${dataCart}${P.DIA_SEMANA ? ' · ' + P.DIA_SEMANA : ''}` : `Dia útil ${P.DIA_HOJE} de ${T}`,
     pessoas: [['Consultor', cadNomeCurto(nodo.consultor)], ['Supervisor', cadNomeCurto((P.NOME_SUPERVISOR || {})[sv])],
       ...(P.GERENTE_NOMES && P.GERENTE_NOMES[gc] ? [['Gerente', cadNomeCurto(P.GERENTE_NOMES[gc])]] : [])],
@@ -434,7 +436,7 @@ const CV = (()=>{
   const VDZ_F = `<span class="cadCvF cadCvPositivar cadCvVdzF" title="cliente na Venda Zero">${CAD_CV_VDZ}</span>`;
   const VDZ_M = `<span class="cadCvVdz" title="cliente na Venda Zero">• <u>${CAD_CV_VDZ}</u></span> `;
   function clienteHtml(c, mista, verso){
-    const vend = c.vender == null ? `<span class="cadCvNada">${esc(CAD_CV_SEM_META_DIA)}</span>`
+    const vend = c.vender == null ? `<span class="cadCvNada">${esc(c.semMeta)}</span>`
       : c.vender.map(formaV).join('');
     const posi = c.positivar.map(formaP).join('') + (c.vdz ? VDZ_F : '');
     const [a, b] = mista ? [vend, posi] : [posi, vend];
@@ -450,7 +452,7 @@ const CV = (()=>{
     const corpo = !f.disponivel ? `<p class="cadCvIndisp">${esc(CAD_CV_SEM_CARTEIRA)}</p>`
       : clientes.map(c => clienteHtml(c, f.mista, f.verso)).join('');
     return `<div class="cadCvCart"${col ? ` data-col="${col}"` : ''}>` +
-      `<h4 class="cadCvTit">Carteira de clientes · o que falta ${f.cab.visita ? 'na visita de ' + esc(f.cab.visita) : 'hoje'}</h4>${corpo}</div>`;
+      `<h4 class="cadCvTit">Carteira de clientes · o que falta ${f.cab.visita ? 'na visita de ' + esc(f.cab.visita) : 'hoje'}${f.cab.semMeta ? ' · ' + esc(f.cab.semMeta) : ''}</h4>${corpo}</div>`;
   }
   function rodapeHtml(f){
     const r = f.rod;

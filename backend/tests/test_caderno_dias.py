@@ -60,6 +60,7 @@ def payload(fech=False):
     return {"MES_LABEL": "Dezembro/26", "DATA_ONTEM": "2026-12-18", "DIA_SEMANA": "Sábado", "FECHAMENTO": fech,
             "DIAS": ["Seg", "Seg - Qui", "Ter", "", "Seg - Ter - Qua - Qui - Sex"],
             "VIRTUAIS_ROTAS": ["G1-EV"], "DATA": {"G1": {"SV.G1.1": {"111": {}}, "SV.G1.EV": {"G1-EV": {}}}},
+            "CLIENTES_HOJE": {"111": [[2, "B", 0, 1, 1], [4, "D", 0, 3, 1]]},
             "CLIENT_ROSTER": {"111": [[1, "A", 0, 0, 0], [2, "B", 0, 1, 0], [3, "C", 0, 2, 0], [4, "D", 0, 3, 0],
                                       [5, "E", 0, 4, 0]]}}
 
@@ -101,9 +102,11 @@ class TestGerar(unittest.TestCase):
         self.assertEqual((gravados, avisos), (["dias_G1.json"], []))
         self.assertEqual([d[k] for k in CD.CARIMBO], ["Dezembro/26", "2026-12-18", "Sábado"])
         r = d["ROTAS"]["111"]
-        self.assertEqual(set(r), {"1", "2", "3", "5"})                    # sem dia de visita: fora
+        self.assertEqual(set(r), {"1", "2", "3", "4", "5"})               # 4 só tem a visita de hoje
+        self.assertEqual(r["4"], [0, None, {"Hj": None}])
         self.assertEqual(r["1"], [1 << 0, 1, {"Seg": [[REF, 5.4]]}])
-        self.assertEqual(r["2"], [1 << CC.POS_COB[CC.B2B], 0, {"Seg": [[REF, 3.0]], "Qui": [[REF, 7.0]]}])
+        self.assertEqual(r["2"], [1 << CC.POS_COB[CC.B2B], 0, {"Seg": [[REF, 3.0]], "Qui": [[REF, 7.0]],
+                                                                 "Hj": None}])
         self.assertEqual(r["3"], [0, None, {"Ter": []}])                  # com o dado e sem meta: nada a vender
         self.assertIsNone(r["5"][2]["Sex"])                               # sem data no mês: null, nunca []
         self.assertEqual(d["METAS"]["111"]["Seg"][REF], 10.0)
@@ -113,6 +116,30 @@ class TestGerar(unittest.TestCase):
         for sel, f in cons.filtros:
             self.assertNotIn(CM.DATA, sel)
             self.assertEqual(f"contains({M.COL_DIA_VISITA_VENDA}," in f, CM.CLIENTE in sel)
+
+    def test_dia_nao_util_traz_os_clientes_de_hoje_sem_meta_do_dia(self):
+        """Sábado: os clientes do CLIENTES_HOJE (nunca os da próxima visita) e nenhuma meta de outro dia."""
+        cons = Cons(DADOS)
+        _, d = self._gera(cons)
+        self.assertEqual(d["DIAS"]["Hj"], "2026-12-19")
+        hj = {pv: x[2]["Hj"] for pv, x in d["ROTAS"]["111"].items() if "Hj" in x[2]}
+        self.assertEqual(hj, {"2": None, "4": None})
+        self.assertNotIn("Hj", d["METAS"]["111"])
+        self.assertFalse([f for _, f in cons.filtros if "2026-12-19" in f or "'Sab'" in f])
+
+    def test_dia_util_sem_o_dia_de_hoje_a_parte(self):
+        cons = Cons({**DADOS, "2026-12-18": ({1: 1}, {"111": 1})})
+        _, d = self._gera(cons, f=fontes(cal(date(2026, 12, 18))))
+        self.assertNotIn("Hj", d["DIAS"])
+        self.assertFalse([x for x in d["ROTAS"]["111"].values() if "Hj" in x[2]])
+
+    def test_falha_nao_mantem_publicado_sem_o_dia_de_hoje(self):
+        _, d = self._gera(Cons(DADOS))
+        del d["DIAS"]["Hj"]
+        (self.dir / "gc" / "dias_G1.json").write_text(json.dumps(d), encoding="utf-8")
+        (gravados, _), novo = self._gera(Cons(DADOS, falha=("2026-12-24",)))
+        self.assertEqual(gravados, ["dias_G1.json"])
+        self.assertIn("Hj", novo["DIAS"])
 
     def test_falha_mantem_o_publicado_do_mesmo_dia(self):
         _, bom = self._gera(Cons(DADOS))

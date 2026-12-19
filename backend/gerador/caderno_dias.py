@@ -18,6 +18,13 @@ Forma (tudo na ordem do payload):
    ROTAS: {rota: {pv: [cobertos, b2b, {Seg: vender, ...}]}}}   só os dias de visita do cliente; `vender` como na
                                             CADERNO_CLIENTES (null = a meta daquele dia não veio, nunca 0 no lugar).
 
+Em dia NÃO útil (sábado, domingo, feriado) entra ainda o dia de HOJE, com a chave fixa `HOJE_NAO_UTIL` ('Hj', para não
+colidir com a "Sex" da semana seguinte num feriado): DIAS['Hj'] = hoje.
+Os clientes são os do CLIENTES_HOJE do payload (VISITA_HOJE do SAP), nunca os da próxima visita (correção de 19/12/2026,
+pedida pelo Fernandes: no sábado com antecipação, quem era da segunda passou para o sábado). Dia não útil NÃO tem meta do
+dia (decisão dele, 19/12/2026: "não pegar de outro dia de vendas"; no SAP ela vem zerada): VENDER e METAS do 'Hj' são null
+e nenhuma consulta a mais roda.
+
 Cliente do dia = o dia está no DIA_VISITA do cliente ("Seg - Qui" vale na Seg e na Qui), a regra das gavetas do painel.
 Conferido em 18/12/2026: a agenda de hoje (VISITA_HOJE) e os clientes com "Sex" são os mesmos 6.097; e a meta do dia
 por rota bate com o metaDia do payload nas 1.148 rotas x macro.
@@ -43,6 +50,7 @@ from .tipos import Calendario
 log = logging.getLogger(__name__)
 CM = M.ColMeta
 DIAS = ("Seg", "Ter", "Qua", "Qui", "Sex")      # weekday() 0..4
+HOJE_NAO_UTIL = "Hj"
 CARIMBO = ("MES_LABEL", "DATA_ONTEM", "DIA_SEMANA")
 PREFIXO = "dias"
 
@@ -125,6 +133,9 @@ def montar(payload: dict, d: cc.Dados, cal: Calendario, metas: dict[str, tuple[d
     """{gerência: conteúdo do arquivo dela}. Puro: payload já montado + cobertos/B2B da rodada + metas das datas."""
     dias_tab, escondidas = payload["DIAS"], set(payload["VIRTUAIS_ROTAS"])
     quando = {n: (x.isoformat() if x else None) for n, x in datas(cal).items()}
+    hoje = not cal.hoje_util
+    if hoje:
+        quando[HOJE_NAO_UTIL] = cal.hoje.isoformat()
     do_dia = {n: cc.Dados(meta_dia=cli) for n, (cli, _) in metas.items()}
     out: dict[str, dict] = {}
     for gc, por_sv in payload["DATA"].items():
@@ -134,9 +145,11 @@ def montar(payload: dict, d: cc.Dados, cal: Calendario, metas: dict[str, tuple[d
                            for n, (_, por) in metas.items()}
             if r in escondidas:
                 continue
-            linhas = {}
+            linhas, agenda = {}, {c[0] for c in payload["CLIENTES_HOJE"].get(r) or []} if hoje else set()
             for c in payload["CLIENT_ROSTER"].get(r) or []:
                 visita = [n for n in DIAS if n in dias_tab[c[3]]]
+                if c[0] in agenda:
+                    visita.append(HOJE_NAO_UTIL)
                 if visita:
                     linhas[str(c[0])] = [cc._cobertos(d, c[0]), d.digitalizado.get(c[0]) if d.com_digitalizado else None,
                                          {n: cc._vender(do_dia[n], c[0], gc) if n in do_dia else None for n in visita}]
@@ -161,7 +174,7 @@ def gerar(cons: Consulta, f, payload: dict, destino: Path, limite_s: float | Non
         caminho = destino / "gc" / arquivo(gc)
         if falhou:
             velho = saida.ler(caminho)
-            if velho and all(velho.get(k) == obj[k] for k in CARIMBO):
+            if velho and all(velho.get(k) == obj[k] for k in (*CARIMBO, "DIAS")):
                 continue        # o publicado é desta mesma data e está completo (ou tão incompleto quanto)
         if saida.gravar(caminho, obj):
             gravados.append(caminho.name)
