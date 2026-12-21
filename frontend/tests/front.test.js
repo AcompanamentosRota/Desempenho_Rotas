@@ -531,6 +531,13 @@ const semSegmento = t => { const r = String(t).replace(/"escopos": \{[^}]*\}/, '
   assert.notEqual(r, String(t), 'caderno_planilha.js sem "escopos"'); return r; };
 const SEM_SEG = {'/js/caderno_planilha.js': semSegmento};
 let TROCA_PADRAO = {};
+/* O card do Del Valle Frut (volume extra da G2) saiu do painel em 21/12/2026 (pedido do Fernandes: "ficam somente os
+   macros"). Os antes x depois contra fronts de antes disso servem o app.js deles sem os extras (volExtras vazio: sem o card,
+   sem a cascata, sem o botão Clientes e sem o 6º quadrinho da busca), para comparar só o que cada etapa mudou. Só o app.js
+   antigo é tocado: ele é reconhecido pela linha dos extras no cardsDaAba, que o atual não tem. */
+const DV_ANTIGO = "const extras = (aba==='VOLUME'";
+const semDvAntigo = corpo => { const t = String(corpo); return t.includes(DV_ANTIGO)
+  ? t.replace('const volExtras = () => Object.keys((P && P.VOLUME_EXTRA) || {});', 'const volExtras = () => [];') : corpo; };
 const comTrocaPadrao = troca => { before(() => { TROCA_PADRAO = troca; }); after(() => { TROCA_PADRAO = {}; }); };
 async function abre(nome, {armazenado = {}, largura = 1200, altura = 1000, entrar = 'gc', busca = '', fuso, antes,
                            troca = {}, toque = false, aba = 'ICS_GC', liberadas = null, nomes = {}, onlineCru = false,
@@ -561,6 +568,8 @@ async function abre(nome, {armazenado = {}, largura = 1200, altura = 1000, entra
     // as reais; e as gerências liberadas na entrada de `liberadas`
     // e a barra do Resumo de vendas de antes no fim das abas (`rsbox`, padrão true; 'config' = a do config.js)
     if(url.pathname === '/js/config.js') corpo = trocaRsBox(trocaHashBo(trocaNomes(trocaLiberadas(trocaHash(corpo), liberadas), nomes)), rsbox);
+    // front ANTIGO dos antes x depois (app.js de um commit de antes de 21/12/2026): sem o card do Del Valle Frut, que saiu
+    if(url.pathname === '/js/app.js') corpo = semDvAntigo(corpo);
     rota.fulfill({status: 200, contentType: TIPOS[path.extname(arq)] || 'application/octet-stream', body: corpo});
   });
   // bibliotecas do PDF (CDN) não são usadas nos testes
@@ -883,22 +892,32 @@ describe('Parte B — Neutraliza e virtuais por rota, ocultas, AT e Del Valle Fr
     await ctx.close();
   });
 
-  test('Del Valle Frut só na G2 e fora das somas dos macros', async () => {
+  /* 21/12/2026 (pedido do Fernandes): o card do Del Valle Frut SAIU do painel da G2, "ficam somente os macros"; o
+     indicador continua no payload (nó da rota), só sem card, sem cascata, sem botão Clientes e sem quadrinho na busca */
+  test('Del Valle Frut: sem card na G2 (só os 5 macros) e fora das somas dos macros', async () => {
     const {page, ctx, erros} = await abre('normal');
+    for(const f of [{gc: 'G2'}, {gc: 'G2', sv: 'SV.G2.1'}, {gc: 'G2', sv: 'SV.G2.1', rota: 'G211'}]){
+      await filtra(page, {...f, aba: 'VOLUME'});
+      const ks = await page.$$eval('#lista .ind[data-k]', t => t.map(x => x.dataset.k));
+      const vol = await page.evaluate(() => GROUPS.VOLUME);
+      assert.ok(ks.length > 0 && ks.every(k => vol.includes(k)), `${JSON.stringify(f)}: ${ks.join('|')}`);
+    }
+    assert.ok(await page.evaluate(() => !DATA.G2['SV.G2.1'].G211.indicators['VOL DEL VALLE FRUT'].unavailable),
+      'o sintético tem o dado: é o front que não mostra');
     await filtra(page, {gc: 'G2', aba: 'VOLUME'});
     const g2 = await page.$$eval('#lista .ind .tit', t => t.map(x => x.textContent));
-    assert.ok(g2.includes('Del Valle Frut'), g2.join('|'));
+    assert.ok(!g2.includes('Del Valle Frut'), g2.join('|'));
     await filtra(page, {gc: 'G1', aba: 'VOLUME'});
     const g1 = await page.$$eval('#lista .ind .tit', t => t.map(x => x.textContent));
     assert.ok(!g1.includes('Del Valle Frut'));
-    // busca de cliente da G2 na aba Volume: 6º quadrinho
+    // busca de cliente da G2 na aba Volume: só os 5 quadrinhos dos macros (o 6º, do Del Valle Frut, saiu)
     await filtra(page, {gc: 'G2', aba: 'VOLUME'});
     const pv = await page.evaluate(() => CLIENT_ROSTER['G211'][0][0]);
     await page.fill('#q', String(pv));
     await page.dispatchEvent('#q', 'input');
     const tiles = await page.$$eval('#cli .tileVol:not(.gdm) .t', t => t.map(x => x.textContent));
-    assert.equal(tiles.length, 6);
-    assert.equal(tiles[5], 'Del Valle Frut');
+    assert.equal(tiles.length, 5, tiles.join('|'));
+    assert.ok(!tiles.includes('Del Valle Frut'));
     const resumo = await page.evaluate(() => { RS.pinta(); return true; });
     assert.ok(resumo);
     assert.deepEqual(erros, []);
@@ -2792,10 +2811,11 @@ describe('Parte K — "Meta batida!"', {skip: pular}, () => {
     await ctx.close();
   });
 
-  test('Del Valle Frut e grupo; meta do dia > 0 (verde ao bater) e sem meta do dia como antes', async () => {
+  // (era o Del Valle Frut, que saiu do painel em 21/12/2026: a mesma regra num macro, Refrigerantes)
+  test('Macro e grupo; meta do dia > 0 (verde ao bater) e sem meta do dia como antes', async () => {
     const {page, ctx, erros} = await abre('normal', {entrar: {perfil: 'gc', gc: 'G2'}, antes: fixo()});
     await filtra(page, {aba: 'VOLUME'});
-    const dv = 'VOL DEL VALLE FRUT', k = 'VOL REFRIGERANTES';
+    const dv = 'VOL REFRIGERANTES', k = 'VOL REFRIGERANTES';
     const rotas = await page.evaluate(dv => rotasAtuais().filter(r => nodo('', r).indicators[dv]), dv);
     assert.ok(rotas.length >= 4);
     await poeMetaDia(page, dv, Object.fromEntries(rotas.map(r => [r, 0])));
@@ -7951,7 +7971,7 @@ describe('Parte AA — rótulo "Novos Negócios" do volume, aba por perfil e not
               b.real = b.meta * f / 3; if(b.tendencia != null) b.tendencia = b.meta * f; } render(); }, [ROT.K_NOVOS, fator]);
           const cs = await page.evaluate(ROT.CARDS_VOLUME_PAGINA, ROT.K_NOVOS), onde = `${c.nome} ${largura} fator ${fator}`;
           const vol = cs.filter(x => x.vol), nn = vol.find(x => x.k === ROT.K_NOVOS);
-          // os 5 macros (na G2 também o Del Valle Frut, sem a linha)
+          // os 5 macros (o Del Valle Frut da G2 saiu em 21/12/2026)
           for(const k of VOL_AA) assert.ok(vol.some(x => x.k === k), `${onde}: card ${k}`);
           assert.ok(nn, `${onde}: card ${ROT.NOVOS}`);
           assert.deepEqual([nn.tit, nn.sub, nn.sVisivel, nn.sDepois], [ROT.NOVOS, ROT.SUB, true, true], onde);
@@ -9995,7 +10015,7 @@ describe('Parte AH — botão "Clientes" por agrupador, com busca', {skip: pular
       assert.deepEqual(e.ks.map(x => x[1]), esp.rot, `${ab}: rótulos`);
       assert.deepEqual(e.ks.map(x => x[2]), esp.ks.map((k, i) => String(i === 0)), `${ab}: o 1º marcado`);
       assert.deepEqual([e.aberta, e.tit, e.sub, e.q], [true, esp.tit, esp.sub, ''], ab);
-      if(ab === 'VOLUME') assert.ok(esp.ks.includes('VOL DEL VALLE FRUT'), 'Del Valle Frut na G2, como no card');
+      if(ab === 'VOLUME') assert.ok(!esp.ks.includes('VOL DEL VALLE FRUT'), 'Del Valle Frut fora da G2, como o card');
       if(ab === 'ICS_GC') assert.ok(esp.ks.includes('VENDAZERO'), 'Venda Zero no ICS GC');
       // a busca: arredondada, com a lupa, type=search, placeholder e aria-label
       const b = await page.evaluate(() => { const i = document.getElementById('cliQ');

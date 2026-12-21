@@ -1458,9 +1458,11 @@ Karen: **online cujo dia de trabalho não é o de hoje é tratado como "sem onli
   escopo, só as unidades do segmento escolhido entram no ranking do painel. A **AT** (segmentada) nunca é apontada
   no ICS GC nem no Ritmo; em Novos Negócios ela tem itens de cobertura da segmentada com meta (Campari, Aperol, Dreher)
   e continua no ranking como as outras (hoje, no ritmo). As Prioridades de hoje não mudam.
-- **Del Valle Frut** (agrupador "Del Valle Frut"): card de volume só na G2 (inclusive por supervisor e rota), com
-  as mesmas regras de volume e nunca somado aos 5 agrupadores; fora do Resumo e da Diretoria. Sem META_VOLUME
-  nem META_NEG do agrupador na G2, o card não aparece e o gerador avisa no log.
+- **Del Valle Frut** (agrupador "Del Valle Frut"): **sem card no painel desde 21/12/2026** (pedido do Fernandes: na
+  aba Volume da G2 "ficam somente os macros"). O gerador continua calculando o indicador só na G2 (mesmas regras de
+  volume, nunca somado aos 5 agrupadores) e ele segue no payload, mas o front não mostra card, cascata, botão
+  Clientes nem o 6º quadrinho da busca de cliente. O item DEL VALLE FRUT da planilha (chave `CADERNO_ITENS`) continua
+  no Caderno de Vendas e nas abas de incentivo, como antes.
 - **Desempenho GDM** (busca de cliente, aba Volume): Real = faturado do mês + online de hoje em Refrigerantes,
   Água Mineral, Sucos, Ades e Powerade; Meta = META_EQPTO das geladeiras Total Ko. Tag e cor pela situação da
   geladeira (GIRO_STATUS_MES_ATUAL): Giro Zero = vermelho "Venda Zero · x geladeira(s)"; Baixo Giro = amarelo;

@@ -95,6 +95,11 @@ const ESCALA_PC_CSS = (() => { const css = fs.readFileSync(path.join(FRONT, 'css
   const i = css.indexOf('/* ---------- PC mais compacto'), j = css.indexOf('/* fim do PC mais compacto');
   return i >= 0 && j > i ? css.slice(i, j) : ''; })();
 // tema = fundo da entrada guardado ('preta' | 'branca'; sem ele, o padrão); troca = {'/js/app.js': () => texto} (front antigo)
+/* O card do Del Valle Frut (volume extra da G2) saiu do painel em 21/12/2026 (pedido do Fernandes): o app.js de um front
+   de antes disso (reconhecido pela linha dos extras no cardsDaAba, que o atual não tem) é servido sem os extras, para os
+   antes x depois compararem só o que cada etapa mudou. O mesmo do front.test.js. */
+const semDvAntigo = corpo => { const t = String(corpo); return t.includes("const extras = (aba==='VOLUME'")
+  ? t.replace('const volExtras = () => Object.keys((P && P.VOLUME_EXTRA) || {});', 'const volExtras = () => [];') : corpo; };
 async function abre(largura = 1440, tema, troca = {}, {rsbox = true, altura = 1000} = {}){
   troca = comMoldePreMapa(troca);
   if(troca['/css/app.css']){ const css = troca['/css/app.css']; troca = {...troca, '/css/app.css': () => String(css()) + '\n' + ESCALA_PC_CSS}; }
@@ -118,6 +123,8 @@ async function abre(largura = 1440, tema, troca = {}, {rsbox = true, altura = 10
     // senha da Diretoria: hashes de teste; e todas as gerências liberadas na entrada (senha_teste.js)
     // e a barra do Resumo de vendas de antes (rsbox: true = como os blocos antigos; 'config' = a do config.js)
     if(url.pathname === '/js/config.js') body = trocaRsBox(trocaHashBo(trocaNomes(trocaLiberadas(trocaHash(body)))), rsbox);
+    // app.js de um front de antes de 21/12/2026 (antes x depois): sem o card do Del Valle Frut, que saiu do painel
+    if(url.pathname === '/js/app.js') body = semDvAntigo(body);
     rota.fulfill({status: 200, contentType: TIPOS[path.extname(arq)] || 'application/octet-stream', body});
   });
   await page.route(/cdnjs\.cloudflare\.com/, r => r.abort());

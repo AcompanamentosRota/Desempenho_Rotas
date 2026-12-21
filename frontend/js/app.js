@@ -618,12 +618,12 @@ function saiAnalises(){
 
 // cards da aba (fora da Executiva e do Todos a Bordo), na ordem da aba. Imperdoáveis ainda não tem fonte: o card
 // "indisponível" fica oculto até o dado existir; a Venda Zero não vale para a Neutraliza: sem card quando o filtro só tem
-// rotas Neutraliza; volume extra (Del Valle Frut): card só na aba Volume e só quando as rotas do filtro trazem o dado
+// rotas Neutraliza. Volume extra (Del Valle Frut, só na G2): SEM card desde 21/12/2026 (pedido do Fernandes: "ficam
+// somente os macros"); o indicador continua no payload e o item DEL VALLE FRUT da planilha segue no Caderno e na Prêmia
 function cardsDaAba(rotas, ind){
   const soNeutra = rotas.length>0 && rotas.every(ehNeutraliza);
   const oculta = k => (k==='IMPERDOAVEIS' && (!ind[k] || ind[k].unavailable)) || (k==='VENDAZERO' && soNeutra);
-  const extras = (aba==='VOLUME' && sel.modo!=='dir') ? volExtras().filter(k=>ind[k] && !ind[k].unavailable) : [];
-  return [...GROUPS[aba].filter(k=>!oculta(k)), ...extras];
+  return GROUPS[aba].filter(k=>!oculta(k));
 }
 // cards do ICS GC e de Novos Negócios com a planilha (itensAba): os do painel pelo linha() de sempre (com as rotas do
 // segmento do item; ICS GC = todas) e os da chave CADERNO_ITENS pelo cardPb; Imperdoáveis e Venda Zero pela regra acima
@@ -4346,7 +4346,8 @@ function buscaCliente(){
   let chips;
   if(aba==='VOLUME'){
     // Volume não tem cobertura binária: usa a barra de status de meta por cliente (VOLUME_CLIENTE + online de hoje)
-    chips = volDaRota(rota).map((k,i)=> tileVolume(k, blocoVolCliente(rota, achado[0], i, k))).join('')
+    // só os 5 macros (o Del Valle Frut da G2 saiu com o card, 21/12/2026); o índice i continua o do VOLUME_CLIENTE
+    chips = volDaRota(rota).map((k,i)=> GROUPS.VOLUME.includes(k) ? tileVolume(k, blocoVolCliente(rota, achado[0], i, k)) : '').join('')
       + tileGdm(gdmCliente(rota, achado[0]));
   } else {
     chips = grupo.map(k=>{
@@ -4392,7 +4393,7 @@ function renderRede(rede){
   const grupo = grupoBusca();
   let chips;
   if(aba==='VOLUME'){
-    const ks = [...grupo, ...volExtras().filter(k=>rotasUnicas.some(r=>volDaRota(r).includes(k)))];
+    const ks = grupo;   // só os 5 macros (sem o Del Valle Frut, 21/12/2026)
     chips = ks.map(k=>{
       let metaSum=0, realSum=0, temMeta=false;
       membros.forEach(([r,cid])=>{
