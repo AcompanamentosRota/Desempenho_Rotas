@@ -883,7 +883,9 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   Outras rotas fora do painel (SV.BL.*, APE...) continuam fora (em 20/10 não tinham diferença contra o SAC).
   Neutraliza já entrava inteira no total da gerência e da Diretoria (volume e cobertura; conferido em 26/10).
 - **Del Valle Frut** (`M.VOLUME_EXTRA`: `VOL DEL VALLE FRUT`, agrupador oficial "Del Valle Frut", conferido em 19/10/2026
-  nas 18 rotas da G2; "Dv Frut" tem os mesmos números mas não é o oficial; só G2): todas as regras de volume; fora de
+  nas 18 rotas da G2; "Dv Frut" tem os mesmos números mas não é o oficial; só G2; **sem card no painel desde
+  21/12/2026**, pedido do Fernandes, "ficam somente os macros": `cardsDaAba` não acrescenta mais os extras e a busca
+  de cliente mostra só os 5 quadrinhos; o nó continua no payload): todas as regras de volume; fora de
   `GROUPS`/`COV_GRUPO`/`INDICADORES_VOLUME` (nunca somado aos 5 macros; fora do Resumo, da Diretoria, do ritmo de
   coberturas e do "puxa a média"); nó do indicador e 6º bloco do `VOLUME_CLIENTE` só nas rotas com o dado. Sem
   META_VOLUME nem META_NEG na G2: indicador indisponível (sem card) e aviso no log. Rótulo do extra: `VOLUME_EXTRA[k]
