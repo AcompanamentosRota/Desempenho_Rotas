@@ -1317,7 +1317,10 @@ Karen: **online cujo dia de trabalho não é o de hoje é tratado como "sem onli
   depois do Todos a Bordo, com o mesmo desenho. Itens = os do programa **PREMIA BAND** da planilha de segmentação
   (`caderno_planilha_cv.js`, cargo CONSULTOR, e `caderno_planilha.js`, cargo SUPERVISOR: listas iguais; o GERENTE
   COMERCIAL não tem o programa), na ordem da planilha, um card por par (fonte, chave): B2B · clientes, B2B · faturamento
-  (R$), Sprite Individual, KS TT, Powerade, Sucos, Artd KO, Refri SS e Refri Sabores Zero. **Nenhuma conta nova**:
+  (R$), Sprite Individual, KS TT, Powerade, Sucos, Artd KO, Refri SS e Refri Sabores Zero. **Sucos (volume) vale também
+  na MISTA** desde 21/12/2026 (pedido do Fernandes: é pilar da mista na gerência, na supervisão e na rota; linha
+  acrescentada à mão nas duas planilhas, no fim do bloco da Prêmia Band, e que precisa entrar na planilha de origem):
+  a mista fica com B2B · clientes, B2B · faturamento, Sprite Individual, KS TT e Sucos. **Nenhuma conta nova**:
   - **KS TT** é o MESMO card do ICS GC (`linha()`, com online, oportunidades, cascata até os clientes e o botão
     Clientes).
   - Os outros vêm da chave `CADERNO_ITENS` (posição sempre pelo NOME em `IND_VOL`/`IND_COB`/`IND_FAT`): a soma das

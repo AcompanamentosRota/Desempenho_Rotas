@@ -7,7 +7,9 @@
    Decisões aplicadas: VENDA ZERO (Reversão) fora (R-BO-12 f); Cokenet com página (KO 26/11; segmento null na
    planilha); Neutraliza e virtuais sem página; EISENBAHN 600ML (Todos a Bordo, MISTA) acrescentada como no PR #71
    (KO 30/11) — a mesma linha precisa entrar na planilha de origem. As 8 linhas de cargo TODOS ficam no
-   caderno_planilha.js e valem também para o consultor. */
+   caderno_planilha.js e valem também para o consultor.
+   SUCOS (VOLUME, PREMIA BAND, MISTA) acrescentada À MÃO em 21/12/2026 (pedido do Fernandes: pilar da mista), no fim do bloco da
+   Prêmia Band (a ordem da segmentada não muda); a mesma linha precisa entrar na planilha de origem. */
 const CAD_PLANILHA_CV = Object.freeze({
  "versao": "Segmentacao_e_Itens_atualizada_26-11.xlsx (abas Itens e Escopos, cargo CONSULTOR), gerado em 02/12/2026",
  "escoposRota": {
@@ -1271,6 +1273,15 @@ const CAD_PLANILHA_CV = Object.freeze({
    "programa": "PREMIA BAND",
    "cargo": "CONSULTOR",
    "segmento": "SEGMENTADA"
+  },
+  {
+   "item": "SUCOS",
+   "tipo": "VOLUME",
+   "fonte": "itv",
+   "chave": "SUCOS",
+   "programa": "PREMIA BAND",
+   "cargo": "CONSULTOR",
+   "segmento": "MISTA"
   },
   {
    "item": "PERFETTI TT",
