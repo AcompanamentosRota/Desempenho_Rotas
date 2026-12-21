@@ -10,7 +10,13 @@
    cobertura do ICS GC — então o Eisenbahn 600ml do Todos a Bordo não aparecia em folha nenhuma.
    **A MESMA LINHA PRECISA ENTRAR NA PLANILHA DE ORIGEM**, senão a próxima regeneração deste arquivo derruba o
    cartão de novo. (Dúvida em aberto para a Karen: a linha `EISENBAHN` do bloco Todos a Bordo deveria apontar para
-   a chave do 600ml em vez da do ICS GC? Hoje ela faz o cartão EISENBAHN do ICS carregar os dois selos.) */
+   a chave do 600ml em vez da do ICS GC? Hoje ela faz o cartão EISENBAHN do ICS carregar os dois selos.)
+
+   MAIS UMA LINHA ACRESCENTADA À MÃO em 21/12/2026, pedido do Fernandes ("no acompanhamento do Prêmia Band ajuste o
+   volume de sucos para a SV/RT mista, pois é pilar deles"; "gerente também"): `SUCOS` -> chave `SUCOS`, VOLUME,
+   PREMIA BAND, segmento MISTA, cargo SUPERVISOR (a mesma no caderno_planilha_cv.js, cargo CONSULTOR), no fim do bloco da
+   Prêmia Band (depois do REFRI SABORES ZERO: a ordem dos cards da segmentada não muda). A aba Prêmia Band segue o segmento das rotas, então a gerência mista ganha o card também.
+   **A MESMA LINHA PRECISA ENTRAR NA PLANILHA DE ORIGEM**, senão a próxima regeneração derruba o card. */
 const CAD_PLANILHA = Object.freeze({
  "versao": "Segmentacao_e_Itens_atualizada_26-11.xlsx (aba Itens e Escopos), gerado em 30/11/2026",
  "ordemProgramas": [
@@ -386,6 +392,15 @@ const CAD_PLANILHA = Object.freeze({
    "programa": "PREMIA BAND",
    "cargo": "SUPERVISOR",
    "segmento": "SEGMENTADA"
+  },
+  {
+   "item": "SUCOS",
+   "tipo": "VOLUME",
+   "fonte": "itv",
+   "chave": "SUCOS",
+   "programa": "PREMIA BAND",
+   "cargo": "SUPERVISOR",
+   "segmento": "MISTA"
   },
   {
    "item": "PERFETTI TT",

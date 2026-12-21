@@ -1666,7 +1666,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
 - **Aba Prêmia Band (09/12/2026; chave `PREMIA`, `CONFIG.PREMIA_ATIVO`; proposta R-INC-05; README, "Aba Prêmia Band";
   só front, `app.js` seção "aba Prêmia Band")**: depois do Todos a Bordo (`index.html`: só o botão da aba). Itens =
   programa PREMIA BAND da planilha (`itensPremia()`: `CAD_PLANILHA_CV` cargo CONSULTOR + `CAD_PLANILHA` cargo SUPERVISOR,
-  listas iguais; o GERENTE COMERCIAL não tem), na ordem da planilha, um card por (fonte, chave): key = a chave no 'ind'
+  listas iguais; o GERENTE COMERCIAL não tem; SUCOS de volume na MISTA acrescentado à mão em 21/12/2026, pedido do
+  Fernandes, e a gerência mista o mostra pelo segmento das rotas), na ordem da planilha, um card por (fonte, chave): key = a chave no 'ind'
   (KS TT) e `PB <fonte> <chave>` nos outros. KS TT = o card do ICS (`linha()`, cascata `abreIndicador`, Clientes e busca
   só com ele: `itensPremiaCli`). Itens da `CADERNO_ITENS` (`nosPb` monta nós por rota com os pares não nulos, sempre pelo
   NOME; `bPb` = `NUCLEO.agrega` com um `GROUPS` próprio, volume em VOLUME e cobertura/faturamento em ICS_GC, e
