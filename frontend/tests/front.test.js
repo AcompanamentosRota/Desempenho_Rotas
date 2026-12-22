@@ -2535,19 +2535,19 @@ describe('Parte I — grupos: acesso guardado, virada diária e link do Resumo',
   });
 });
 
-/* ---------- Parte Y — entrada com logos (Etapa 7): Coca-Cola Bandeirantes | linha vermelha | elmo com "Comercial
-   Bandeirantes", uma versão de cada imagem para cada fundo (data-tema = o tema da entrada; o CSS mostra só a do fundo
+/* ---------- Parte Y — entrada com logos (Etapa 7): Coca-Cola Bandeirantes | linha vermelha | logo do painel (o
+   Medidor, no lugar do elmo desde 22/12/2026), uma versão de cada imagem para cada fundo (data-tema = o tema da entrada; o CSS mostra só a do fundo
    atual). O comportamento da entrada não muda (Partes D e I). ---------- */
-const LOGOS = {preta: ['coca-bandeirantes-fundo-escuro.png', 'elmo-branco.png'],
-               branca: ['coca-bandeirantes-fundo-claro.png', 'elmo-preto.png']};
-// imagens, linha, texto e posições da faixa das logos (só o que está visível)
+const LOGOS = {preta: ['coca-bandeirantes-fundo-escuro.png', 'logo-fundo-escuro.png'],
+               branca: ['coca-bandeirantes-fundo-claro.png', 'logo-fundo-claro.png']};
+// imagens, linha e posições da faixa das logos (só o que está visível)
 const leLogos = page => page.evaluate(() => {
   const ent = document.getElementById('entrada');
   const vis = el => el.getClientRects().length > 0;
   const caixa = el => { const b = el.getBoundingClientRect(); return {l: b.left, r: b.right, t: b.top, b: b.bottom, w: b.width, h: b.height}; };
   const ref = v => { const s = document.createElement('span'); s.style.color = `var(${v})`; document.body.appendChild(s);
     const c = getComputedStyle(s).color; s.remove(); return c; };
-  const txt = ent.querySelector('.entElmoTxt'), cs = getComputedStyle(txt), sep = ent.querySelector('.entSep');
+  const sep = ent.querySelector('.entSep');
   return {
     tema: ent.classList.contains('branca') ? 'branca' : 'preta',
     imgs: [...ent.querySelectorAll('.entLogos img')].filter(vis).map(i => ({arq: new URL(i.currentSrc).pathname,
@@ -2556,19 +2556,15 @@ const leLogos = page => page.evaluate(() => {
     ocultas: [...ent.querySelectorAll('.entLogos img')].filter(i => !vis(i)).map(i => [i.dataset.tema, getComputedStyle(i).display]),
     sep: {...caixa(sep), larg: getComputedStyle(sep).width, cor: getComputedStyle(sep).backgroundColor, vermelho: ref('--vermelho'),
           aria: sep.getAttribute('aria-hidden')},
-    elmo: {...caixa(ent.querySelector('.entElmo')), role: ent.querySelector('.entElmo').getAttribute('role'),
-           label: ent.querySelector('.entElmo').getAttribute('aria-label')},
-    txt: {...caixa(txt), linhas: txt.innerText.split('\n'), cor: cs.color, preto: ref('--preto'), fam: cs.fontFamily,
-          peso: cs.fontWeight, tam: cs.fontSize, lh: cs.lineHeight, ls: cs.letterSpacing, alinh: cs.textAlign},
     h1: caixa(ent.querySelector('h1')), botoes: caixa(document.getElementById('entBotoes')),
     tela: [innerWidth, innerHeight], rolagem: [document.documentElement.scrollWidth, document.documentElement.clientWidth,
       ent.scrollWidth, ent.clientWidth],
-    marcaAntiga: ent.querySelectorAll('.entMarca').length,
+    marcaAntiga: ent.querySelectorAll('.entMarca, .entElmo, .entElmoTxt').length,
   };
 });
 
 describe('Parte Y — entrada com logos (Etapa 7)', {skip: pular}, () => {
-  test('imagens certas em cada fundo (arquivo, carregada), alt e aria; o sol/lua troca as duas e a cor do texto', async () => {
+  test('imagens certas em cada fundo (arquivo, carregada), alt e aria; o sol/lua troca as duas', async () => {
     const pedidos = [];
     const {page, ctx, erros} = await abre('normal', {entrar: null, largura: 1440, antes: async p => p.on('request', r => pedidos.push(r.url()))});
     for(const [i, tema] of ['preta', 'branca', 'preta'].entries()){
@@ -2579,13 +2575,11 @@ describe('Parte Y — entrada com logos (Etapa 7)', {skip: pular}, () => {
       assert.equal(r.tema, tema);
       assert.deepEqual(r.imgs.map(i => i.arq), LOGOS[tema].map(a => `/assets/${a}`), `${tema}: imagens visíveis`);
       assert.ok(r.imgs.every(i => i.completa && i.nw > 0 && i.nh > 0 && i.tema === tema), `${tema}: carregadas`);
-      assert.deepEqual(r.imgs.map(i => [i.coca, i.alt]), [[true, 'Coca-Cola Bandeirantes'], [false, '']], 'alt da logo; elmo decorativo');
+      assert.deepEqual(r.imgs.map(i => [i.coca, i.alt]), [[true, 'Coca-Cola Bandeirantes'], [false, '']], 'alt da logo; a do painel é decorativa (o título vem logo abaixo)');
       assert.deepEqual(r.ocultas, [tema === 'preta' ? 'branca' : 'preta', tema === 'preta' ? 'branca' : 'preta'].map(t => [t, 'none']),
                        `${tema}: as do outro fundo ficam ocultas`);
-      assert.deepEqual([r.elmo.role, r.elmo.label], ['img', 'Comercial Bandeirantes']);
       assert.equal(r.sep.aria, 'true');
-      assert.equal(r.txt.cor, tema === 'preta' ? 'rgb(255, 255, 255)' : r.txt.preto, `${tema}: cor do texto`);
-      assert.equal(r.marcaAntiga, 0, 'sem a linha antiga (elmo pequeno + texto)');
+      assert.equal(r.marcaAntiga, 0, 'sem o elmo nem o texto dele');
     }
     // as quatro imagens vêm do próprio site (assets/), sem pedido para fora
     const pngs = pedidos.filter(u => /\.png$/.test(new URL(u).pathname)).map(u => new URL(u).pathname);
@@ -2594,8 +2588,8 @@ describe('Parte Y — entrada com logos (Etapa 7)', {skip: pular}, () => {
     for(const a of [...LOGOS.preta, ...LOGOS.branca]){
       const b = fs.readFileSync(path.join(FRONT, 'assets', a));
       assert.equal(b.subarray(1, 4).toString('latin1'), 'PNG', a);
-      // proporção dos originais do pacote (560x251 e 140x263), sem redimensionar
-      assert.deepEqual([b.readUInt32BE(16), b.readUInt32BE(20)], a.startsWith('coca') ? [560, 251] : [140, 263], a);
+      // tamanho dos arquivos: 560x251 (Coca-Cola Bandeirantes) e 336x288 (logo do painel)
+      assert.deepEqual([b.readUInt32BE(16), b.readUInt32BE(20)], a.startsWith('coca') ? [560, 251] : [336, 288], a);
     }
     // o fundo guardado (branca) já abre com as imagens do fundo branco
     const outra = await abre('normal', {entrar: null, armazenado: {drotas_entrada: 'branca'}});
@@ -2608,7 +2602,7 @@ describe('Parte Y — entrada com logos (Etapa 7)', {skip: pular}, () => {
   });
 
   for(const largura of [360, 390, 1440]){
-    test(`${largura} px: logos lado a lado sem distorção, linha vermelha, texto em duas linhas, tudo na tela, nos dois fundos`, async () => {
+    test(`${largura} px: logos lado a lado sem distorção, linha vermelha, tudo na tela, nos dois fundos`, async () => {
       const {page, ctx, erros} = await abre('normal', {entrar: null, largura, altura: largura < 1000 ? 844 : 900});
       await medidas(page);
       const pequena = largura <= 380;
@@ -2618,36 +2612,25 @@ describe('Parte Y — entrada com logos (Etapa 7)', {skip: pular}, () => {
           .filter(i => i.getClientRects().length).every(i => i.complete && i.naturalWidth > 0));
         await page.evaluate(() => document.fonts.ready);
         const r = await leLogos(page), onde = `${largura} ${tema}`;
-        const [coca, elmo] = r.imgs;
-        // altura pedida (62/40 px; 52/34 px em <= 380 px) e a proporção do arquivo (sem distorção)
+        const [coca, logo] = r.imgs;
+        // altura pedida (62/54 px; 52/46 px em <= 380 px) e a proporção do arquivo (sem distorção)
         assert.ok(Math.abs(coca.h - (pequena ? 52 : 62)) < .5, `${onde}: logo com ${coca.h} px`);
-        assert.ok(Math.abs(elmo.h - (pequena ? 34 : 40)) < .5, `${onde}: elmo com ${elmo.h} px`);
+        assert.ok(Math.abs(logo.h - (pequena ? 46 : 54)) < .5, `${onde}: logo do painel com ${logo.h} px`);
         for(const i of r.imgs) assert.ok(Math.abs((i.w / i.h) / (i.nw / i.nh) - 1) < .01, `${onde} ${i.arq}: ${i.w}x${i.h} de ${i.nw}x${i.nh}`);
-        // lado a lado: logo | linha | elmo, alinhados pelo meio, acima do título
-        assert.ok(coca.r <= r.sep.l && r.sep.r <= r.elmo.l, `${onde}: ordem ${coca.r} ${r.sep.l} ${r.sep.r} ${r.elmo.l}`);
+        // lado a lado: Coca-Cola | linha | logo do painel, alinhadas pelo meio, acima do título
+        assert.ok(coca.r <= r.sep.l && r.sep.r <= logo.l, `${onde}: ordem ${coca.r} ${r.sep.l} ${r.sep.r} ${logo.l}`);
         const meio = c => (c.t + c.b) / 2;
-        assert.ok(Math.abs(meio(coca) - meio(r.sep)) < 1.5 && Math.abs(meio(r.elmo) - meio(r.sep)) < 1.5, `${onde}: alinhamento vertical`);
-        assert.ok(Math.max(coca.b, r.sep.b, r.elmo.b) <= r.h1.t, `${onde}: acima de "Desempenho de Rotas"`);
-        assert.ok(Math.abs((coca.l + r.elmo.r) / 2 - (r.h1.l + r.h1.r) / 2) < 1.5, `${onde}: centralizadas como o título`);
+        assert.ok(Math.abs(meio(coca) - meio(r.sep)) < 1.5 && Math.abs(meio(logo) - meio(r.sep)) < 1.5, `${onde}: alinhamento vertical`);
+        assert.ok(Math.max(coca.b, r.sep.b, logo.b) <= r.h1.t, `${onde}: acima de "Desempenho de Rotas"`);
+        assert.ok(Math.abs((coca.l + logo.r) / 2 - (r.h1.l + r.h1.r) / 2) < 1.5, `${onde}: centralizadas como o título`);
         // linha vermelha fina: 1,5 px, --vermelho, ~64 px de altura
         assert.equal(r.sep.larg, '1.5px');
         assert.equal(r.sep.cor, r.sep.vermelho);
         assert.ok(Math.abs(r.sep.h - 64) < .5, `${onde}: linha com ${r.sep.h} px`);
-        // "COMERCIAL" / "BANDEIRANTES" embaixo do elmo, centralizado: Inter 800, 9,5 px, line-height 1.08, .015em
-        assert.deepEqual(r.txt.linhas, ['COMERCIAL', 'BANDEIRANTES'], onde);
-        assert.match(r.txt.fam, /^Inter,/);
-        assert.deepEqual([r.txt.peso, r.txt.tam, r.txt.alinh], ['800', '9.5px', 'center'], onde);
-        assert.ok(Math.abs(parseFloat(r.txt.lh) - 9.5 * 1.08) < .01, `${onde}: line-height ${r.txt.lh}`);
-        assert.ok(Math.abs(parseFloat(r.txt.ls) - 9.5 * .015) < .01, `${onde}: letter-spacing ${r.txt.ls}`);
-        assert.ok(r.txt.t >= elmo.b - .5 && Math.abs((r.txt.l + r.txt.r) / 2 - (elmo.l + elmo.r) / 2) < 1, `${onde}: texto embaixo do elmo`);
         // nada fora da tela, sem rolagem lateral e sem texto cortado
-        for(const c of [coca, elmo, r.sep, r.txt, r.h1, r.botoes]) assert.ok(c.l >= 0 && c.r <= r.tela[0], `${onde}: fora da tela`);
+        for(const c of [coca, logo, r.sep, r.h1, r.botoes]) assert.ok(c.l >= 0 && c.r <= r.tela[0], `${onde}: fora da tela`);
         assert.ok(r.rolagem[0] <= r.rolagem[1] && r.rolagem[2] <= r.rolagem[3], `${onde}: rolagem lateral ${r.rolagem}`);
         assert.deepEqual(await page.evaluate(() => __vis.estouros('#entrada')), [], onde);
-        // contraste do texto (AA 4,5:1) no fundo preto e no branco
-        const c = await page.evaluate(() => __vis.contrastes(['.entElmoTxt']));
-        assert.equal(c.length, 1);
-        assert.ok(c[0][2] >= 4.5, `${onde}: contraste ${c[0][2]}`);
       }
       assert.deepEqual(erros, []);
       await ctx.close();
@@ -3627,7 +3610,7 @@ describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
         await page.click('#btnResumo');
         if(await page.getAttribute('#rsOverlay [data-rsb="tab"]', 'aria-pressed') !== 'true') await page.click('#rsOverlay [data-rsb="tab"]');
       }
-      assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+      assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo`);
       for(const {page} of [novo, velho]) await page.click('#rsVoltar');
       // Painel de Ritmo: só dados reais do payload (nenhum caminho pelo rotasInc), páginas byte a byte
       const htmlPaginas = (page, e) => page.evaluate(e => { const m = montaRitmo(P, e);
@@ -3874,8 +3857,8 @@ describe('Parte M — visual', {skip: pular}, () => {
     };
     for(const tema of ['preta', 'branca']){
       if(tema === 'branca') await page.click('#btnTema');
-      // Etapa 7: a linha .entMarca virou as logos; o texto "Comercial Bandeirantes" é o .entElmoTxt
-      await baixos(['.entElmoTxt', '.entRod'], `entrada ${tema}`);
+      // o texto "Comercial Bandeirantes" saiu com o elmo (22/12/2026)
+      await baixos(['.entRod'], `entrada ${tema}`);
       await page.click('#entrada [data-perfil="sv"]');
       await baixos(['.entSub', '.entCab h2', '.entOpcoes button:not(:disabled)'], `caixa ${tema}`);
       await page.click('#entFechar');
@@ -4630,7 +4613,9 @@ describe('Parte O — números grandes no PDF do Resumo', {skip: pular}, () => {
        {skip: !CSS_ANTES && `sem o commit ${REF_RESUMO}`}, async () => {
     for(const largura of [390, 800, 1280, 1700]){
       const atual = await abre('grande', {entrar: 'dir', largura, altura: 900});
-      const velho = await abre('grande', {entrar: 'dir', largura, altura: 900, troca: {'/css/app.css': () => CSS_ANTES}});
+      // a única mudança autorizada: a imagem do cabeçalho (o elmo, 10,5 px, virou a logo do painel, 22 px; 22/12/2026)
+      const LOGO_RS = '\n.rs-marca img{width:22px;filter:none}';
+      const velho = await abre('grande', {entrar: 'dir', largura, altura: 900, troca: {'/css/app.css': () => CSS_ANTES + LOGO_RS}});
       for(const [nome, entrar] of ENTRADAS_RS){
         const fotos = [];
         for(const {page} of [atual, velho]){
@@ -7046,7 +7031,7 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
       }
       if(entrar.perfil !== 'rota'){
         // Resumo de vendas (a folha) e Painel de Ritmo (escopo e o modelo das páginas, só payload) iguais
-        const rs = async p => { await p.click('#btnResumo'); await p.waitForSelector('#rsFolha h2'); const h = await p.innerHTML('#rsFolha');
+        const rs = async p => { await p.click('#btnResumo'); await p.waitForSelector('#rsFolha h2'); const h = await rsHtml(p);
           await p.click('#rsVoltar'); return h; };
         assert.equal(...igualRotulo(await rs(novo.page), await rs(velho.page)), `${onde}: Resumo`);
         const rt = p => p.evaluate(() => JSON.stringify(montaRitmo(P, RT.escopoRitmo())));
@@ -7416,7 +7401,7 @@ describe('Parte X — gavetas com barra de dias (Etapa 6)', {skip: pular}, () =>
         assert.equal(...igualRotulo(await g(novo.page), await g(velho.page)), `${onde}: gaveta ${id}`);
       }
       if(entrar.perfil !== 'rota'){
-        const rs = async p => { await p.click('#btnResumo'); await p.waitForSelector('#rsFolha h2'); const h = await p.innerHTML('#rsFolha');
+        const rs = async p => { await p.click('#btnResumo'); await p.waitForSelector('#rsFolha h2'); const h = await rsHtml(p);
           await p.click('#rsVoltar'); return h; };
         assert.equal(...igualRotulo(await rs(novo.page), await rs(velho.page)), `${onde}: Resumo`);
         const rt = p => p.evaluate(() => JSON.stringify(montaRitmo(P, RT.escopoRitmo())));
@@ -7908,7 +7893,7 @@ describe('Parte Z — Evolução contra o mês anterior em barras pareadas', {sk
       }
       if(entrar.perfil !== 'rota'){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo`);
         for(const {page} of [novo, velho]) await page.click('#rsVoltar');
       }
       assert.deepEqual([...novo.erros, ...velho.erros], [], onde);
@@ -8874,7 +8859,7 @@ describe('Parte AC — gaveta "Categoria por unidade" na Executiva', {skip: pula
         }
         if(c.perfil !== 'rota'){
           for(const {page} of [novo, velho]) await page.click('#btnResumo');
-          assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+          assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo`);
           for(const {page} of [novo, velho]) await page.click('#rsVoltar');
         }
       }
@@ -9236,7 +9221,7 @@ describe('Parte AE — zebra das coberturas, Evolução hachurada, rótulo da bu
    com as rotas da coluna com meta do item (rotasInc, as mesmas do card); sem nenhuma: "—". Cenário 'inc' (montaIncentivo):
    Heineken e Heineken - 600ml só nas FULL e na G211; Eisenbahn - 600ml sem meta na G3; IT11 com Heineken Real [a] e online
    [a, b] (o % do Resumo conta b; o do card, não). */
-const {confereResumoTab} = require('./resumo_tab_invariantes.js');
+const {confereResumoTab, rsHtml} = require('./resumo_tab_invariantes.js');
 // tabela do bloco (todas as faixas): códigos das colunas e, por linha, nome + células (texto, Online e %)
 const blocoTab = page => page.evaluate(LE_BLOCO_TAB);
 const LE_BLOCO_TAB = require('./resumo_tab_invariantes.js').LE_BLOCO;
@@ -9259,9 +9244,9 @@ describe('Parte AF — Resumo: bloco Todos a Bordo 3.0', {skip: pular}, () => {
     // o bloco é o último; desmarcar tira o bloco e devolve a folha de antes (HTML igual)
     assert.equal(await page.$eval('#rsFolha', f => f.lastElementChild.dataset.bloco), 'tab');
     await page.click('#rsOverlay [data-rsb="tab"]');
-    const sem = await page.innerHTML('#rsFolha');
+    const sem = await rsHtml(page);
     await page.click('#rsVoltar'); await page.click('#btnResumo');
-    assert.equal(await page.innerHTML('#rsFolha'), sem);
+    assert.equal(await rsHtml(page), sem);
     assert.deepEqual(erros, []);
     await ctx.close();
     for(const [nome, troca] of [['seminc', {}], ['inc', {'/js/config.js': t => t.replace('INCENTIVO_ATIVO: true', 'INCENTIVO_ATIVO: false')}]]){
@@ -9781,7 +9766,7 @@ describe('Parte AG — cascata com Dif (Real + Online), selo e cards com Diferen
       }
       if(await novo.page.$('#btnResumo:not([hidden])')){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${quem}: Resumo`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${quem}: Resumo`);
       }
       assert.deepEqual(novo.erros, []);
       await novo.ctx.close(); await velho.ctx.close();
@@ -9930,7 +9915,7 @@ describe('Parte AG — cascata com Dif (Real + Online), selo e cards com Diferen
       }
       if(await novo.page.$('#btnResumo:not([hidden])')){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${quem}: Resumo`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${quem}: Resumo`);
       }
       assert.deepEqual(novo.erros, []);
       await novo.ctx.close(); await velho.ctx.close();
@@ -10600,7 +10585,7 @@ describe('Parte AJ — Executiva: tabela da categoria e escopo do nível acima',
       abas: {}, ritmo: await page.evaluate(() => JSON.stringify(RT.escopoRitmo()))};
     for(const ab of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']) g1.abas[ab] = await telaAba(page, ab);
     await page.click('#btnResumo');
-    g1.resumo = await page.innerHTML('#rsFolha');
+    g1.resumo = await rsHtml(page);
     await page.click('#rsVoltar');
     await vaiAba(page, 'EXEC');
     assert.equal(await htmlExec(page), g1.exec, 'de volta à Executiva, no escopo do acesso');
@@ -10622,7 +10607,7 @@ describe('Parte AJ — Executiva: tabela da categoria e escopo do nível acima',
     // outras abas, Resumo, Painel de Ritmo e o acesso guardado: no acesso (GC.G1)
     for(const ab of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']) assert.deepEqual(await telaAba(page, ab), g1.abas[ab], `${ab}: no acesso`);
     await page.click('#btnResumo');
-    assert.equal(await page.innerHTML('#rsFolha'), g1.resumo, 'Resumo no acesso');
+    assert.equal(await rsHtml(page), g1.resumo, 'Resumo no acesso');
     await page.click('#rsVoltar');
     assert.equal(await page.evaluate(() => JSON.stringify(RT.escopoRitmo())), g1.ritmo, 'Painel de Ritmo no acesso');
     assert.equal(await page.evaluate(() => localStorage.getItem('drotas_sessao')), g1.sessao, 'acesso guardado igual');
@@ -11486,7 +11471,7 @@ describe('Parte AN — medidor com Real + Online e coluna "Real + Online" na gav
       assert.equal(await rt(novo.page), await rt(velho.page), `${quem}: Painel de Ritmo`);
       if(await novo.page.$('#btnResumo:not([hidden])')){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${quem}: Resumo`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${quem}: Resumo`);
       }
       assert.deepEqual([...novo.erros, ...velho.erros], []);
       await novo.ctx.close(); await velho.ctx.close();
@@ -11691,7 +11676,7 @@ describe('Parte AN — medidor com Real + Online e coluna "Real + Online" na gav
       assert.equal(await rt(novo.page), await rt(velho.page), `${quem}: Painel de Ritmo`);
       if(await novo.page.$('#btnResumo:not([hidden])')){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${quem}: Resumo`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${quem}: Resumo`);
       }
       assert.deepEqual([...novo.erros, ...velho.erros], []);
       await novo.ctx.close(); await velho.ctx.close();
@@ -12237,7 +12222,7 @@ describe('Parte AP — Back Office (Frente 1)', {skip: pular}, () => {
       assert.equal(await rt(novo.page), await rt(velho.page), `${quem}: Painel de Ritmo`);
       if(!(await novo.page.isHidden('#btnResumo'))){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${quem}: Resumo`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${quem}: Resumo`);
       }
       assert.deepEqual([...novo.erros, ...velho.erros], []);
       await novo.ctx.close(); await velho.ctx.close();
@@ -12689,7 +12674,7 @@ describe('Parte AQ — aba Executiva no escopo de uma rota (PN-60; tela da rota 
         vistos.push(`${onde} ${aba}`);
       }
       for(const {page} of [novo, velho]) await page.click('#btnResumo');
-      assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+      assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo`);
       for(const {page} of [novo, velho]) await page.click('#rsVoltar');
       assert.deepEqual([...novo.erros, ...velho.erros], [], onde);
       for(const {ctx} of [novo, velho]) await ctx.close();
@@ -14165,7 +14150,7 @@ describe('Parte AR — Caderno de Vendas no navegador', {skip: pular}, () => {
       await page.waitForFunction(() => !document.getElementById('drw').classList.contains('on'));
       await page.click('#btnResumo');
     }
-    assert.equal(await n2.page.innerHTML('#rsFolha'), await v2.page.innerHTML('#rsFolha'), 'Resumo');
+    assert.equal(await rsHtml(n2.page), await rsHtml(v2.page), 'Resumo');
     for(const {page} of pgs2) await page.click('#rsVoltar');
     const pg = p => p.evaluate(() => RT.desenhaPagina(montaRitmo(P, RT.escopoRitmo()).paginas[0]));
     assert.equal(await pg(n2.page), await pg(v2.page), 'Painel de Ritmo');
@@ -16407,7 +16392,7 @@ describe('Parte AX — Mapa por unidade e Coberturas por unidade (Executiva)', {
         assert.equal(await gav(novo.page), await gav(velho.page), `${onde}: gaveta ${id}`);
       }
       for(const {page} of [novo, velho]) await page.click('#btnResumo');
-      assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+      assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo`);
       for(const {page} of [novo, velho]) await page.click('#rsVoltar');
       // a gaveta da categoria (o medidor de Refrigerantes) igual
       for(const {page} of [novo, velho]){ await vaiAba(page, 'EXEC'); }
@@ -16747,7 +16732,7 @@ describe('Parte AY — Agenda de hoje no desenho do Mapa (Executiva)', {skip: pu
       }
       if(await novo.page.isVisible('#btnResumo')){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo`);
       }
       assert.deepEqual([...novo.erros, ...velho.erros], [], onde);
       for(const {ctx} of [novo, velho]) await ctx.close();
@@ -16969,7 +16954,7 @@ describe('Parte AZ — medidor: Dif da meta do dia e selo META BATIDA!', {skip: 
       }
       if(await novo.page.isVisible('#btnResumo')){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo`);
       }
       assert.deepEqual([...novo.erros, ...velho.erros], [], onde);
       for(const {ctx} of [novo, velho]) await ctx.close();
@@ -19130,6 +19115,7 @@ describe('Parte DA — Diretoria: item "Análises" e a prioridade ESTRUTURA só 
     const caixas = page => page.evaluate(() => [...document.querySelectorAll('#exPrio .prCx')].map(c => ({id: c.dataset.prio,
       n: c.dataset.n, cat: c.dataset.cat, html: c.innerHTML.replace(/<span class="prN">\d+<\/span>/, '')})));
     const lado = page => page.evaluate(() => { const c = document.querySelector('.lado').cloneNode(true);
+      c.querySelector('.marca img')?.remove();   // o elmo virou a logo do painel (22/12/2026)
       const a = c.querySelector('.tab[data-g="ANALISES"]'); if(a) a.remove();
       return c.innerHTML.replace(/\s*<!-- Análises[^>]*-->/, '').replace(/\n\s*\n/g, '\n'); });
     let n = 0, comEst = 0;
@@ -19411,6 +19397,7 @@ describe('Parte DB — aba "Análises" na Gerência e na Supervisão, com o esco
 
   test('(6) antes x depois (main 69c4e8a): Executiva, abas, painel lateral fora do item e o Back Office byte a byte', {skip: !FRONT_PRE_ANAGS && `sem o commit ${REF_PRE_ANAGS}`}, async () => {
     const lado = page => page.evaluate(() => { const c = document.querySelector('.lado').cloneNode(true);
+      c.querySelector('.marca img')?.remove();   // o elmo virou a logo do painel (22/12/2026)
       const a = c.querySelector('.tab[data-g="ANALISES"]'); if(a) a.remove(); return c.innerHTML; });
     for(const [nome, entrar] of [['prio', 'dir'], ['prio', {perfil: 'gc', gc: 'G2'}], ['grupo', {perfil: 'gc', gc: 'IT+MO'}],
         ['prio', {perfil: 'sv', gc: 'G2', sv: '1'}], ['prio', {perfil: 'rota', gc: 'G2', rota: 'G211'}]]){

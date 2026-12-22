@@ -29,17 +29,14 @@
 <div id="entrada" class="entrada" role="dialog" aria-modal="true" aria-labelledby="entTit" hidden>
   <button id="btnTema" class="entTema" type="button" aria-label="Entrada com fundo branco">☀</button>
   <div class="entMeio">
-    <!-- logos: Coca-Cola Bandeirantes | linha vermelha | elmo com "Comercial Bandeirantes"; cada imagem nas duas versões,
+    <!-- logos: Coca-Cola Bandeirantes | linha vermelha | logo do painel (o Medidor); cada imagem nas duas versões,
          data-tema = o fundo da entrada (temaEntrada(): 'preta' ou 'branca'), o CSS mostra só a do fundo atual -->
     <div class="entLogos">
       <img class="entCoca" data-tema="preta" src="assets/coca-bandeirantes-fundo-escuro.png" alt="Coca-Cola Bandeirantes" width="560" height="251">
       <img class="entCoca" data-tema="branca" src="assets/coca-bandeirantes-fundo-claro.png" alt="Coca-Cola Bandeirantes" width="560" height="251">
       <span class="entSep" aria-hidden="true"></span>
-      <div class="entElmo" role="img" aria-label="Comercial Bandeirantes">
-        <img data-tema="preta" src="assets/elmo-branco.png" alt="" width="140" height="263">
-        <img data-tema="branca" src="assets/elmo-preto.png" alt="" width="140" height="263">
-        <span class="entElmoTxt">Comercial<br>Bandeirantes</span>
-      </div>
+      <img class="entLogo" data-tema="preta" src="assets/logo-fundo-escuro.png" alt="" width="336" height="288">
+      <img class="entLogo" data-tema="branca" src="assets/logo-fundo-claro.png" alt="" width="336" height="288">
     </div>
     <h1 id="entTit">Desempenho de Rotas</h1>
     <div class="entMsg" id="entMsg" role="alert"></div>
@@ -88,7 +85,7 @@
   <div class="hd">
     <button class="ladoMenu" id="ladoMenu" type="button" aria-controls="lado" aria-expanded="true" aria-label="Recolher o painel"
       title="Recolher o painel"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg></button>
-    <div class="marca"><img class="helm" src="assets/helm.png" alt="" width="11" height="19"><span>Comercial Bandeirantes</span></div>
+    <div class="marca"><img class="marcaLogo" src="assets/logo-fundo-escuro.png" alt="" width="22" height="19"><span>Comercial Bandeirantes</span></div>
     <h1>Desempenho de Rotas</h1>
     <div class="sub" id="sub"></div>
     <div class="ritmo" id="ritmo"></div>

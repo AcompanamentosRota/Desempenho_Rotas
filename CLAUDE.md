@@ -1030,12 +1030,12 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   antes. Testes: `trocaNomes`/`NOMES_TESTE` (nomes fictícios; `abre(nome, {nomes})`, padrão {} = nenhum nome); Parte AE.
   **Logos da entrada (Etapa 7, 21/10/2026; no lugar da linha `.entMarca`)**: `.entLogos` acima do `#entTit` = logo
   Coca-Cola Bandeirantes (`.entCoca`, 62 px; 52 px em <= 380 px; `alt="Coca-Cola Bandeirantes"`) | `.entSep` (1,5 x 64 px,
-  `--vermelho`, `aria-hidden`) | `.entElmo` (`role="img"` + `aria-label="Comercial Bandeirantes"`: elmo 40/34 px com
-  `alt=""` e `.entElmoTxt` "COMERCIAL"/"BANDEIRANTES", Inter 800, `--fs-ent-marca` 9,5 px, line-height 1.08, .015em;
-  `#fff` no fundo preto, `--preto` no branco). Cada imagem tem as duas versões no HTML com `data-tema="preta"|"branca"`
+  `--vermelho`, `aria-hidden`) | `img.entLogo` = a logo do painel, o Medidor
+  (54/46 px, `alt=""`; no lugar do elmo desde 22/12/2026, decisão do Fernandes; também na `.marcaLogo` do painel lateral, na
+  `.rs-marca` do Resumo e nos ícones; `icon-maskable-512.png` é o do Android; `elmo-*.png` e `helm.png` ficam SÓ para os
+  "antes x depois", que servem o index.html antigo). Cada imagem tem as duas versões no HTML com `data-tema="preta"|"branca"`
   (o valor de `temaEntrada()`) e o CSS esconde a do outro fundo: o sol/lua troca as imagens sem JavaScript novo (nunca
-  trocar `src` nem usar `filter` nas logos). PNG em `frontend/assets/` (do pacote, mesmas dimensões: 560x251 e 140x263;
-  coca em paleta de 256 cores, elmo sem perda). Aba inicial (Etapa 5): Executiva para Diretoria, Gerência e Supervisão;
+  trocar `src` nem usar `filter` nas logos). PNG em `frontend/assets/` (560x251, paleta de 256 cores, e 336x288). Aba inicial (Etapa 5): Executiva para Diretoria, Gerência e Supervisão;
   desde 08/12/2026 também para a Rota (a aba "Rota"; até então o Volume, R-UI-16) (`aplicaAcesso` → `marcaAba(EXEC)`, a
   cada entrada e ao reabrir o acesso guardado; payload novo não muda a aba). Testes: Parte Y e Parte AQ (a).
 - **Back Office (Frente 1, 12/11/2026; `frontend/js/backoffice.js`, global `BO`; README, "Back Office")**: perfil NOVO na

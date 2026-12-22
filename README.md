@@ -209,14 +209,17 @@ nem o hash; um nome guardado que não está no mapa não aparece. Recarregar no 
 das 05:00 apagam. Para trocar a senha de alguém, troque o hash nas duas chaves. Os testes servem um `DIRETORIA_NOMES` com
 nomes fictícios para os hashes das senhas de teste (`trocaNomes`/`NOMES_TESTE` em `senha_teste.js`; padrão: nenhum nome).
 
-**Logos** (desde 21/10/2026, Etapa 7): acima de "Desempenho de Rotas", a logo Coca-Cola Bandeirantes e o elmo com
-"COMERCIAL / BANDEIRANTES" embaixo, lado a lado, separados por uma linha vermelha fina. No fundo preto (padrão) vão a
-logo com "BANDEIRANTES" em branco, o elmo branco e o texto branco; no fundo branco, a logo original, o elmo preto e o
-texto preto. O sol/lua troca as duas imagens e a cor do texto junto com o fundo. Telas de até 380 px usam as imagens um
-pouco menores (logo 52 px de altura e elmo 34 px; nas demais, 62 e 40 px). Arquivos em `frontend/assets/`
-(`coca-bandeirantes-fundo-escuro.png`, `coca-bandeirantes-fundo-claro.png`, `elmo-branco.png`, `elmo-preto.png`; no
-tamanho original, 560x251 e 140x263 px, otimizados: ~95 KB os quatro, eram ~220 KB). Leitores de tela: "Coca-Cola
-Bandeirantes" (logo) e "Comercial Bandeirantes" (elmo e texto).
+**Logos** (desde 21/10/2026, Etapa 7; a logo do painel desde 22/12/2026): acima de "Desempenho de Rotas", a logo Coca-Cola
+Bandeirantes e a logo do painel, o **Medidor** (arco do ritmo com a seta de navegação da rota; escolha do Fernandes em
+22/12/2026, no lugar do elmo com "COMERCIAL / BANDEIRANTES"), lado a lado, separadas por uma linha vermelha fina. Cada uma
+tem a versão do fundo preto (padrão) e a do branco; o sol/lua troca as duas junto com o fundo. Telas de até 380 px usam as
+imagens um pouco menores (52 e 46 px de altura; nas demais, 62 e 54 px). Arquivos em `frontend/assets/`:
+`coca-bandeirantes-fundo-escuro.png`, `coca-bandeirantes-fundo-claro.png` (560x251), `logo-fundo-escuro.png` e
+`logo-fundo-claro.png` (336x288). Leitores de tela: "Coca-Cola Bandeirantes"; a do painel é decorativa (o título vem logo
+abaixo). O Medidor também está no painel lateral do PC (`.marcaLogo`), no cabeçalho do Resumo de vendas (tela e PDF) e nos
+ícones (`favicon-32.png`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png` e `icon-maskable-512.png`, o do Android, que
+recorta o ícone). O ícone não leva texto: o nome embaixo dele é o `short_name` do `manifest.webmanifest`. Os arquivos do elmo
+(`elmo-*.png`, `helm.png`) ficam só para os testes "antes x depois", que servem o index.html antigo.
 
 **Escopo do nível acima na Executiva** (Etapa 6 do pacote v3, 30/10/2026): a entrada não muda (a Gerência escolhe a
 gerência e entra nela; a Supervisão escolhe a gerência e a supervisão e entra travada nela). Só dentro da aba Executiva há
@@ -1584,11 +1587,10 @@ as Partes M, N, S, T e U passaram a abrir as gavetas Base e Sem compra pelo cliq
 Diretoria e na Gerência os cards ficam ocultos, mas a gaveta é a mesma) e a medir os cards do topo dentro de `#abaTopo`
 (mesma altura na mesma linha); o "puxa a média" é lido por `puxaTxt` ("título: nome").
 A Parte Y confere a entrada com logos (Etapa 7): em cada fundo, as duas imagens certas (arquivo, carregadas, as do
-outro fundo ocultas), `alt`/`aria-label`, o sol/lua trocando as duas imagens e a cor do texto, o fundo guardado já
-abrindo com as imagens dele e os PNG no tamanho original; em 360, 390 e 1440 px, nos dois fundos: alturas (62/40 px;
-52/34 px em <= 380 px), proporção sem distorção, logo | linha | elmo alinhados e centralizados acima do título, a linha
-(1,5 x 64 px, `--vermelho`), o texto (duas linhas, Inter 800, 9,5 px, line-height 1.08, .015em, centralizado embaixo do
-elmo), contraste AA, nada fora da tela nem cortado e sem rolagem lateral; e a entrada funcionando como antes nos dois
+outro fundo ocultas), `alt`/`aria-label`, o sol/lua trocando as duas imagens, o fundo guardado já
+abrindo com as imagens dele e os PNG no tamanho original; em 360, 390 e 1440 px, nos dois fundos: alturas (62/54 px;
+52/46 px em <= 380 px), proporção sem distorção, Coca-Cola | linha | logo do painel alinhadas e centralizados acima do título, a linha
+(1,5 x 64 px, `--vermelho`), nada fora da tela nem cortado e sem rolagem lateral; e a entrada funcionando como antes nos dois
 fundos (Diretoria, Gerência, grupo, Supervisão e Rota; acesso guardado, recarregar, casa; aba inicial Executiva, Volume na
 Rota).
 A Parte W confere a aba Executiva (Etapa 5), com o cenário `exec` (o do Todos a Bordo com clientes sem compra no mês,

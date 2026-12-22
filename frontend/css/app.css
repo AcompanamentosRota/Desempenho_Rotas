@@ -70,8 +70,6 @@
   --fs-ex-rot:11.5px; --fs-ex-cel:12px; --fs-ex-mini:10.5px; --fs-ex-th:10px;
   --fs-ex-busca:13px;               /* campo de busca do cabeçalho fixo da Executiva (16 px no celular: sem zoom no iPhone) */
   --ex-gut:12px;                    /* sobra lateral do cabeçalho fixo da Executiva (= o padding da .wrap) */
-  /* entrada: "COMERCIAL" / "BANDEIRANTES" embaixo do elmo (igual no PC e no celular) */
-  --fs-ent-marca:9.5px;
   --fs-ent-senha:16px;              /* campo de senha da Diretoria (>= 16 px: sem zoom no iPhone) */
   --seguro-b:env(safe-area-inset-bottom,0px);
 }
@@ -103,22 +101,18 @@ body.na-entrada{overflow:hidden}
   background:var(--escuro-2);color:#fff;font-size:20px;line-height:1;cursor:pointer;font-family:inherit}
 .entrada.branca .entTema{background:var(--papel);color:var(--preto);border-color:var(--linha-forte)}
 .entMeio{display:flex;flex-direction:column;align-items:center;gap:6px;width:100%;max-width:420px}
-/* logos lado a lado: Coca-Cola Bandeirantes | linha vermelha fina | elmo com "Comercial Bandeirantes" embaixo. Cada
+/* logos lado a lado: Coca-Cola Bandeirantes | linha vermelha fina | logo do painel (o Medidor). Cada
    imagem tem a versão do fundo preto e a do branco (data-tema); só a do fundo atual aparece (proporção pelo arquivo) */
 .entLogos{display:flex;align-items:center;justify-content:center;gap:18px;margin-bottom:14px}
 .entLogos img{display:block;width:auto;flex:none}
 .entCoca{height:62px}
 .entSep{flex:none;width:1.5px;height:64px;border-radius:1px;background:var(--vermelho)}
-.entElmo{display:flex;flex-direction:column;align-items:center;gap:5px}
-.entElmo img{height:40px}
-.entElmoTxt{font-size:var(--fs-ent-marca);font-weight:800;line-height:1.08;letter-spacing:.015em;text-align:center;
-  text-transform:uppercase;color:#fff}
-.entrada.branca .entElmoTxt{color:var(--preto)}
+.entLogo{height:54px}
 .entrada:not(.branca) .entLogos img[data-tema="branca"],.entrada.branca .entLogos img[data-tema="preta"]{display:none}
 @media (max-width:380px){
   .entLogos{gap:14px}
   .entCoca{height:52px}
-  .entElmo img{height:34px}
+  .entLogo{height:46px}
 }
 .entMeio h1{font-size:var(--fs-titulo);font-weight:var(--fw-titulo);letter-spacing:-.02em;line-height:1.15;margin:4px 0 22px;text-align:center}
 .entBotoes{display:flex;flex-direction:column;gap:12px;width:100%}
@@ -217,9 +211,9 @@ select[hidden]{display:none}
 
 /* ---------- cabeçalho (rola com a página) ---------- */
 .topo{background:var(--preto);color:#fff;padding:calc(12px + env(safe-area-inset-top,0px)) 0 10px}
-.marca{display:flex;align-items:center;gap:9px;font-size:10.5px;letter-spacing:.14em;
+.marca{display:flex;align-items:center;gap:7px;font-size:10.5px;letter-spacing:.06em;
   color:var(--topo-txt);text-transform:uppercase}
-.marca .helm{width:10.5px;height:19px;object-fit:contain;display:block;flex:none}
+.marca .marcaLogo{width:22px;height:19px;object-fit:contain;display:block;flex:none}
 h1{margin:4px 0 2px;font-size:var(--fs-titulo);font-weight:var(--fw-titulo);letter-spacing:-.02em;line-height:1.15}
 .sub{font-size:var(--fs-legenda);color:var(--topo-sub);margin-bottom:9px}
 .tagUpd{display:inline-flex;align-items:center;gap:5px;background:rgba(29,158,117,.18);
@@ -1196,7 +1190,7 @@ body.rs-travado{overflow:hidden}
 #rsFolha{background:#fff;color:var(--tinta);padding:16px 16px 12px;display:flex;flex-direction:column;gap:14px;min-width:min(100%,380px)}
 .rs-cab{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;border-bottom:2px solid var(--tinta);padding-bottom:10px}
 .rs-marca{display:flex;align-items:center;gap:7px;font-weight:800;font-size:10.5px;letter-spacing:.14em;color:var(--tinta)}
-.rs-marca img{width:10.5px;height:19px;object-fit:contain;filter:invert(1)}
+.rs-marca img{width:22px;height:19px;object-fit:contain}
 .rs-cab h2{font-size:var(--fs-titulo);font-weight:var(--fw-titulo);letter-spacing:-.02em;margin:6px 0 0;line-height:1.15}
 .rs-sub{font-size:var(--fs-legenda);color:var(--txt-apoio)}
 .rs-tags{display:flex;flex-direction:column;align-items:flex-end;gap:5px}

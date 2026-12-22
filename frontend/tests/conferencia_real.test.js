@@ -41,7 +41,7 @@ const {confereExecutiva, desfazFalta, desfazMed} = require('./executiva_invarian
 const {confereGavetas, leChips} = require('./gavetas_invariantes.js');
 const {confereEvolucao, ABRE_TODAS} = require('./evolucao_invariantes.js');
 const ROT = require('./rotulos_invariantes.js');
-const {confereResumoTab} = require('./resumo_tab_invariantes.js');
+const {confereResumoTab, rsHtml} = require('./resumo_tab_invariantes.js');
 const CASC_INV = require('./cascata_invariantes.js');
 const {trocaHash, trocaLiberadas, trocaRsBox, digitaSenha, trocaNomes, SENHA_BO, trocaHashBo} = require('./senha_teste.js');
 const BO_INV = require('./backoffice_invariantes.js');
@@ -572,7 +572,7 @@ describe('Antes x depois do redesenho da Evolução com dado real', {skip: pular
       }
       if(e.perfil !== 'rota'){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo`);
         for(const {page} of [novo, velho]) await page.click('#rsVoltar');
         comp.push('Resumo');
       }
@@ -702,7 +702,7 @@ describe('Gaveta "Categoria por unidade" com dado real', {skip: pular}, () => {
       }
       if(e.perfil !== 'rota'){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo`);
         for(const {page} of [novo, velho]) await page.click('#rsVoltar');
         comp.push('Resumo');
       }
@@ -771,7 +771,7 @@ describe('Ajustes visuais da Executiva com dado real: antes x depois', {skip: pu
       }
       if(e.perfil !== 'rota'){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo`);
         for(const {page} of [novo, velho]) await page.click('#rsVoltar');
         comp.push('Resumo');
       }
@@ -1055,9 +1055,9 @@ describe('Resumo: bloco Todos a Bordo com dado real: antes x depois', {skip: pul
       }
       if(e.perfil !== 'rota'){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo (padrão)`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo (padrão)`);
         for(const {page} of [novo, velho]) await page.click('#rsOverlay [data-rsb="nov"]');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo com Novos Negócios`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo com Novos Negócios`);
         for(const {page} of [novo, velho]) await page.click('#rsOverlay [data-rsb="nov"]');
         for(const {page} of [novo, velho]) await page.click('#rsVoltar');
         comp.push('Resumo (padrão e com Novos Negócios)');
@@ -1243,7 +1243,7 @@ describe('Cascata com Dif (Real + Online) e cards com Real + online, com dado re
       comp.push(`${telas} telas de cascata (${vz} da Venda Zero, HTML idêntico)`);
       if(e.perfil !== 'rota'){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo`);
         for(const {page} of [novo, velho]) await page.click('#rsVoltar');
         comp.push('Resumo');
       }
@@ -1303,7 +1303,7 @@ describe('Cascata com Dif (Real + Online) e cards com Real + online, com dado re
       }
       if(e.perfil !== 'rota'){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo`);
         for(const {page} of [novo, velho]) await page.click('#rsVoltar');
         comp.push('Resumo');
       }
@@ -1426,7 +1426,7 @@ describe('Botão "Clientes" por agrupador com dado real', {skip: pular}, () => {
       comp.push('Base e Sem compra');
       if(e.perfil !== 'rota'){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo`);
         for(const {page} of [novo, velho]) await page.click('#rsVoltar');
         comp.push('Resumo');
       }
@@ -1708,7 +1708,7 @@ describe('Tabela da categoria e escopo do nível acima com dado real', {skip: pu
       }
       if(e.perfil !== 'rota'){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo`);
         for(const {page} of [novo, velho]) await page.click('#rsVoltar');
       }
       comp.push(onde);
@@ -1780,7 +1780,7 @@ describe('"Faltam" do medidor com o online de hoje: dado real', {skip: pular}, (
       }
       if(e.perfil !== 'rota'){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo`);
         for(const {page} of [novo, velho]) await page.click('#rsVoltar');
         comp.push('Resumo');
       }
@@ -1949,7 +1949,7 @@ describe('"Sem meta do dia" em dia não útil, com dado real', {skip: pular}, ()
         comp.push(ab);
       }
       for(const {page} of [novo, velho]) await page.click('#btnResumo');
-      assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${s.onde}: Resumo`);
+      assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${s.onde}: Resumo`);
       for(const {page} of [novo, velho]) await page.click('#rsVoltar');
       comp.push('Resumo');
       linhas.push([s.onde, comp.join(', ')]);
@@ -2241,7 +2241,7 @@ describe('Medidor com Real + Online e coluna "Real + Online" da gaveta, com dado
       comp.push('Painel de Ritmo');
       if(await novo.page.$('#btnResumo:not([hidden])')){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${s.onde}: Resumo`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${s.onde}: Resumo`);
         comp.push('Resumo');
         for(const {page} of [novo, velho]) await page.keyboard.press('Escape');
       }
@@ -2837,7 +2837,7 @@ describe('Caderno de Vendas com dado real (Frente 2)', {skip: pular}, () => {
       }
       // Resumo de vendas
       for(const {page} of [novo, velho]) await page.click('#btnResumo');
-      assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+      assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo`);
       for(const {page} of [novo, velho]) await page.click('#rsVoltar');
       // Painel de Ritmo: o HTML da 1ª página do escopo (o PDF é essa página fotografada)
       const pg = p => p.evaluate(() => RT.desenhaPagina(montaRitmo(P, RT.escopoRitmo()).paginas[0]));
@@ -3703,7 +3703,7 @@ describe('Mapa e Coberturas por unidade com dado real', {skip: pular}, () => {
         assert.equal(await gav(novo.page), await gav(velho.page), `${onde}: gaveta ${id}`); n++;
       }
       for(const {page} of [novo, velho]) await page.click('#btnResumo');
-      assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`); n++;
+      assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo`); n++;
       assert.deepEqual([...novo.erros, ...velho.erros], [], onde);
       await novo.ctx.close(); await velho.ctx.close();
     }
@@ -3833,7 +3833,7 @@ describe('Agenda de hoje no desenho do Mapa com dado real', {skip: pular}, () =>
         assert.equal(await gav(novo.page), await gav(velho.page), `${onde}: gaveta ${id}`); n++;
       }
       for(const {page} of [novo, velho]) await page.click('#btnResumo');
-      assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`); n++;
+      assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo`); n++;
       assert.deepEqual([...novo.erros, ...velho.erros], [], onde);
       await novo.ctx.close(); await velho.ctx.close();
     }
@@ -3976,7 +3976,7 @@ describe('Medidor: Dif da meta do dia e selo META BATIDA!, com dado real (KO, 07
       }
       if(await novo.page.isVisible('#btnResumo')){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${s.onde}: Resumo`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${s.onde}: Resumo`);
         for(const {page} of [novo, velho]) await page.keyboard.press('Escape');
       }
       n++;
@@ -4554,7 +4554,7 @@ describe('Prêmia Band e o selo BATEU! com dado real (KO, 09/12/2026)', {skip: p
           for(const x of [novo, velho]) await x.page.keyboard.press('Escape');
         }
       }
-      assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+      assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo`);
       resumo.push(`${onde}: ${mud} card(s) com o selo`);
       assert.deepEqual([...novo.erros, ...velho.erros], [], onde);
       for(const x of [novo, velho]) await x.ctx.close();
