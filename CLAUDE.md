@@ -1978,7 +1978,7 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `CADERNO_ITENS`) vêm do `RT.comBlocos(e)`; `RT.barraBlocos()`/`RT.alterna(k)` = a barra `#rtBarra` (`[data-rt-bl]`) da
   tela das Matinais (`telaRitmo`); os botões `#btnRitmo` e `#boRitmo` seguem no padrão. `pg.blocos` = [{k, rot, linhas,
   conta}], até `MAX_LINHAS` (17) por página, bloco sempre inteiro; o que passa vai para outra página da unidade
-  (`parte/partes`). Letra pelas variáveis `--rt-h/fs/fn/fc` (nº de linhas e de colunas). Nome de coluna/título:
+  (`parte/partes`). Letra pelas variáveis `--rt-h/fs/fn/fc` (nº de linhas e de colunas; o % da página da SV menor que o da GC). Nome de coluna/título:
   primeiro nome capitalizado; "ROTA SEM VENDEDOR" (qualquer caixa) ou vazio = "Sem vendedor" (supervisor e consultor). "Puxando a média": coluna com a menor
   PROPORÇÃO de coberturas no ritmo (x ÷ n; pedido do Fernandes, 22/12/2026, era a menor quantidade x: 8/10 aponta antes de 7/8; empate: mais itens fora do ritmo,
   n - x, depois o menor código; sem linha se nenhuma coluna tem cobertura ou se todas têm x = n; travado na Parte R;

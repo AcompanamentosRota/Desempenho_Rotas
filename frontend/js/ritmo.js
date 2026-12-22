@@ -225,7 +225,8 @@ const RT = (()=>{
     const cols = pg.colunas, c = pg.cab;
     const h = Math.min(56, Math.floor((ALT_CORPO - VAO) / pg.linhas) - VAO);
     const w = (LARG_UTIL - C0) / cols.length - VAO - 8;
-    const fs = Math.min(h * .72, w / 4.1, 32), fn = Math.min(h * .6, 22), fc = Math.min(w / 5.2, 20);
+    // supervisão: o % um pouco menor que na gerência (pedido do Fernandes, 22/12/2026), do tamanho do nome do item
+    const fs = pg.nivel === 'sv' ? Math.min(h * .58, w / 5, 24) : Math.min(h * .72, w / 4.1, 32), fn = Math.min(h * .6, 22), fc = Math.min(w / 5.2, 20);
     const cab = cols.map(x => `<th class="${x.foco ? 'rt-foco' : ''}"><span class="rt-cod" data-fit="">${esc(x.codigo)}</span>` +
       `<span class="rt-nm" data-fit="">${esc(x.nome || '')}</span></th>`).join('');
     const bloco = b => `<tr class="rt-tot" data-b="${b.k}"><td class="rt-nome"><span data-fit="">${esc(b.rot)}</span></td>${b.conta.map(contagem).join('')}</tr>` +

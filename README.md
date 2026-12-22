@@ -1518,6 +1518,7 @@ Karen: **online cujo dia de trabalho não é o de hoje é tratado como "sem onli
     Prêmia Band (`escopo.premia`: os itens da planilha, somados da `CADERNO_ITENS` pelo `NUCLEO.agrega`; o mesmo número dos
     cards). Sem escolha = Volume + ICS GC, as páginas de antes, com os mesmos números. Cabem até 17 linhas por página
     (`MAX_LINHAS`): o bloco que passaria disso vai inteiro para outra página da mesma unidade. Menos linhas = letra maior.
+    Na página da supervisão o % sai um pouco menor que na da gerência, do tamanho do nome do item.
   Supervisor ou consultor "ROTA SEM VENDEDOR" (ou sem nome) aparece como "Sem vendedor". Neutraliza, virtuais, '-EV' e
   SV.G3.3 não viram coluna (os números delas ficam no total do GC). Sem assinatura. O
   PDF é gerado no navegador página a página (progresso no botão "Gerando 12/64"); sem conexão para as bibliotecas,
