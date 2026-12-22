@@ -5897,7 +5897,7 @@ describe('Parte R — Painel de Ritmo: montaRitmo (função pura, sem navegador)
     assert.notEqual(sl[0].vol[0].valor, Math.round(tend / meta * 100) + '%', 'SL-EV muda o total da SL');
   });
 
-  test('"Puxando a média": a coluna com menos coberturas no ritmo; empate pelo menor código; sem linha se todas no ritmo', () => {
+  test('"Puxando a média": a coluna com a menor proporção de coberturas no ritmo; empate pelo menor código; sem linha se todas no ritmo', () => {
     const p = payloadRitmo();
     const puxa = (q, t) => monta(q, {tipo: 'gc', gcs: ['G1']}).paginas.find(pg => (pg.sv || 'GC.' + pg.gc) === t).puxa;
     // sintético: todas as colunas com 2/10 -> empate, o menor código
@@ -5925,23 +5925,27 @@ describe('Parte R — Painel de Ritmo: montaRitmo (função pura, sem navegador)
     b.real = k === 'VENDAZERO' ? (i < ok ? 0 : 20) : (i < ok ? 10 : 0);
   });
 
-  test('"Puxando a média" pela QUANTIDADE no ritmo, não pela proporção: 7/8 aponta antes de 8/10 (rotas e supervisões)', () => {
+  test('"Puxando a média" pela PROPORÇÃO no ritmo, não pela quantidade: 8/10 aponta antes de 7/8 e 2/2 nunca (rotas e supervisões)', () => {
     // (a Venda Zero é o 10º item: sem dado em 7/8; abaixo do ritmo em 8/10)
     const p = payloadRitmo();
     poe(p, 'G112', 7, 8);          // 7/8 = 87,5%
-    poe(p, 'G111', 8, 10);         // 8/10 = 80%: proporção menor, mas mais itens no ritmo
+    poe(p, 'G111', 8, 10);         // 8/10 = 80%: proporção menor, mesmo com mais itens no ritmo
     const pg = monta(p, {tipo: 'sv', gcs: ['G1'], sv: 'SV.G1.1'}).paginas[0];
     const cont = c => pg.colunas.find(x => x.codigo === 'Rota ' + c).contaCob;
     assert.deepEqual([cont('G111'), cont('G112')], [{ok: 8, n: 10}, {ok: 7, n: 8}]);
-    assert.equal(pg.puxa, 'Puxando a média para baixo: Rota G112 — 7/8 no ritmo');
+    assert.equal(pg.puxa, 'Puxando a média para baixo: Rota G111 — 8/10 no ritmo');
     // o mesmo entre supervisões, na página do GC: SV.G1.2 com 7/8 e SV.G1.1 com 8/10
     const q = payloadRitmo();
     for(const r of ['G111', 'G112']) poe(q, r, 8, 10);
     for(const r of ['G121', 'G122']) poe(q, r, 7, 8);
     const gc = monta(q, {tipo: 'gc', gcs: ['G1']}).paginas[0];
     assert.deepEqual(gc.colunas.slice(1).map(c => [c.codigo, c.contaCob.ok, c.contaCob.n]), [['SV.G1.1', 8, 10], ['SV.G1.2', 7, 8]]);
-    assert.equal(gc.puxa, 'Puxando a média para baixo: SV.G1.2 · Supervisor — 7/8 no ritmo');
-    // empate na quantidade (7/8 contra 7/10): desempata quem tem mais itens fora do ritmo (7/10: 3 fora), não o código
+    assert.equal(gc.puxa, 'Puxando a média para baixo: SV.G1.1 · Supervisor — 8/10 no ritmo');
+    // caso real (SV.PO.1): rota com poucos itens e todos no ritmo (2/2) não é apontada; a de 9/10 sim
+    const t = payloadRitmo();
+    poe(t, 'G111', 2, 2); poe(t, 'G112', 9, 10);
+    assert.equal(monta(t, {tipo: 'sv', gcs: ['G1'], sv: 'SV.G1.1'}).paginas[0].puxa, 'Puxando a média para baixo: Rota G112 — 9/10 no ritmo');
+    // mesma quantidade (7/8 contra 7/10): a de menor proporção
     const e = payloadRitmo();
     poe(e, 'G111', 7, 8); poe(e, 'G112', 7, 10);
     assert.equal(monta(e, {tipo: 'sv', gcs: ['G1'], sv: 'SV.G1.1'}).paginas[0].puxa, 'Puxando a média para baixo: Rota G112 — 7/10 no ritmo');
@@ -5960,11 +5964,15 @@ describe('Parte R — Painel de Ritmo: montaRitmo (função pura, sem navegador)
     let pg = pagSv(q);
     assert.deepEqual(contas(pg), ['Rota PA11 8/8', 'Rota PA12 8/10', 'Rota PA13 9/10', 'Rota PA14 9/10', 'Rota PA15 8/10']);
     assert.equal(pg.puxa, 'Puxando a média para baixo: Rota PA12 — 8/10 no ritmo');
-    // x único menor: ganha mesmo com menos itens fora que outra (6/8: 2 fora; 7/10: 3 fora)
+    // o menor x não basta (6/8 = 75%): ganha a menor proporção (7/10 = 70%)
     q = sv5();
     [[9, 10], [6, 8], [7, 10], [8, 10], [9, 10]].forEach(([ok, n], i) => poe(q, `PA1${i + 1}`, ok, n));
-    assert.equal(pagSv(q).puxa, 'Puxando a média para baixo: Rota PA12 — 6/8 no ritmo');
-    // empate de x com n diferentes: o de mais fora do ritmo (7/10 antes de 7/9 e 7/8)
+    assert.equal(pagSv(q).puxa, 'Puxando a média para baixo: Rota PA13 — 7/10 no ritmo');
+    // empate na proporção com n diferentes (4/5 e 8/10): a de mais itens fora do ritmo
+    q = sv5();
+    [[9, 10], [4, 5], [9, 10], [8, 10], [9, 10]].forEach(([ok, n], i) => poe(q, `PA1${i + 1}`, ok, n));
+    assert.equal(pagSv(q).puxa, 'Puxando a média para baixo: Rota PA14 — 8/10 no ritmo');
+    // mesmo x com n diferentes: a menor proporção (7/10 antes de 7/9 e 7/8)
     q = sv5();
     [[7, 8], [7, 9], [9, 10], [7, 10], [8, 10]].forEach(([ok, n], i) => poe(q, `PA1${i + 1}`, ok, n));
     assert.equal(pagSv(q).puxa, 'Puxando a média para baixo: Rota PA14 — 7/10 no ritmo');

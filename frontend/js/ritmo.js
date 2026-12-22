@@ -127,15 +127,16 @@ function montaRitmo(P, escopo){
       c.cob = COB.map(k => celCob(k, ind[k]));
       c.contaVol = conta(c.vol); c.contaCob = conta(c.cob);
     });
-    // quem puxa a média pra baixo: a coluna (fora o total) com MENOS coberturas no ritmo (o x do "x / n", não a
-    // proporção); empate no x: a com MAIS itens fora do ritmo (n - x); persistindo, o menor código. Sem linha se não
-    // há coluna com cobertura ou se todas estão com x = n (ninguém fora do ritmo).
+    // quem puxa a média pra baixo: a coluna (fora o total) com a MENOR PROPORÇÃO de coberturas no ritmo (x ÷ n do "x / n";
+    // pedido do Fernandes, 22/12/2026: até então era o menor x, e uma rota com 2/2 era apontada); empate: a com MAIS itens
+    // fora do ritmo (n - x); persistindo, o menor código. Sem linha se não há coluna com cobertura ou se todas estão com
+    // x = n (ninguém fora do ritmo).
     // Regra geral (KO, 09/12/2026): coluna sem NENHUM item de cobertura com meta (> 0; a Venda Zero não conta) fica fora,
     // como no "puxa a média" do painel; e a página de uma gerência cujo segmento não tem cobertura no ICS GC da planilha
     // (a AT, segmentada) não aponta ninguém (icsDoGc).
     const fora = c => c.contaCob.n - c.contaCob.ok;
     const cand = (icsDoGc(gc) ? cols.slice(1) : []).filter(c => c.contaCob.n && comCob.get(c))
-      .sort((a, b) => a.contaCob.ok - b.contaCob.ok || fora(b) - fora(a) || N.ordemNatural(a.chave, b.chave));
+      .sort((a, b) => a.contaCob.ok * b.contaCob.n - b.contaCob.ok * a.contaCob.n || fora(b) - fora(a) || N.ordemNatural(a.chave, b.chave));
     const pior = cand.some(c => fora(c) > 0) ? cand[0] : null;
     const rotPior = c => nivel==='gc' ? c.codigo + (c.nome ? ' · ' + c.nome : '') : c.codigo;
     // linhas de cada bloco (item sem dado em nenhuma coluna não aparece, como no Resumo de vendas) e a contagem por coluna
@@ -207,7 +208,7 @@ const RT = (()=>{
     bl[k] = !bl[k]; return true;
   }
 
-  const ALT_CORPO = 536, LARG_UTIL = 1224, C0 = 212, VAO = 3;     // px: corpo da tabela, largura útil, 1ª coluna, vão
+  const ALT_CORPO = 550, LARG_UTIL = 1224, C0 = 212, VAO = 3;     // px: corpo da tabela, largura útil, 1ª coluna, vão
   function celula(c){
     if(!c) return '<td class="rt-vazio"><span class="rt-v">—</span></td>';
     return `<td class="${c.ok ? 'rt-ok' : 'rt-no'}"><span class="rt-v" data-fit=""><span class="rt-seta">${c.seta}</span>${esc(c.valor)}</span></td>`;
@@ -216,8 +217,9 @@ const RT = (()=>{
   // barra dos dias úteis corridos: um traço por dia do mês, cheio até o último dia fechado
   const barraDias = c => `<div class="rt-dias" role="img" aria-label="${c.corridos} de ${c.total} dias úteis corridos">` +
     Array.from({length:c.total || 0}, (_, i) => `<i${i < c.corridos ? ' class="on"' : ''}></i>`).join('') + '</div>';
-  /* uma página (1280x720). Esquerda: Real até ontem, a barra dos dias corridos e o ritmo esperado; direita: a marca, a
-     unidade com o mês e quem puxa a média. Corpo: a altura da linha sai do nº de linhas e a letra, da altura da linha e da
+  /* uma página (1280x720). Esquerda: a marca, a unidade com o mês e quem puxa a média; direita: Real até ontem, a
+     barra dos dias corridos e o ritmo esperado. É o desenho do cabeçalho do Resumo de vendas (.rvCab:
+     marca, título, apoio e etiquetas à direita). Corpo: a altura da linha sai do nº de linhas e a letra, da altura da linha e da
      largura da coluna (a mesma em toda a página) */
   function desenhaPagina(pg){
     const cols = pg.colunas, c = pg.cab;
@@ -231,11 +233,12 @@ const RT = (()=>{
         `${l.cels.map(celula).join('')}</tr>`).join('');
     return `<div class="rt-pag" data-colunas="${cols.length}" data-parte="${pg.parte}/${pg.partes}" style="--rt-h:${h}px;--rt-fs:${fs.toFixed(1)}px;--rt-fn:${fn.toFixed(1)}px;--rt-fc:${fc.toFixed(1)}px">
       <div class="rt-cab">
-        <div class="rt-esq"><div class="rt-ate">${esc(c.ate)}</div>${barraDias(c)}
-          <div class="rt-rit"><span>Ritmo esperado <b>${esc(c.ritmo)}%</b></span><span class="rt-corr">Dias corridos: ${c.corridos} de ${c.total}</span></div></div>
-        <div class="rt-dir"><div class="rt-marca">COMERCIAL BANDEIRANTES <span class="rt-pt">·</span> PAINEL DE RITMO</div>
+        <div class="rt-esq"><div class="rt-marca">COMERCIAL BANDEIRANTES · PAINEL DE RITMO</div>
           <h2 data-fit="">${esc(pg.titulo)}</h2>
           <div class="rt-puxa" data-fit="">${esc(pg.puxa)}</div></div>
+        <div class="rt-dir"><span class="rt-tag rt-ate">${esc(c.ate)}</span>
+          <div class="rt-corr">${barraDias(c)}<span>Dias corridos: ${c.corridos} de ${c.total}</span></div>
+          <span class="rt-tag rt-rit">Ritmo esperado ${esc(c.ritmo)}%</span></div>
       </div>
       <table class="rt-tab"><colgroup><col class="rt-c0">${cols.map(() => '<col>').join('')}</colgroup>
         <thead><tr><th class="rt-nome"></th>${cab}</tr></thead>

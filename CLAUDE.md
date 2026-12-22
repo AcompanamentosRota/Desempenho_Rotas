@@ -1972,15 +1972,15 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   + SVs visíveis sem as ocultas (página do GC) ou rotas normais (página da SV). **Página para PROJETAR (22/12/2026, pedido do
   Fernandes)**: célula = SÓ o % (`{ok, seta, valor}`; volume pela tendência, >= 100; coberturas pelo `onPace` ou Real >=
   Meta; sem meta do dia nem "Meta batida!"); Venda Zero = o `gap` N, sem % (linha "Venda Zero a reverter"). Cabeçalho
-  `pg.cab` {ate, corridos, total, ritmo} à esquerda ("Real até ontem: dd/mm", barra dos dias, ritmo esperado) e
-  `pg.titulo` ("GC.G2 · SV.G2.1 | Gerência · mês") + `pg.puxa` ("Puxando a média para baixo: ...") à direita.
+  `pg.cab` {ate, corridos, total, ritmo} à direita ("Real até ontem: dd/mm", barra dos dias, ritmo esperado) e
+  `pg.titulo` ("GC.G2 · SV.G2.1 | Gerência · mês") + `pg.puxa` ("Puxando a média para baixo: ...") à esquerda.
   `escopo.blocos` (vol ics nn tab pb; sem ele vol + ics) e `escopo.premia` (itens da Prêmia, `P_PB`/`nodoPb` pela
   `CADERNO_ITENS`) vêm do `RT.comBlocos(e)`; `RT.barraBlocos()`/`RT.alterna(k)` = a barra `#rtBarra` (`[data-rt-bl]`) da
   tela das Matinais (`telaRitmo`); os botões `#btnRitmo` e `#boRitmo` seguem no padrão. `pg.blocos` = [{k, rot, linhas,
   conta}], até `MAX_LINHAS` (17) por página, bloco sempre inteiro; o que passa vai para outra página da unidade
   (`parte/partes`). Letra pelas variáveis `--rt-h/fs/fn/fc` (nº de linhas e de colunas). Nome de coluna/título:
-  primeiro nome capitalizado; "ROTA SEM VENDEDOR" (qualquer caixa) ou vazio = "Sem vendedor" (supervisor e consultor). "Puxando a média": coluna com menos
-  coberturas no ritmo (pela QUANTIDADE x do "x / n", nunca pela proporção: 7/8 aponta antes de 8/10; empate no x: mais itens fora do ritmo,
+  primeiro nome capitalizado; "ROTA SEM VENDEDOR" (qualquer caixa) ou vazio = "Sem vendedor" (supervisor e consultor). "Puxando a média": coluna com a menor
+  PROPORÇÃO de coberturas no ritmo (x ÷ n; pedido do Fernandes, 22/12/2026, era a menor quantidade x: 8/10 aponta antes de 7/8; empate: mais itens fora do ritmo,
   n - x, depois o menor código; sem linha se nenhuma coluna tem cobertura ou se todas têm x = n; travado na Parte R;
   caso real: SV.PA.1 com P11 8/8, P12 8/10, P15 8/10 aponta a P12). Página 1280x720,
   html2canvas escala 1.5, JPEG 0.85, uma por vez fora da tela (`.rt-palco`), progresso no botão ("Gerando i/n");

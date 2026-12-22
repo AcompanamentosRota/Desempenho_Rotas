@@ -1502,12 +1502,12 @@ Karen: **online cujo dia de trabalho não é o de hoje é tratado como "sem onli
   duas gerências (com uma escolhida, só ela); supervisão no filtro ou perfil Supervisão = só a página dela; perfil
   Rota: sem o botão; fechamento do mês: botão desabilitado ("Indisponível durante o fechamento"). Cada página
   (desenho de 22/12/2026, pedido do Fernandes: o painel é PROJETADO nas matinais, numa sala grande e cheia) tem:
-  - **Cabeçalho à esquerda**: "Real até ontem: dd/mm" (`DATA_ONTEM`; sem ela, "Real até o dia útil N"), a barra dos dias
+  - **Cabeçalho** no desenho do Resumo de vendas (marca, título e apoio; etiquetas do outro lado). **À direita**: "Real até ontem: dd/mm" (`DATA_ONTEM`; sem ela, "Real até o dia útil N"), a barra dos dias
     úteis corridos (um traço por dia do mês, cheio até o `DIA_ONTEM`), "Ritmo esperado h%" (`PACE_ONTEM_PCT`) e "Dias
-    corridos: x de y". **À direita**: "COMERCIAL BANDEIRANTES · PAINEL DE RITMO", "GC.G2 · Gerência · Dezembro/26" (ou
+    corridos: x de y". **À esquerda**: "COMERCIAL BANDEIRANTES · PAINEL DE RITMO", "GC.G2 · Gerência · Dezembro/26" (ou
     "GC.G2 · SV.G2.1 · Dezembro/26") e, em vermelho, "Puxando a média para baixo: ..." (a rota, ou no GC a supervisão, com
-    menos coberturas do ICS GC no ritmo, pela quantidade e não pela proporção: 7/8 vem antes de 8/10; com o mesmo número
-    no ritmo, a que tem mais itens fora do ritmo; persistindo o empate, o menor código; sem a linha quando todas as
+    a menor PROPORÇÃO de coberturas do ICS GC no ritmo: 8/10 vem antes de 7/8, e uma rota com 2/2 não é apontada (até
+    22/12/2026 era a de menor quantidade); com a mesma proporção, a que tem mais itens fora do ritmo; persistindo o empate, o menor código; sem a linha quando todas as
     colunas estão com todos os itens no ritmo).
   - **Corpo**: colunas = o nível + as rotas (ou supervisões); uma linha de contagem por bloco ("Volume · na tendência
     x/5", "ICS GC · no ritmo x/10") e uma linha por item. **Cada célula é só o %**, com ▲ verde ou ▼ rosa: volume = % da
