@@ -925,6 +925,11 @@ Com uma gerência, a faixa vale como antes (supervisão = a página dela; rota =
 aviso "Indisponível durante o fechamento" e o botão desligado. A tela não entra no "Exportar tudo" (o arquivo dela é o
 PDF).
 
+**Itens do relatório no Painel de ritmo (22/12/2026).** Acima das páginas, a tela tem a barra "Blocos" do Resumo de
+vendas (`RT.barraBlocos`, `#rtBarra`, `button[data-rt-bl]`): Volume, ICS GC, Novos Neg., Todos a Bordo e Prêmia Band.
+Começa com Volume + ICS GC; pelo menos um fica ligado. A escolha vale para as páginas da tela e para o PDF da faixa, e
+fica enquanto o painel estiver aberto. O botão da Tabela e o antigo da barra do Resumo exportam sempre o padrão.
+
 Rodapé: **Exportar tudo (Excel)**, **Atualizar**, **Entrada** e o crédito. No PC o menu é fixo e recolhe («/»); abaixo
 de 1000 px vira uma faixa que rola de lado no topo (a página nunca rola de lado).
 
@@ -1495,20 +1500,26 @@ Karen: **online cujo dia de trabalho não é o de hoje é tratado como "sem onli
   "Todas as gerências" = as 16 (cada gerência: a página do GC e as das supervisões, em ordem; pede confirmação
   "Exportar N páginas?"); uma gerência (filtro da Diretoria ou perfil Gerência) = GC + supervisões; grupo no Total = as
   duas gerências (com uma escolhida, só ela); supervisão no filtro ou perfil Supervisão = só a página dela; perfil
-  Rota: sem o botão; fechamento do mês: botão desabilitado ("Indisponível durante o fechamento"). Cada página: título
-  ("Painel de Ritmo — SV.G1.1 · Nome" ou "— GC.G1 · Goiânia 01"), subtítulo com o mês, "dados reais até sexta-feira 16/10
-  (dia útil 11/21, 52%)" (payload com `DATA_ONTEM`/`DIA_ONTEM_NOME`; antigo: "até o dia útil N/T") e "faltas miram
-  <hoje> (dia N/T, %)", a linha vermelha "Puxando a média pra baixo" (a rota, ou no GC a supervisão, com menos
-  coberturas no ritmo, pela quantidade e não pela proporção: 7/8 vem antes de 8/10; com o mesmo número no ritmo, a
-  que tem mais itens fora do ritmo (8/10 antes de 8/8); persistindo o empate, o menor código; sem a linha quando todas
-  as colunas estão com todos os itens no ritmo) e dois blocos com colunas = o nível + rotas (ou supervisões):
-  **Volume — tendência do mês** ("na tendência x / 5": % tendência, verde a partir de 100, e "Meta dia X" ou "Meta
-  batida!") e **Coberturas — ICS GC** ("no ritmo x / 10": % do mês, verde no ritmo de ontem, "Meta dia N" ou "faltam
-  N" como a caixa dos cards, ou "Meta batida!" quando o Real do mês já alcançou a Meta; Venda Zero com "reverter N": o
-  pendente do mês N em destaque, com a palavra "reverter" embaixo e sem percentual, ▲ verde com 0 e ▼ vermelho acima
-  disso). Supervisor ou consultor "ROTA SEM VENDEDOR" (ou sem nome) aparece como "Sem vendedor" (ex.: "Rota 226 /
-  Sem vendedor", "Painel de Ritmo — SV.PA.4 · Sem vendedor"). Neutraliza, virtuais, '-EV' e SV.G3.3
-  não viram coluna (os números delas ficam no total do GC). Sem assinatura. 7 colunas ou mais: modo compacto. O
+  Rota: sem o botão; fechamento do mês: botão desabilitado ("Indisponível durante o fechamento"). Cada página
+  (desenho de 22/12/2026, pedido do Fernandes: o painel é PROJETADO nas matinais, numa sala grande e cheia) tem:
+  - **Cabeçalho à esquerda**: "Real até ontem: dd/mm" (`DATA_ONTEM`; sem ela, "Real até o dia útil N"), a barra dos dias
+    úteis corridos (um traço por dia do mês, cheio até o `DIA_ONTEM`), "Ritmo esperado h%" (`PACE_ONTEM_PCT`) e "Dias
+    corridos: x de y". **À direita**: "COMERCIAL BANDEIRANTES · PAINEL DE RITMO", "GC.G2 · Gerência · Dezembro/26" (ou
+    "GC.G2 · SV.G2.1 · Dezembro/26") e, em vermelho, "Puxando a média para baixo: ..." (a rota, ou no GC a supervisão, com
+    menos coberturas do ICS GC no ritmo, pela quantidade e não pela proporção: 7/8 vem antes de 8/10; com o mesmo número
+    no ritmo, a que tem mais itens fora do ritmo; persistindo o empate, o menor código; sem a linha quando todas as
+    colunas estão com todos os itens no ritmo).
+  - **Corpo**: colunas = o nível + as rotas (ou supervisões); uma linha de contagem por bloco ("Volume · na tendência
+    x/5", "ICS GC · no ritmo x/10") e uma linha por item. **Cada célula é só o %**, com ▲ verde ou ▼ rosa: volume = % da
+    tendência (verde a partir de 100), cobertura = % do mês (verde no ritmo de ontem ou com Real >= Meta). Sem meta do dia,
+    "faltam" nem "Meta batida!". A Venda Zero não tem % e segue com o N pendente do mês (linha "Venda Zero a reverter",
+    verde com 0). Item sem dado em nenhuma coluna da página não aparece.
+  - **Itens do relatório** (`escopo.blocos`, barra da tela das Matinais): Volume, ICS GC, Novos Neg., Todos a Bordo e
+    Prêmia Band (`escopo.premia`: os itens da planilha, somados da `CADERNO_ITENS` pelo `NUCLEO.agrega`; o mesmo número dos
+    cards). Sem escolha = Volume + ICS GC, as páginas de antes, com os mesmos números. Cabem até 17 linhas por página
+    (`MAX_LINHAS`): o bloco que passaria disso vai inteiro para outra página da mesma unidade. Menos linhas = letra maior.
+  Supervisor ou consultor "ROTA SEM VENDEDOR" (ou sem nome) aparece como "Sem vendedor". Neutraliza, virtuais, '-EV' e
+  SV.G3.3 não viram coluna (os números delas ficam no total do GC). Sem assinatura. O
   PDF é gerado no navegador página a página (progresso no botão "Gerando 12/64"); sem conexão para as bibliotecas,
   o botão avisa "Sem conexão para gerar o PDF". Arquivo `Painel_Ritmo_<BAND|G1|IT+MO|SV.G1.1>_AAAAMMDD.pdf`, baixado
   ou compartilhado como o do Resumo. Tamanho típico: ~165 KB por página (uma gerência com 2 supervisões ≈ 0,5 MB).
@@ -1517,8 +1528,7 @@ Karen: **online cujo dia de trabalho não é o de hoje é tratado como "sem onli
   rodada de dados do dia, ainda está com o payload da véspera: o PDF sai com os números dela e agora o nome diz isso
   (`Painel_Ritmo_G2_20261109.pdf`, não `..._20261110.pdf`). Payload sem `DATA_ONTEM` (antigo) ou com a chave nula: a
   data de hoje em Brasília, como era antes. O **título do PDF** (o que o leitor mostra na aba) carrega a mesma
-  informação: "Painel de Ritmo · G2 · dia útil 5/19 · dados até 09/11" (sem `DATA_ONTEM`, só o dia útil). O subtítulo
-  da página não mudou.
+  informação: "Painel de Ritmo · G2 · dia útil 5/19 · dados até 09/11" (sem `DATA_ONTEM`, só o dia útil).
 - **PDF do Resumo**: sempre a tabela do PC, em páginas deitadas (16:9) na largura da folha. A quebra é só entre
   blocos (Volume, ICS GC, Novos Negócios) e o cabeçalho (com a placa ATENÇÃO, quando houver) **nunca fica sozinho**:
   vai sempre junto do 1º bloco; se os dois não couberem numa página, a 1ª página fica mais alta (o mesmo vale para

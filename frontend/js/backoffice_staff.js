@@ -829,18 +829,18 @@ const BOS = (()=>{
   /* ================= PAINEL DE RITMO (Matinais, 14/12/2026) =================
      As páginas do PDF desenhadas na tela, pela rotina de sempre (montaRitmo + RT.desenhaPagina), com o escopo da faixa
      ou, na visão agrupada do menu (MATRIZ e os pares), as páginas de cada gerência do grupo, na ordem, sem somar nada.
-     Nenhuma conta nova; sem aba de Excel (o arquivo desta tela é o PDF). */
+     A barra de blocos (22/12/2026, a do Resumo de vendas) escolhe os itens da tela e do PDF. Nenhuma conta nova; sem aba de Excel (o arquivo desta tela é o PDF). */
   function telaRitmo(){
     const e = escopoRitmo();
     const tit = 'Painel de ritmo · ' + (!e ? rotuloGc(S.gc) : e.tipo==='sv' ? e.sv : agrupada() ? e.nome : rotuloGc(e.nome));
     if(P.FECHAMENTO) return {html:cabTela(tit) + `<p class="bosAvisoTela" id="bosRtAviso" role="status">${esc(TXT.fechamento)}</p>`, abas:[]};
-    const pgs = e ? montaRitmo(P, e).paginas : [];
-    if(!pgs.length) return {html:cabTela(tit) + '<p class="bosAvisoTela" id="bosRtAviso" role="status">Nada para exportar neste filtro</p>', abas:[]};
-    const sub = `${pgs.length} ${pgs.length===1 ? 'página' : 'páginas'} no PDF (1280 x 720) · só dados reais, até o último dia útil fechado` +
+    const pgs = e ? montaRitmo(P, RT.comBlocos(e)).paginas : [], barra = RT.barraBlocos();
+    if(!pgs.length) return {html:cabTela(tit) + barra + '<p class="bosAvisoTela" id="bosRtAviso" role="status">Nada para exportar neste filtro</p>', abas:[]};
+    const sub = `${pgs.length} ${pgs.length===1 ? 'página' : 'páginas'} no PDF (1280 x 720) · só dados reais, até o último dia útil fechado · menos blocos ligados, letra maior` +
       (agrupada() ? ' · uma gerência depois da outra, cada uma com a página dela e as das supervisões, sem somar' : '');
     const folhas = pgs.map((pg, i) => `<div class="bosRtFolha" data-i="${i}" data-gc="${esc(pg.gc)}" data-nivel="${esc(pg.nivel)}"` +
       ` data-sv="${esc(pg.sv)}">${RT.desenhaPagina(pg)}</div>`).join('');
-    return {html:cabTela(tit) + bloco('Páginas do Painel de ritmo', sub, `<div class="bosRtPrev" id="bosRtPrev">${folhas}</div>`,
+    return {html:cabTela(tit) + barra + bloco('Páginas do Painel de ritmo', sub, `<div class="bosRtPrev" id="bosRtPrev">${folhas}</div>`,
       ' id="bosRt"'), abas:[]};
   }
   // a página do PDF tem 1280 px: na tela ela encolhe para a largura do bloco (só a vista; o PDF sai do zero, no palco)
@@ -1015,7 +1015,7 @@ const BOS = (()=>{
   const escopoRv = () => S.sv && S.sv!==SV_NEUTRA ? {nivel:'sv', gc:S.gc, sv:S.sv} : {nivel:'gc', gc:S.gc};
   function exportaRitmo(){
     const e = escopoRitmo(); if(!e || P.FECHAMENTO) return;
-    RT.exporta(e, {el:$$('bosRitmo'), rotulo:TXT.ritmo, aviso:'bosAviso'});
+    RT.exporta(RT.comBlocos(e), {el:$$('bosRitmo'), rotulo:TXT.ritmo, aviso:'bosAviso'});
   }
 
   /* ---------- Excel ----------
@@ -1102,6 +1102,10 @@ const BOS = (()=>{
     corpo.querySelectorAll('[data-sc]:not([data-ir])').forEach(b => { b.onclick = em(() => { S.sc = b.dataset.sc; render(); }); });
     corpo.querySelectorAll('[data-vz-u]').forEach(b => { b.onclick = () => abreVz(b.dataset.vzU); });
     corpo.querySelectorAll('[data-dim]').forEach(b => { b.onclick = em(() => { if(b.disabled) return; S.dim = b.dataset.dim; render(); }); });
+    // blocos do Painel de ritmo (o foco volta para o botão; o último ligado não desliga)
+    corpo.querySelectorAll('[data-rt-bl]').forEach(b => { b.onclick = em(() => { const k = b.dataset.rtBl;
+      if(!RT.alterna(k)){ const av = $$('bosAviso'); if(av) av.textContent = 'Deixe pelo menos um bloco ligado.'; return; }
+      render(); const n = corpo.querySelector(`[data-rt-bl="${k}"]`); if(n) n.focus({preventScroll:true}); }); });
     const cat = $$('bosCat'); if(cat) cat.onchange = em(() => { S.cat = cat.value; render(); });
     // abas dos meses dos Fechamentos (clique e ← → Home End); o foco vai para a aba escolhida
     const fm = em((v, foca) => { S.fm = v; render(); if(foca){ const t = $$('fchAba-' + v); if(t) t.focus({preventScroll:true}); } });

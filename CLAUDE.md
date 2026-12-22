@@ -1969,10 +1969,16 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `confirm("Exportar N páginas?")`); gerência/grupo (Total = as duas; uma delas = só ela) = {tipo:'gc'}; supervisão no
   filtro ou perfil Supervisão = {tipo:'sv'} (filtro "Neutraliza" = a gerência); perfil Rota = null (barra oculta).
   Colunas: o nível (NUCLEO.agrega das rotas, como os cards: no GC todas as rotas, com Neutraliza/virtuais/-EV/ocultas)
-  + SVs visíveis sem as ocultas (página do GC) ou rotas normais (página da SV). Volume pela tendência (>= 100) e meta do
-  dia ("Meta batida!" com <= 0); coberturas pelo `onPace` (PACE_ONTEM) com `NUCLEO.metaDiaCobertura` ("Meta dia N" /
-  "faltam N", a conta da caixa dos cards; "Meta batida!" com Real >= Meta do mês); Venda Zero pelo `gap`: o N é o valor principal (seta + N, "reverter" embaixo, sem
-  percentual; ▲ verde com 0, ▼ vermelho com N > 0; na SV/GC, o gap da agregação dos cards). Nome de coluna/título:
+  + SVs visíveis sem as ocultas (página do GC) ou rotas normais (página da SV). **Página para PROJETAR (22/12/2026, pedido do
+  Fernandes)**: célula = SÓ o % (`{ok, seta, valor}`; volume pela tendência, >= 100; coberturas pelo `onPace` ou Real >=
+  Meta; sem meta do dia nem "Meta batida!"); Venda Zero = o `gap` N, sem % (linha "Venda Zero a reverter"). Cabeçalho
+  `pg.cab` {ate, corridos, total, ritmo} à esquerda ("Real até ontem: dd/mm", barra dos dias, ritmo esperado) e
+  `pg.titulo` ("GC.G2 · SV.G2.1 | Gerência · mês") + `pg.puxa` ("Puxando a média para baixo: ...") à direita.
+  `escopo.blocos` (vol ics nn tab pb; sem ele vol + ics) e `escopo.premia` (itens da Prêmia, `P_PB`/`nodoPb` pela
+  `CADERNO_ITENS`) vêm do `RT.comBlocos(e)`; `RT.barraBlocos()`/`RT.alterna(k)` = a barra `#rtBarra` (`[data-rt-bl]`) da
+  tela das Matinais (`telaRitmo`); os botões `#btnRitmo` e `#boRitmo` seguem no padrão. `pg.blocos` = [{k, rot, linhas,
+  conta}], até `MAX_LINHAS` (17) por página, bloco sempre inteiro; o que passa vai para outra página da unidade
+  (`parte/partes`). Letra pelas variáveis `--rt-h/fs/fn/fc` (nº de linhas e de colunas). Nome de coluna/título:
   primeiro nome capitalizado; "ROTA SEM VENDEDOR" (qualquer caixa) ou vazio = "Sem vendedor" (supervisor e consultor). "Puxando a média": coluna com menos
   coberturas no ritmo (pela QUANTIDADE x do "x / n", nunca pela proporção: 7/8 aponta antes de 8/10; empate no x: mais itens fora do ritmo,
   n - x, depois o menor código; sem linha se nenhuma coluna tem cobertura ou se todas têm x = n; travado na Parte R;
@@ -1985,9 +1991,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   10/11/2026, dado real): o painel aberto antes da 1ª rodada do dia ainda está com o payload da véspera e o PDF saía
   datado de hoje com os números de ontem. `pdf.setProperties({title})` = 'Painel de Ritmo · <nome> · dia útil
   DIA_ONTEM/TOTAL_DIAS_UTEIS' + ' · dados até dd/mm' quando há `DATA_ONTEM` (`dataCurta`, agora no escopo do arquivo,
-  a MESMA do subtítulo; `montaRitmo` continua pura). `RT.diaArq` é exposto só para os testes. O subtítulo `.rt-sub`, o
-  layout e todos os números ficam byte a byte (Parte R: `diaArq()` caso a caso, nome e propriedades nos quatro escopos,
-  payload sem `DATA_ONTEM` e o HTML das páginas igual ao da main `342fef3`).
+  a MESMA do subtítulo; `montaRitmo` continua pura). `RT.diaArq` é exposto só para os testes. Números = os da main
+  `342fef3` (Parte R: %, cor e contagens).
   Fechamento: botão desabilitado ("Indisponível durante o fechamento"). ~165 KB por página.
   **PDF do Resumo**: páginas = `RS.paginas(atomos, H0, altTotal)` (função pura; átomos = [cabeçalho, blocos...]
   medidos no clone do html2canvas). O cabeçalho (`.rs-cab` + `.rs-atencao`) nunca fica sozinho: é um átomo só com o

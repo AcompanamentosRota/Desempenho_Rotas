@@ -38,6 +38,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {execSync} = require('node:child_process');
 const {confereExecutiva, desfazFalta, desfazMed} = require('./executiva_invariantes.js');
+const {LE_RITMO} = require('./ritmo_numeros.js');
 const {confereGavetas, leChips} = require('./gavetas_invariantes.js');
 const {confereEvolucao, ABRE_TODAS} = require('./evolucao_invariantes.js');
 const ROT = require('./rotulos_invariantes.js');
@@ -2236,7 +2237,7 @@ describe('Medidor com Real + Online e coluna "Real + Online" da gaveta, com dado
         }
       }
       comp.push('cabeçalho, cards, cascata (1º nível) e Clientes das 4 abas', 'gavetas Base e Sem compra');
-      const rt = pg => pg.evaluate(() => { const e = RT.escopoRitmo(); return e ? JSON.stringify(montaRitmo(P, e)) : null; });
+      const rt = pg => pg.evaluate(LE_RITMO);
       assert.equal(await rt(novo.page), await rt(velho.page), `${s.onde}: Painel de Ritmo`);
       comp.push('Painel de Ritmo');
       if(await novo.page.$('#btnResumo:not([hidden])')){
@@ -2839,8 +2840,8 @@ describe('Caderno de Vendas com dado real (Frente 2)', {skip: pular}, () => {
       for(const {page} of [novo, velho]) await page.click('#btnResumo');
       assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
       for(const {page} of [novo, velho]) await page.click('#rsVoltar');
-      // Painel de Ritmo: o HTML da 1ª página do escopo (o PDF é essa página fotografada)
-      const pg = p => p.evaluate(() => RT.desenhaPagina(montaRitmo(P, RT.escopoRitmo()).paginas[0]));
+      // Painel de Ritmo: os números das páginas do escopo
+      const pg = p => p.evaluate(LE_RITMO);
       assert.equal(await pg(novo.page), await pg(velho.page), `${onde}: Painel de Ritmo`);
       vistos.push(`${onde} Resumo+Ritmo`);
     }
