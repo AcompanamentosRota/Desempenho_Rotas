@@ -210,13 +210,15 @@ das 05:00 apagam. Para trocar a senha de alguém, troque o hash nas duas chaves.
 nomes fictícios para os hashes das senhas de teste (`trocaNomes`/`NOMES_TESTE` em `senha_teste.js`; padrão: nenhum nome).
 
 **Logos** (desde 21/10/2026, Etapa 7; a logo do painel desde 22/12/2026): acima de "Desempenho de Rotas", a logo Coca-Cola
-Bandeirantes e a logo do painel, o **Medidor** (arco do ritmo com a seta de navegação da rota; escolha do Fernandes em
-22/12/2026, no lugar do elmo com "COMERCIAL / BANDEIRANTES"), lado a lado, separadas por uma linha vermelha fina. Cada uma
-tem a versão do fundo preto (padrão) e a do branco; o sol/lua troca as duas junto com o fundo. Telas de até 380 px usam as
-imagens um pouco menores (52 e 46 px de altura; nas demais, 62 e 54 px). Arquivos em `frontend/assets/`:
-`coca-bandeirantes-fundo-escuro.png`, `coca-bandeirantes-fundo-claro.png` (560x251), `logo-fundo-escuro.png` e
-`logo-fundo-claro.png` (336x288). Leitores de tela: "Coca-Cola Bandeirantes"; a do painel é decorativa (o título vem logo
-abaixo). O Medidor também está no painel lateral do PC (`.marcaLogo`), no cabeçalho do Resumo de vendas (tela e PDF) e nos
+Bandeirantes, a logo do painel e a do **IM** (Inteligência de Mercado). A do painel é o **Medidor** (arco do ritmo com a seta de navegação da rota; escolha do Fernandes em
+22/12/2026, no lugar do elmo com "COMERCIAL / BANDEIRANTES"). As três ficam lado a lado, separadas por linhas vermelhas finas. Cada uma
+tem a versão do fundo preto (padrão) e a do branco; o sol/lua troca as três junto com o fundo. Telas de até 380 px usam as
+imagens um pouco menores (40, 33 e 40 px de altura; nas demais, 46, 38 e 46 px). Arquivos em `frontend/assets/`:
+`coca-bandeirantes-fundo-escuro.png`, `coca-bandeirantes-fundo-claro.png` (560x253, a arte enviada pelo Fernandes em
+22/12/2026; no fundo preto, "BANDEIRANTES" em branco), `logo-fundo-escuro.png`, `logo-fundo-claro.png` (336x288),
+`im-fundo-escuro.png` e `im-fundo-claro.png` (240x240). A do IM também fica ao lado de "Karen Oliveira - Inteligência de
+Mercado" em todos os rodapés (`creditosHtml`, `app.js`). Leitores de tela: "Coca-Cola Bandeirantes"; a do painel é decorativa (o título vem logo
+abaixo). O Medidor também está no painel lateral do PC (`.marcaLogo`, ao lado do botão de menu, sem texto), no menu do Back Office, no cabeçalho do Resumo de vendas (tela e PDF) e nos
 ícones (`favicon-32.png`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png` e `icon-maskable-512.png`, o do Android, que
 recorta o ícone). O ícone não leva texto: o nome embaixo dele é o `short_name` do `manifest.webmanifest`. Os arquivos do elmo
 (`elmo-*.png`, `helm.png`) ficam só para os testes "antes x depois", que servem o index.html antigo.
@@ -898,19 +900,19 @@ na Tabela** (lado a lado, sem soma, R-BO-03); nas outras páginas, que são semp
 **1ª gerência dele** (decisão da Karen, 02/12/2026). Os seletores de gerência da Tabela (`#boGc`) e do Caderno
 (`#cadGc`) continuam no HTML, com o mesmo valor, mas não aparecem.
 
-**Menu lateral (escuro).** "COMERCIAL BANDEIRANTES", "Back Office", "Desempenho de Rotas · GC.xx", a caixa com o
-**ritmo esperado** (`PACE_ONTEM_PCT`), "Dia útil D de T · mês" (no fechamento, "Fechamento <mês>") e "Dados até dd/mm ·
+**Menu lateral (escuro).** A logo do painel, "Back Office", "Desempenho de Rotas", a caixa com o **ritmo esperado**
+(`PACE_ONTEM_PCT`), "Hoje dd/mm · dia útil D de T" (a data sai do payload, `cadDataHoje`; no fechamento, "Fechamento <mês>") e "Dados até dd/mm ·
 online hh:mm". Seções, com o número à direita:
 
 | Seção | Telas (número) |
 |---|---|
-| Visão geral | Resumo (ICS) |
-| Clientes | Base de clientes (base) |
-| Volume | Tendência por categoria (x/5) · Cliente · canal · marca · KA (em construção) · Evolução mês e ano (em construção) |
-| Fechamentos | Fechamentos (os 3 meses anteriores; ver "A tela dos fechamentos no Back Office") |
-| Coberturas | ICS GC (x/n) · Novos Negócios (x/n) · Todos a Bordo 3.0 (itens na meta) |
-| Outros | Estrutura comercial (n rotas) |
-| Matinais | Caderno de Vendas · Painel de ritmo (as páginas do PDF) · Análise sem compra (sem compra no mês) · Venda Zero (a reverter) |
+| Geral | Início (o Resumo com as prioridades) · Resumo de vendas · Base de clientes (base) · Estrutura comercial (n rotas) · Fechamentos (os 3 meses anteriores) |
+| Volume | Tendência (x/5) · Canal, marca e KA (em construção) · Evolução (em construção) |
+| Coberturas | ICS GC (x/n) · Novos Negócios (x/n) · Todos a Bordo (itens na meta) |
+| Matinais | Caderno · Painel de ritmo (as páginas do PDF) · Sem compra (sem compra no mês) · Venda Zero (a reverter) |
+
+As seções e os nomes curtos ficam no `MENU` do `backoffice_staff.js` (22/12/2026, pedido do Fernandes: nenhum nome se
+repete, nem entre item e seção). O título de cada tela, as abas do Excel e a ordem delas continuam com o `TELAS`.
 
 **Matinais (14/12/2026).** A seção "Matinais", no fim do menu, reúne o Caderno de Vendas, a Análise sem compra e a Venda
 Zero, no lugar da antiga "Já existentes". A **Tabela por categoria saiu do menu**: nenhum item a abre (o código dela no
@@ -1093,8 +1095,8 @@ Para o supervisor mandar ao vendedor no meio e no fim do dia o andamento de hoje
 
 - **Onde**: botão "Resumo de vendas" no item "Análises" da Diretoria, da Gerência e da Supervisão (`TELAS_ANA`, `escopoRv`
   no `app.js`: o escopo é o do filtro do painel — Diretoria "Todas" ou a gerência do filtro; Gerência = a do acesso, o grupo
-  no Total, ou a supervisão do filtro; Supervisão = a dela) e a seção nova "Análises" do menu do Back Office, antes das
-  Matinais (`backoffice_staff.js`, tela `resvendas`: a gerência do menu, a supervisão da faixa; fora do Excel).
+  no Total, ou a supervisão do filtro; Supervisão = a dela) e a seção "Geral" do menu do Back Office, depois do
+  Início (`backoffice_staff.js`, tela `resvendas`: a gerência do menu, a supervisão da faixa; fora do Excel).
 - **A barra de antes sai das abas**: `CONFIG.RESUMO_NA_EXECUTIVA` = `false` esconde a `.rsBox` ("Gerar resumo de vendas" /
   "Painel de ritmo") em todos os perfis. O link `?resumo=` continua; o Painel de ritmo segue no Back Office (Matinais).
   `true` traz a barra de volta. Os testes antigos servem o config.js com `true` (`trocaRsBox`, `senha_teste.js`).

@@ -101,18 +101,23 @@ body.na-entrada{overflow:hidden}
   background:var(--escuro-2);color:#fff;font-size:20px;line-height:1;cursor:pointer;font-family:inherit}
 .entrada.branca .entTema{background:var(--papel);color:var(--preto);border-color:var(--linha-forte)}
 .entMeio{display:flex;flex-direction:column;align-items:center;gap:6px;width:100%;max-width:420px}
-/* logos lado a lado: Coca-Cola Bandeirantes | linha vermelha fina | logo do painel (o Medidor). Cada
+/* logos lado a lado, com uma linha vermelha fina entre elas: Coca-Cola Bandeirantes | logo do painel (o Medidor) | IM. Cada
    imagem tem a versão do fundo preto e a do branco (data-tema); só a do fundo atual aparece (proporção pelo arquivo) */
-.entLogos{display:flex;align-items:center;justify-content:center;gap:18px;margin-bottom:14px}
+.entLogos{display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:14px}
 .entLogos img{display:block;width:auto;flex:none}
-.entCoca{height:62px}
-.entSep{flex:none;width:1.5px;height:64px;border-radius:1px;background:var(--vermelho)}
-.entLogo{height:54px}
-.entrada:not(.branca) .entLogos img[data-tema="branca"],.entrada.branca .entLogos img[data-tema="preta"]{display:none}
+.entCoca{height:46px}
+.entSep{flex:none;width:1.5px;height:46px;border-radius:1px;background:var(--vermelho)}
+.entLogo{height:38px}
+.entIm{height:46px}
+/* assinatura dos rodapés: a logo do IM ao lado do nome (creditosHtml, app.js) */
+.credNome{display:inline-flex;align-items:center;gap:7px;text-align:left}
+.credIm{width:22px;height:22px;flex:none;display:block}
+.entrada:not(.branca) img[data-tema="branca"],.entrada.branca img[data-tema="preta"]{display:none}
+/* fim da assinatura dos rodapés */
 @media (max-width:380px){
-  .entLogos{gap:14px}
-  .entCoca{height:52px}
-  .entLogo{height:46px}
+  .entLogos{gap:11px}
+  .entCoca,.entIm{height:40px}
+  .entLogo{height:33px}
 }
 .entMeio h1{font-size:var(--fs-titulo);font-weight:var(--fw-titulo);letter-spacing:-.02em;line-height:1.15;margin:4px 0 22px;text-align:center}
 .entBotoes{display:flex;flex-direction:column;gap:12px;width:100%}
@@ -211,9 +216,8 @@ select[hidden]{display:none}
 
 /* ---------- cabeçalho (rola com a página) ---------- */
 .topo{background:var(--preto);color:#fff;padding:calc(12px + env(safe-area-inset-top,0px)) 0 10px}
-.marca{display:flex;align-items:center;gap:7px;font-size:10.5px;letter-spacing:.06em;
-  color:var(--topo-txt);text-transform:uppercase}
-.marca .marcaLogo{width:22px;height:19px;object-fit:contain;display:block;flex:none}
+.marca{display:flex;align-items:center}
+.marca .marcaLogo{width:auto;height:30px;display:block;flex:none}
 h1{margin:4px 0 2px;font-size:var(--fs-titulo);font-weight:var(--fw-titulo);letter-spacing:-.02em;line-height:1.15}
 .sub{font-size:var(--fs-legenda);color:var(--topo-sub);margin-bottom:9px}
 .tagUpd{display:inline-flex;align-items:center;gap:5px;background:rgba(29,158,117,.18);
@@ -1328,7 +1332,7 @@ body.rs-travado{overflow:hidden}
     border-radius:10px;background:transparent;color:#fff;cursor:pointer}
   .ladoMenu:hover{background:var(--escuro-2)}
   .ladoMenu .ico{width:22px;height:22px}
-  .lado .marca{order:1;flex:none}
+  .lado .marca{order:1;flex:none;align-self:flex-start}
   .lado h1{order:2;flex:none;margin:0;font-size:var(--fs-lado-tit);line-height:1.2}
   .lado .sub{order:3;flex:none;margin:0;line-height:1.6}
   .lado .sub .tagUpd{margin-left:0;white-space:normal;max-width:100%}
@@ -1357,8 +1361,8 @@ body.rs-travado{overflow:hidden}
   /* recolhido: só os ícones (menu, abas, ↻ e casa), com o nome no title */
   body.recolhido .lado{padding:16px 10px;align-items:center}
   body.recolhido .lado h1,body.recolhido .lado .sub,body.recolhido .ladoSec,body.recolhido .lado .filtros,
-  body.recolhido .lado .ritmo,body.recolhido .ladoCred,body.recolhido .lado .tab>span,body.recolhido .lado .rotBtn,
-  body.recolhido .lado .marca>span{display:none}
+  body.recolhido .lado .ritmo,body.recolhido .ladoCred,body.recolhido .lado .tab>span,body.recolhido .lado .rotBtn{display:none}
+  body.recolhido .lado .marca{align-self:center}
   body.recolhido .ladoMenu{margin:0}
   body.recolhido .lado .tabs{align-items:center}
   body.recolhido .lado .tab{justify-content:center;padding:11px 0;width:48px}
@@ -1479,6 +1483,8 @@ body.rs-travado{overflow:hidden}
   .lado{gap:var(--lado-gap);padding:var(--lado-pad)}
   .ladoMenu{width:var(--lado-menu);height:var(--lado-menu)}
   .ladoMenu .ico{width:calc(var(--lado-menu) * .55);height:calc(var(--lado-menu) * .55)}
+  /* a logo do painel na linha do botão de menu, ao lado dele (recolhido: embaixo) */
+  body:not(.recolhido) .lado .marca{height:var(--lado-menu);margin:calc(-1 * (var(--lado-menu) + var(--lado-gap)) - 2px) 0 0 calc(var(--lado-menu) + 4px)}
   .ladoSec{margin-top:var(--lado-sec-mt)}
   .lado .filtros{gap:6px}
   .lado select{padding-top:var(--lado-sel-py);padding-bottom:var(--lado-sel-py)}
@@ -1899,7 +1905,8 @@ body.cadSelAberto{overflow:hidden}
 .bosPag.bosRecolhido{--bos-menu:64px}
 .bosMenu{background:var(--preto);color:var(--escuro-txt);font-size:12.5px;box-sizing:border-box}
 .bosMTopo{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.bosMarca{font-size:9.5px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#fff}
+.bosMarca img{display:block;width:33px;height:28px}
+.bosMTopo{margin-bottom:5px}
 .bosRecolhe{font:inherit;font-size:14px;line-height:1;background:var(--escuro-2);color:#fff;border:1px solid var(--escuro-borda2);
   border-radius:7px;padding:4px 8px;cursor:pointer}
 .bosMTit{font-size:20px;font-weight:800;letter-spacing:-.02em;color:#fff;margin-top:8px}
@@ -2112,7 +2119,7 @@ body.cadSelAberto{overflow:hidden}
   .bosMTit{margin-top:4px;font-size:18px}
   .bosMRit{margin:8px 0 2px;padding:6px 10px;gap:1px}
   .bosMFil{margin:6px 0 0}
-  .bosMSec{margin-top:6px;gap:0}
+  .bosMSec{margin-top:11px;gap:0}
   .bosMSecT{padding:0 10px 1px}
   .bosMIt{padding:5px 10px}
   .bosMIt .bosObra{margin-left:2px}
@@ -2126,7 +2133,7 @@ body.cadSelAberto{overflow:hidden}
   .bosMRit{font-size:10.5px;line-height:1.3;padding:5px 9px}
   .bosMRitP{font-size:13px}
   .bosMFil select{padding:4px 8px}
-  .bosMSec{margin-top:4px}
+  .bosMSec{margin-top:9px}
   .bosMSecT{font-size:8.5px}
   .bosMIt{padding:3px 10px;line-height:1.3}
   .bosMItN{font-size:10.5px}
@@ -2140,7 +2147,7 @@ body.cadSelAberto{overflow:hidden}
   .bosMTit{font-size:15px;margin-top:0}
   .bosMRit{margin:5px 0 0;padding:4px 9px}
   .bosMFil{margin:4px 0 0;gap:2px}
-  .bosMSec{margin-top:3px}
+  .bosMSec{margin-top:6px}
   .bosMIt{padding:2px 10px;line-height:1.25}
   .bosMRod{margin-top:4px;padding-top:5px;gap:4px}
   .bosMBtn{padding:3px 8px}
@@ -2149,7 +2156,7 @@ body.cadSelAberto{overflow:hidden}
   .bosMenu{padding:6px 12px 4px}
   .bosMSub{display:none}
   .bosMRit{padding:3px 9px;line-height:1.2}
-  .bosMSec{margin-top:2px}
+  .bosMSec{margin-top:3px}
   .bosMSecT{padding:0 10px}
   .bosMIt{padding:1px 10px;line-height:1.2}
   .bosMRod{margin-top:3px;padding-top:4px;gap:3px}

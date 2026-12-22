@@ -497,6 +497,13 @@ function render(){
   RS.pinta();
   RT.estado();                     // botão "Painel de ritmo": desabilitado no fechamento do mês
 }
+/* A assinatura dos rodapés: a logo do IM (Inteligência de Mercado) ao lado de CONFIG.CREDITOS. `fundo` = 'escuro' (logo
+   branca), 'claro' (azul-marinho) ou 'entrada' (as duas; o CSS mostra a do fundo atual, pelo data-tema, como nas logos). */
+function creditosHtml(fundo){
+  const img = (f, tema) => `<img class="credIm"${tema ? ` data-tema="${tema}"` : ''} src="assets/im-fundo-${f}.png" alt="" width="22" height="22">`;
+  const imgs = fundo==='entrada' ? img('escuro', 'preta') + img('claro', 'branca') : img(fundo);
+  return `<span class="credNome">${imgs}<span>${esc(CONFIG.CREDITOS)}</span></span>`;
+}
 function pintaRodape(visiveis, tot){
   const upd = (ONLINE && ONLINE.updatedAt) ? ONLINE.updatedAt.replace('T',' ').slice(0,16).split(' ') : null;
   $('rodape').innerHTML =
@@ -504,7 +511,7 @@ function pintaRodape(visiveis, tot){
     (tot.compraram!=null? `${tot.compraram.toLocaleString('pt-BR')} de ${tot.baseTotal.toLocaleString('pt-BR')} clientes já compraram no mês<br>`:'')+
     `<span id="rodapeStatus">${esc((statusAtualizado()||{}).texto || 'sem dados de venda online neste export')}</span>`+
     (upd? `<br><span class="fonte">Fonte: SAP Datasphere · ${upd[0].split('-').reverse().join('/')} ${upd[1]}</span>`:'')+
-    `<div class="creditos">${esc(CONFIG.CREDITOS)}</div>`;
+    `<div class="creditos">${creditosHtml('claro')}</div>`;
 }
 
 /* ---------- Análises da Diretoria, da Gerência e da Supervisão (KO, 10 e 11/12/2026) ----------
@@ -4136,13 +4143,13 @@ $('entCaixa').addEventListener('keydown', e=>{
 document.querySelectorAll('#entrada [data-perfil]').forEach(b => b.onclick = () => abreCaixa(b.dataset.perfil));
 $('btnCasa').onclick = () => saiDoAcesso('');
 aplicaTemaEntrada(temaEntrada());
-$('entRod').textContent = CONFIG.CREDITOS;
+$('entRod').innerHTML = creditosHtml('entrada');
 /* ---------- painel lateral (PC): recolher / expandir ----------
    Recolhido = só os ícones (menu, abas, ↻ e casa, com o nome no title). O estado fica no aparelho ('drotas_lado') só
    como conveniência; sem armazenamento, vale só nesta visita. No celular a classe não muda nada. Sem os elementos
    (index.html antigo no cache com o app.js novo) não faz nada, para o resto do painel (e o ↻) seguir funcionando. */
 const LADO = 'drotas_lado', ladoMenu = $('ladoMenu');
-if($('ladoCred')) $('ladoCred').textContent = CONFIG.CREDITOS;
+if($('ladoCred')) $('ladoCred').innerHTML = creditosHtml('escuro');
 function recolheLado(r){
   document.body.classList.toggle('recolhido', r);
   const t = r ? 'Abrir o painel' : 'Recolher o painel';

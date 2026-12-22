@@ -41,34 +41,41 @@ const BOS = (()=>{
   const TOP_PRIORIDADE = typeof PRIO!=='undefined' ? PRIO.TOP : 3;
   const TELA_INICIAL = 'resumo';
 
-  /* Telas do menu, na ordem do menu (e das abas do "Exportar tudo"). `nativa` = uma aba de sempre do backoffice.js (o
+  /* Telas do Back Office, na ordem das abas do "Exportar tudo". `nativa` = uma aba de sempre do backoffice.js (o
      Caderno); o id do botão continua boAba-<k> (o #cad aponta para ele no aria-labelledby). `arq` = o nome no arquivo.
-     Seção "Matinais" (14/12/2026, no lugar de "Já existentes"): Caderno de Vendas, Análise sem compra e Venda Zero, na
-     ordem de MATINAIS e no fim do menu. A Tabela por categoria saiu do menu (`fora`: nenhum item a abre; a aba continua
-     no backoffice.js, sem mudança, e o vai('tabela') a abre só para os testes da R-BO-03). O Painel de ritmo (14/12/2026)
+     As seções, a ordem e os nomes do menu ficam no MENU, abaixo. A Tabela por categoria saiu do menu (`fora`: nenhum
+     item a abre; a aba continua no backoffice.js, sem mudança, e o vai('tabela') a abre só para os testes da R-BO-03). O Painel de ritmo (14/12/2026)
      é uma tela das Matinais (`pdf`: sai em PDF, fora do Excel); o botão dele saiu da faixa das outras telas. */
   const TELAS = [
-    {k:'resumo', sec:'Visão geral', rot:'Resumo (ICS)', arq:'Resumo'},
-    {k:'base', sec:'Clientes', rot:'Base de clientes', arq:'Base'},
-    {k:'semcompra', sec:'Matinais', rot:'Análise sem compra', arq:'SemCompra'},
-    {k:'tendencia', sec:'Volume', rot:'Tendência por categoria', arq:'Tendencia'},
-    {k:'dim', sec:'Volume', rot:'Cliente · canal · marca · KA', arq:'ClienteCanalKA', obra:true},
-    {k:'evolucao', sec:'Volume', rot:'Evolução mês e ano', arq:'Evolucao', obra:true},
+    {k:'resumo', rot:'Resumo (ICS)', arq:'Resumo'},
+    {k:'base', rot:'Base de clientes', arq:'Base'},
+    {k:'semcompra', rot:'Análise sem compra', arq:'SemCompra'},
+    {k:'tendencia', rot:'Tendência por categoria', arq:'Tendencia'},
+    {k:'dim', rot:'Cliente · canal · marca · KA', arq:'ClienteCanalKA', obra:true},
+    {k:'evolucao', rot:'Evolução mês e ano', arq:'Evolucao', obra:true},
     // Fechamentos dos 3 meses anteriores (Etapa B, 08/12/2026): o fechamentos.json, à parte do payload (fechamentos.js)
-    {k:'fechamentos', sec:'Fechamentos', rot:'Fechamentos', arq:'Fechamentos'},
-    {k:'ics', sec:'Coberturas', rot:'ICS GC', arq:'ICSGC'},
-    {k:'nn', sec:'Coberturas', rot:'Novos Negócios', arq:'NovosNegocios'},
-    {k:'tab', sec:'Coberturas', rot:'Todos a Bordo 3.0', arq:'TodosABordo'},
-    {k:'vz', sec:'Matinais', rot:'Venda Zero', arq:'VendaZero'},
-    {k:'estrutura', sec:'Outros', rot:'Estrutura comercial', arq:'Estrutura'},
-    {k:'tabela', sec:'', rot:'Tabela por categoria', nativa:true, fora:true},
-    {k:'caderno', sec:'Matinais', rot:'Caderno de Vendas', nativa:true},
-    {k:'ritmo', sec:'Matinais', rot:'Painel de ritmo', arq:'PainelRitmo', pdf:true},
-    /* Resumo de vendas (16/12/2026; resumo_vendas.js, RV): seção "Análises", antes das Matinais. Sai em PDF pelo botão
+    {k:'fechamentos', rot:'Fechamentos', arq:'Fechamentos'},
+    {k:'ics', rot:'ICS GC', arq:'ICSGC'},
+    {k:'nn', rot:'Novos Negócios', arq:'NovosNegocios'},
+    {k:'tab', rot:'Todos a Bordo 3.0', arq:'TodosABordo'},
+    {k:'vz', rot:'Venda Zero', arq:'VendaZero'},
+    {k:'estrutura', rot:'Estrutura comercial', arq:'Estrutura'},
+    {k:'tabela', rot:'Tabela por categoria', nativa:true, fora:true},
+    {k:'caderno', rot:'Caderno de Vendas', nativa:true},
+    {k:'ritmo', rot:'Painel de ritmo', arq:'PainelRitmo', pdf:true},
+    /* Resumo de vendas (16/12/2026; resumo_vendas.js, RV). Sai em PDF pelo botão
        dele (`pdf`: fora do Excel); a supervisão é a da faixa e a rota se escolhe na visão "Rota" do próprio resumo. */
-    {k:'resvendas', sec:'Análises', rot:'Resumo de vendas', arq:'ResumoVendas', pdf:true},
+    {k:'resvendas', rot:'Resumo de vendas', arq:'ResumoVendas', pdf:true},
   ];
-  const MATINAIS = ['caderno', 'ritmo', 'semcompra', 'vz'];
+  /* O menu (22/12/2026, pedido do Fernandes: nenhum nome repetido e leitura mais limpa): quatro seções, cada tela com um
+     nome curto só do menu; o título da tela e a aba do Excel continuam com o `rot` do TELAS. Tela fora daqui não aparece. */
+  const MENU = [
+    ['Geral', [['resumo', 'Início'], ['resvendas', 'Resumo de vendas'], ['base', 'Base de clientes'],
+               ['estrutura', 'Estrutura comercial'], ['fechamentos', 'Fechamentos']]],
+    ['Volume', [['tendencia', 'Tendência'], ['dim', 'Canal, marca e KA'], ['evolucao', 'Evolução']]],
+    ['Coberturas', [['ics', 'ICS GC'], ['nn', 'Novos Negócios'], ['tab', 'Todos a Bordo']]],
+    ['Matinais', [['caderno', 'Caderno'], ['ritmo', 'Painel de ritmo'], ['semcompra', 'Sem compra'], ['vz', 'Venda Zero']]],
+  ];
   const OBRA = 'em construção';
   // filtros que valem em cada tela (os outros ficam desabilitados com o title)
   const COM_DIA = new Set(['base', 'semcompra']);
@@ -887,33 +894,35 @@ const BOS = (()=>{
   function pintaMenu(){
     const el = menuEl(); if(!el) return;
     const foco = document.activeElement && document.activeElement.id==='bosGcMenu';
+    // seções e nomes do MENU; quais telas existem hoje, do telasDoMenu (o TELAS segue na ordem das abas do Excel)
     const nums = comSel(numerosMenu), ts0 = telasDoMenu();
-    // a seção Matinais vai no fim do menu, na ordem de MATINAIS (o TELAS segue na ordem das abas do Excel)
-    const ts = [...ts0.filter(t => !MATINAIS.includes(t.k)), ...MATINAIS.map(k => ts0.find(t => t.k===k)).filter(Boolean)];
-    const secs = [...new Set(ts.map(t => t.sec))];
+    const secs = MENU.map(([sec, itens]) => [sec, itens.map(([k, nome]) => ({...ts0.find(t => t.k===k), nome})).filter(t => t.k)]);
     $$('bo').classList.toggle('bosRecolhido', !!S.recolhido);
-    const dia = P.FECHAMENTO ? `Fechamento ${P.MES_LABEL}` : `Dia útil <b>${P.DIA_HOJE}</b> de <b>${P.TOTAL_DIAS_UTEIS}</b> · ${esc(mesCurto())}`;
+    // a data de hoje sai do payload (cadDataHoje: DATA_ONTEM + DIA_SEMANA), nunca do relógio; sem ela, o mês, como antes
+    const hoje = !P.FECHAMENTO && typeof cadDataHoje==='function' ? dataCurtaIso(cadDataHoje(P)) : '';
+    const dia = P.FECHAMENTO ? `Fechamento ${P.MES_LABEL}` : (hoje ? `Hoje <b>${hoje}</b> · dia útil` : 'Dia útil') +
+      ` <b>${P.DIA_HOJE}</b> de <b>${P.TOTAL_DIAS_UTEIS}</b>${hoje ? '' : ` · ${esc(mesCurto())}`}`;
     const ate = dataCurtaIso(P.DATA_ONTEM), hh = horaOnline();
     // online de outro dia de trabalho: o aviso da tag no lugar da hora (o ONLINE não vale, a hora sai vazia)
     const stO = statusAtualizado(), velho = stO && stO.velho ? stO.texto : '';
-    el.innerHTML = `<div class="bosMTopo"><div class="bosMarca">Comercial Bandeirantes</div>` +
+    el.innerHTML = `<div class="bosMTopo"><div class="bosMarca"><img src="assets/logo-fundo-escuro.png" alt="" width="33" height="28"></div>` +
       `<button type="button" class="bosRecolhe" id="bosRecolhe" aria-expanded="${!S.recolhido}" ` +
       `title="${S.recolhido ? 'Abrir o menu' : 'Recolher o menu'}">${S.recolhido ? '»' : '«'}</button></div>` +
-      `<div class="bosMCorpo"><div class="bosMTit">Back Office</div><div class="bosMSub">Desempenho de Rotas · GC.${esc(S.gc)}</div>` +
+      `<div class="bosMCorpo"><div class="bosMTit">Back Office</div><div class="bosMSub">Desempenho de Rotas</div>` +
       `<div class="bosMRit" id="bosMRit"><span>Ritmo esperado <b class="bosMRitP">${P.PACE_ONTEM_PCT}%</b></span>` +
       `<span id="bosMDia">${dia}</span><span id="bosMAte">${ate ? (P.FECHAMENTO ? `Dados até ${ate}` : `D-1: ${ate}`) : 'Dados do payload'}` +
       `${velho ? ` · <span class="bosMVelho">${esc(velho)}</span>` : hh ? ` · <span class="${corHora(stO)}">online ${hh}</span>` : ''}</span></div>` +
       (CTX ? `<label class="bosMFil"><span>Gerência</span><select id="bosGcMenu" title="Vale para todas as páginas; ` +
         `as visões agrupadas valem no Painel de ritmo; nas outras, vale a 1ª gerência do grupo">${CTX.opcoes}</select></label>` : '') +
-      secs.map(s => `<div class="bosMSec"><div class="bosMSecT">${esc(s)}</div>` + ts.filter(t => t.sec===s).map(t => {
+      secs.map(([sec, ts]) => `<div class="bosMSec"><div class="bosMSecT">${esc(sec)}</div>` + ts.map(t => {
         const on = ABA===t.k, id = t.nativa ? `boAba-${t.k}` : `bosIt-${t.k}`;
         return `<button type="button" class="bosMIt${on ? ' on' : ''}" id="${id}" data-tela="${t.k}"${on ? ' aria-current="page"' : ''}>` +
-          `<span class="bosMItT">${esc(t.rot)}${t.obra ? ` <span class="bosObra">${OBRA}</span>` : ''}</span>` +
+          `<span class="bosMItT">${esc(t.nome)}${t.obra ? ` <span class="bosObra">${OBRA}</span>` : ''}</span>` +
           (nums[t.k] ? `<span class="bosMItN">${esc(nums[t.k])}</span>` : '') + '</button>'; }).join('') + '</div>').join('') +
       `<div class="bosMRod"><button type="button" class="bosMBtn bosMTudo" id="bosTudo">${esc(TXT.tudo)}</button>` +
       `<div class="bosMBtns"><button type="button" class="bosMBtn" id="bosRecarga" title="Atualizar o painel">Atualizar</button>` +
       `<button type="button" class="bosMBtn" id="bosCasa" title="Voltar para a entrada">Entrada</button></div>` +
-      `<div class="bosMCred">${esc(CONFIG.CREDITOS)}</div></div></div>`;
+      `<div class="bosMCred">${typeof creditosHtml==='function' ? creditosHtml('escuro') : esc(CONFIG.CREDITOS)}</div></div></div>`;
     // o que é das telas novas (faixa e corpo) só aparece nelas; o cabeçalho e o rodapé de sempre, só na Tabela e no Caderno
     const nova = ehTela(ABA);
     for(const id of ['bosFaixa', 'bosCorpo']){ const x = $$(id); if(x) x.hidden = !nova; }

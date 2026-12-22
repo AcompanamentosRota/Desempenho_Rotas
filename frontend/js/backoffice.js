@@ -444,7 +444,8 @@ const BO = (()=>{
     $$('boRitmo').onclick = exportaRitmo;
     $$('boCasa').onclick = () => saiDoAcesso('');
     $$('boRecarga').onclick = atualizaPainel;
-    $$('boRod').textContent = CONFIG.CREDITOS;
+    // app.js antigo no cache (sem o creditosHtml): só o nome, como antes
+    $$('boRod').innerHTML = typeof creditosHtml==='function' ? creditosHtml('claro') : esc(CONFIG.CREDITOS);
   }
   liga();
   // só o que o painel chama (entra/sai/render pelo app.js) e o que os testes leem (escopoRitmo, nomeArquivo)
