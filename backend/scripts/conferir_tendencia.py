@@ -19,7 +19,7 @@ nomes ou códigos de clientes) com:
   7. META_VOLUME e META_COBERTURA por gerência no mês atual e no próximo (critério de virada);
   8. colunas do comodato que podem indicar giro do mês anterior (GIRO, MES, ANT): só nomes e contagens;
   9. tempo de cada consulta, total e antes x depois;
-  E1-E6. 16 gerências, Gc. At, agrupadores novos (Del Valle Frut, Sucos, Ades, Powerade) e E3b Del Valle Frut na
+  E1-E6. 16 gerências, Gc. At, agrupadores novos (Del Valle Frut) e E3b Del Valle Frut na
      G2 (meta e real por rota), Desempenho GDM, E5 rotas Neutraliza e virtuais (por rota: gerência, supervisão,
      clientes, Meta e Real de Refrigerantes, aparece/oculta) e E5b rota 551, tamanho dos JSONs (este no workflow);
   E7. diferenças contra a tela do SAC por gerência (Refrigerantes; só com o CSV do dia): qual gerência do modelo de
@@ -6760,7 +6760,7 @@ def conferir(cons: Consulta, hoje: date, rotas_extra: list[str] | None = None,
             vls = vl.get((r, pv), [0.0])
             linhas.append([f"cliente {i}", gc_da_rota[r], n, fontes.situacao_cliente(sits) or "desconhecida", _n(meta),
                            _n(sum(vls)), _n(max(vls)), _n(real), _pct(real, meta)])
-        rel.p("Faturado GDM = Vol Real (status do SAC) em Refrigerantes, Água Mineral, Sucos, Ades e Powerade. "
+        rel.p("Faturado GDM = Vol Real (status do SAC) só em Refrigerantes. "
               "Compare as unidades: GDM x VL_PADRAO x META_EQPTO.")
         rel.tabela(["", "gerência", "geladeiras", "situação", "META_EQPTO", "VL_PADRAO (soma)", "VL_PADRAO (máx.)",
                     "faturado GDM", "% GDM"], linhas or [["—"] + [None] * 8])

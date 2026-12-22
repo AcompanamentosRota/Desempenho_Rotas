@@ -352,7 +352,7 @@ class TestSecoesE(unittest.TestCase):
         self.assertIn("| sem vendedor | SV.AT.3 | AT31 |", self.txt)
         self.assertIn("| Neutraliza | SV.AT.3 | 431 |", self.txt)
         self.assertIn("| normal | SV.AT.1 | 411 |", self.txt)
-        self.assertIn("`Del Valle Frut` encontrado; `Sucos` encontrado", self.txt)
+        self.assertIn("`Del Valle Frut` encontrado", self.txt)
         # E5 por rota: Meta e Real de Refrigerantes (sintético, G1: meta 1000, real 150 + 300 + 450)
         self.assertIn("| 151 | Neutraliza | G1 | SV.G1.5 | 3 | 1.000,0 | 900,0 |", self.txt)
         self.assertIn("| aparece (linha Neutraliza) |", self.txt)

@@ -7,7 +7,7 @@ Consultas (todas analíticas, space DW_BND_COM_SAP; nomes e filtros em mapeament
   base        AM_BND_BASE_CLIENTE               versão corrente dos clientes ativos das gerências do
                                                 painel: rota, visita de hoje, supervisor, vendedor, rede
   vendas      AM_FAT_BND_ANALISE_META           rota x cliente x agrupador (os 17 agrupadores do painel, os
-                                                extras de volume/GDM e os 3 do incentivo, M.AGRUPADORES_CONSULTA_VENDAS;
+                                                extras de volume e os 3 do incentivo, M.AGRUPADORES_CONSULTA_VENDAS;
                                                 uma consulta por gerência, em paralelo): cobertura do mês,
                                                 compras e volume de hoje (online, só pedidos 'Inc. e Exp.' com
                                                 DATA_MOVIMENTO depois do último dia útil fechado,
@@ -239,7 +239,7 @@ def carregar_vendas(cons: Consulta, anomes: str, gcs_originais: list[str], rota:
             online.clientes.setdefault(r, {}).setdefault(k_cob, set()).add(pv)
         if do_painel and (cob_on > 0 or cob_on_g > 0 or vol_on > 0):
             online.qualquer.setdefault(r, set()).add(pv)
-        if vol_on and M.agrupador_gdm(ag):   # Desempenho GDM: online de hoje nos agrupadores do GDM
+        if vol_on and M.agrupador_gdm(ag):   # Desempenho GDM: online de hoje, só Refrigerantes (M.AGRUPADORES_GDM)
             g = online.gdm_cliente.setdefault(r, {})
             g[pv] = g.get(pv, 0.0) + vol_on
         if k_vol:
@@ -309,7 +309,7 @@ def carregar_volume_real(cons: Consulta, anomes: str, gcs_originais: list[str], 
         r, pv, ag = _rota(l.get(CM.ROTA)), inteiro(l.get(CM.CLIENTE)), l.get(CM.AGRUPADOR)
         vol, status = numero(l.get(CM.VOL_MES)), l.get(CM.NF_STATUS)
         conta = M.status_nf_real(status)
-        # Desempenho GDM: mesmo filtro de NF_STATUS, somando os agrupadores do GDM (só nesse quadrinho)
+        # Desempenho GDM: mesmo filtro de NF_STATUS, só Refrigerantes (M.AGRUPADORES_GDM)
         if r and pv is not None and conta and M.agrupador_gdm(ag):
             g = vm.real_gdm_cliente.setdefault(r, {})
             g[pv] = g.get(pv, 0.0) + vol
