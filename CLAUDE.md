@@ -1036,8 +1036,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   "antes x depois", que servem o index.html antigo). Cada imagem tem as duas versões no HTML com `data-tema="preta"|"branca"`
   (o valor de `temaEntrada()`) e o CSS esconde a do outro fundo: o sol/lua troca as imagens sem JavaScript novo (nunca
   trocar `src` nem usar `filter` nas logos). PNG em `frontend/assets/` (560x253, 336x288 e 240x240, paleta de 256 cores).
-  Desde 22/12/2026 (pedido do Fernandes) há um 2º `.entSep` e `img.entIm` (IM, 46/40 px), a arte da Coca é a que ele enviou, o
-  painel lateral tem só o Medidor (sem "Comercial Bandeirantes"), na linha do botão de menu, e a logo do IM fica ao lado de
+  Desde 22/12/2026 (pedido do Fernandes) há um 2º `.entSep` e `img.entIm` (IM, 46/40 px; ordem Coca | IM | Medidor), a arte da Coca é a que ele enviou, o
+  painel lateral tem só o Medidor (sem "Comercial Bandeirantes"), dentro do `#ladoMenu` (no lugar das três linhas: a logo É o botão que recolhe, 26 px), e a logo do IM fica ao lado de
   `CONFIG.CREDITOS` em todos os rodapés (`creditosHtml('escuro'|'claro'|'entrada')`, app.js). Aba inicial (Etapa 5): Executiva para Diretoria, Gerência e Supervisão;
   desde 08/12/2026 também para a Rota (a aba "Rota"; até então o Volume, R-UI-16) (`aplicaAcesso` → `marcaAba(EXEC)`, a
   cada entrada e ao reabrir o acesso guardado; payload novo não muda a aba). Testes: Parte Y e Parte AQ (a).
@@ -1098,8 +1098,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   lugar da barra; `trocaAba` aceita as telas do BOS (`BOS.ehTela`); `render` sai cedo nelas; `entra` abre em
   `BOS.TELA_INICIAL` ('resumo') e chama `BOS.entra`; `sai` chama `BOS.sai`. O item "Caderno de Vendas" do menu tem o
   id da barra de antes (`#boAba-caderno`; o `#cad` continua `aria-labelledby="boAba-caderno"`), com `aria-current="page"`
-  no aberto. **Menu (22/12/2026, pedido do Fernandes)**: seções, ordem e nomes curtos na constante `MENU` (Geral, Volume,
-  Coberturas, Matinais), sem nome repetido (a Parte AT (1) confere); o `TELAS` segue com o título (`rot`) e a ordem das abas do
+  no aberto. **Menu (22/12/2026, pedido do Fernandes)**: seções, ordem e nomes curtos na constante `MENU` (Geral, Matinais,
+  Volume, Coberturas, Consultas), sem nome repetido (a Parte AT (1) confere); o `TELAS` segue com o título (`rot`) e a ordem das abas do
   "Exportar tudo", sem `sec`. Caixa do dia: "Hoje dd/mm · dia útil D de T" (`cadDataHoje(P)`, nunca o relógio; fora do
   fechamento). A **Tabela por categoria saiu do menu** (`fora:true` no `TELAS`, fora do `telasDoMenu`); o código dela no
   `backoffice.js` não mudou e os testes da R-BO-03 a abrem por `BOS.vai('tabela')` (`abreTabelaBo`/`vaiTabelaBo`); os
@@ -2039,7 +2039,7 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   (sem duplicar HTML). PC (>= 1000 px): o aside é o painel lateral fixo (`--lado`: 245 px, `body.recolhido` 68 px desde a
   Etapa 7 do pacote v3, 231/64 em tela baixa; eram 272/76; só
   ícones com `title`; `#ladoMenu` recolhe; estado em `localStorage 'drotas_lado'` 'recolhido'/'aberto', try/catch, só
-  conveniência); `.topo`, `.barra` e os `.hd` com `display:contents` e a ordem por `order` (menu, marca, título,
+  conveniência); `.topo`, `.barra` e os `.hd` com `display:contents` e a ordem por `order` (logo, que é o botão, título,
   `#sub` com o escopo numa linha `.subEsc`, Filtro, selects empilhados, Painéis = abas verticais com SVG `.ico`, ativa
   em `--vermelho`, `#ritmo` = caixa de hoje, `.topoBtns` (↻ "Atualizar" e casa "Entrada", `.rotBtn`), `#ladoCred` =
   `CONFIG.CREDITOS`); `body{padding-left:var(--lado)}`, `.wrap` sem max-width; gaveta só com `left:var(--lado)` (a

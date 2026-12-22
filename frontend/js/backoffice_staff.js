@@ -67,14 +67,14 @@ const BOS = (()=>{
        dele (`pdf`: fora do Excel); a supervisão é a da faixa e a rota se escolhe na visão "Rota" do próprio resumo. */
     {k:'resvendas', rot:'Resumo de vendas', arq:'ResumoVendas', pdf:true},
   ];
-  /* O menu (22/12/2026, pedido do Fernandes: nenhum nome repetido e leitura mais limpa): quatro seções, cada tela com um
+  /* O menu (22/12/2026, pedido do Fernandes: nenhum nome repetido e leitura mais limpa): cinco seções, as Matinais logo depois do Resumo, cada tela com um
      nome curto só do menu; o título da tela e a aba do Excel continuam com o `rot` do TELAS. Tela fora daqui não aparece. */
   const MENU = [
-    ['Geral', [['resumo', 'Início'], ['resvendas', 'Resumo de vendas'], ['base', 'Base de clientes'],
-               ['estrutura', 'Estrutura comercial'], ['fechamentos', 'Fechamentos']]],
+    ['Geral', [['resumo', 'Início'], ['resvendas', 'Resumo de vendas']]],
+    ['Matinais', [['caderno', 'Caderno'], ['ritmo', 'Painel de ritmo'], ['semcompra', 'Sem compra'], ['vz', 'Venda Zero']]],
     ['Volume', [['tendencia', 'Tendência'], ['dim', 'Canal, marca e KA'], ['evolucao', 'Evolução']]],
     ['Coberturas', [['ics', 'ICS GC'], ['nn', 'Novos Negócios'], ['tab', 'Todos a Bordo']]],
-    ['Matinais', [['caderno', 'Caderno'], ['ritmo', 'Painel de ritmo'], ['semcompra', 'Sem compra'], ['vz', 'Venda Zero']]],
+    ['Consultas', [['base', 'Base de clientes'], ['estrutura', 'Estrutura comercial'], ['fechamentos', 'Fechamentos']]],
   ];
   const OBRA = 'em construção';
   // filtros que valem em cada tela (os outros ficam desabilitados com o title)

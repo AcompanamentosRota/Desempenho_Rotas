@@ -2532,8 +2532,8 @@ describe('Parte I — grupos: acesso guardado, virada diária e link do Resumo',
 /* ---------- Parte Y — entrada com logos (Etapa 7): Coca-Cola Bandeirantes | linha vermelha | logo do painel (o
    Medidor, no lugar do elmo desde 22/12/2026), uma versão de cada imagem para cada fundo (data-tema = o tema da entrada; o CSS mostra só a do fundo
    atual). O comportamento da entrada não muda (Partes D e I). ---------- */
-const LOGOS = {preta: ['coca-bandeirantes-fundo-escuro.png', 'logo-fundo-escuro.png', 'im-fundo-escuro.png'],
-               branca: ['coca-bandeirantes-fundo-claro.png', 'logo-fundo-claro.png', 'im-fundo-claro.png']};
+const LOGOS = {preta: ['coca-bandeirantes-fundo-escuro.png', 'im-fundo-escuro.png', 'logo-fundo-escuro.png'],
+               branca: ['coca-bandeirantes-fundo-claro.png', 'im-fundo-claro.png', 'logo-fundo-claro.png']};
 // imagens, linha e posições da faixa das logos (só o que está visível)
 const leLogos = page => page.evaluate(() => {
   const ent = document.getElementById('entrada');
@@ -2570,8 +2570,8 @@ describe('Parte Y — entrada com logos (Etapa 7)', {skip: pular}, () => {
       assert.equal(r.tema, tema);
       assert.deepEqual(r.imgs.map(i => i.arq), LOGOS[tema].map(a => `/assets/${a}`), `${tema}: imagens visíveis`);
       assert.ok(r.imgs.every(i => i.completa && i.nw > 0 && i.nh > 0 && i.tema === tema), `${tema}: carregadas`);
-      assert.deepEqual(r.imgs.map(i => [i.coca, i.alt]), [[true, 'Coca-Cola Bandeirantes'], [false, ''], [false, 'Inteligência de Mercado']], 'alt da logo; a do painel é decorativa (o título vem logo abaixo)');
-      assert.deepEqual(r.rod, [`/assets/${LOGOS[tema][2]}`], `${tema}: a logo do IM no rodapé, na versão do fundo`);
+      assert.deepEqual(r.imgs.map(i => [i.coca, i.alt]), [[true, 'Coca-Cola Bandeirantes'], [false, 'Inteligência de Mercado'], [false, '']], 'alt da logo; a do painel é decorativa (o título vem logo abaixo)');
+      assert.deepEqual(r.rod, [`/assets/${LOGOS[tema][1]}`], `${tema}: a logo do IM no rodapé, na versão do fundo`);
       assert.deepEqual(r.ocultas, Array(3).fill(tema === 'preta' ? 'branca' : 'preta').map(t => [t, 'none']),
                        `${tema}: as do outro fundo ficam ocultas`);
       assert.equal(r.sep.aria, 'true');
@@ -2608,18 +2608,18 @@ describe('Parte Y — entrada com logos (Etapa 7)', {skip: pular}, () => {
           .filter(i => i.getClientRects().length).every(i => i.complete && i.naturalWidth > 0));
         await page.evaluate(() => document.fonts.ready);
         const r = await leLogos(page), onde = `${largura} ${tema}`;
-        const [coca, logo, im] = r.imgs, [s1, s2] = r.seps;
+        const [coca, im, logo] = r.imgs, [s1, s2] = r.seps;
         // altura (46/38/46 px; 40/33/40 px em <= 380 px; menores desde 22/12/2026) e a proporção do arquivo (sem distorção)
         assert.ok(Math.abs(coca.h - (pequena ? 40 : 46)) < .5, `${onde}: logo com ${coca.h} px`);
         assert.ok(Math.abs(logo.h - (pequena ? 33 : 38)) < .5, `${onde}: logo do painel com ${logo.h} px`);
         assert.ok(Math.abs(im.h - (pequena ? 40 : 46)) < .5, `${onde}: logo do IM com ${im.h} px`);
         for(const i of r.imgs) assert.ok(Math.abs((i.w / i.h) / (i.nw / i.nh) - 1) < .01, `${onde} ${i.arq}: ${i.w}x${i.h} de ${i.nw}x${i.nh}`);
-        // lado a lado: Coca-Cola | linha | logo do painel | linha | IM, alinhadas pelo meio, acima do título
-        assert.ok(coca.r <= s1.l && s1.r <= logo.l && logo.r <= s2.l && s2.r <= im.l, `${onde}: ordem ${coca.r} ${r.sep.l} ${r.sep.r} ${logo.l}`);
+        // lado a lado: Coca-Cola | linha | IM | linha | logo do painel, alinhadas pelo meio, acima do título
+        assert.ok(coca.r <= s1.l && s1.r <= im.l && im.r <= s2.l && s2.r <= logo.l, `${onde}: ordem ${coca.r} ${s1.l} ${im.l} ${s2.l} ${logo.l}`);
         const meio = c => (c.t + c.b) / 2;
         assert.ok(Math.abs(meio(coca) - meio(r.sep)) < 1.5 && Math.abs(meio(logo) - meio(r.sep)) < 1.5 && Math.abs(meio(im) - meio(r.sep)) < 1.5, `${onde}: alinhamento vertical`);
         assert.ok(Math.max(coca.b, r.sep.b, logo.b, im.b) <= r.h1.t, `${onde}: acima de "Desempenho de Rotas"`);
-        assert.ok(Math.abs((coca.l + im.r) / 2 - (r.h1.l + r.h1.r) / 2) < 1.5, `${onde}: centralizadas como o título`);
+        assert.ok(Math.abs((coca.l + logo.r) / 2 - (r.h1.l + r.h1.r) / 2) < 1.5, `${onde}: centralizadas como o título`);
         // linha vermelha fina: 1,5 px, --vermelho, 46 px de altura
         assert.equal(r.sep.larg, '1.5px');
         assert.equal(r.sep.cor, r.sep.vermelho);
@@ -3789,7 +3789,7 @@ describe('Parte M — visual', {skip: pular}, () => {
       const sels = [...document.querySelectorAll('.filtros select')].filter(s => !s.hidden).map(s => Math.round(s.getBoundingClientRect().top));
       const rit = document.getElementById('ritmo');
       return {fim: b('.barra').bottom, h1: parseFloat(getComputedStyle(document.querySelector('.topo h1')).fontSize),
-              ritmo: rit.innerText.trim(), marca: document.querySelector('.topo .marca').getClientRects().length, linhasRitmo: Math.round(rit.getBoundingClientRect().height / parseFloat(getComputedStyle(rit).lineHeight)),
+              ritmo: rit.innerText.trim(), marca: document.querySelector('.topo .marcaLogo').getClientRects().length, linhasRitmo: Math.round(rit.getBoundingClientRect().height / parseFloat(getComputedStyle(rit).lineHeight)),
               tabsTop: new Set(tabs.map(t => Math.round(t.top))).size, nTabs: tabs.length, sels: new Set(sels).size,
               sub: document.getElementById('sub').textContent, pos: getComputedStyle(document.querySelector('.barra')).position};
     });
@@ -5052,7 +5052,7 @@ describe('Parte Q — aviso de versão nova', {skip: pular}, () => {
           const btns = b(document.querySelector('.topoBtns'));
           const fs = el => getComputedStyle(el).fontSize;
           return {aviso: b(document.getElementById('aviso')), topo: b(document.querySelector('.topo')),
-                  cruzaTexto: ['.topo .marca', '.topo h1', '#sub', '#ritmo'].filter(s => cruza(btns, texto(s))),
+                  cruzaTexto: ['.topo .marcaLogo', '.topo h1', '#sub', '#ritmo'].filter(s => cruza(btns, texto(s))),
                   fsAviso: [fs(document.getElementById('avisoTxt')), fs(document.getElementById('avisoAtualizar'))],
                   fsLegenda: getComputedStyle(document.documentElement).getPropertyValue('--fs-legenda').trim(),
                   familia: getComputedStyle(document.getElementById('avisoAtualizar')).fontFamily,
@@ -5072,7 +5072,7 @@ describe('Parte Q — aviso de versão nova', {skip: pular}, () => {
         await page.click('#avisoDepois');
         assert.deepEqual(await page.evaluate(() => {
           const btns = document.querySelector('.topoBtns').getBoundingClientRect();
-          return ['.topo .marca', '.topo h1', '#sub', '#ritmo'].filter(s => { const rg = document.createRange();
+          return ['.topo .marcaLogo', '.topo h1', '#sub', '#ritmo'].filter(s => { const rg = document.createRange();
             rg.selectNodeContents(document.querySelector(s)); const c = rg.getBoundingClientRect();
             return btns.left < c.right && c.left < btns.right && btns.top < c.bottom && c.top < btns.bottom; });
         }), [], tema);
@@ -5137,8 +5137,8 @@ describe('Parte U — layout: painel lateral no PC e topo compacto no celular (E
                 vermelho: ref('--vermelho'),
                 cred: document.getElementById('ladoCred').textContent, creditos: CONFIG.CREDITOS,
                 ritmo: vis('#ritmo .ritLongo').length, ritCurto: vis('#ritmo .ritCurto').length,
-                rotulos: vis('.lado .rotBtn').map(e => e.textContent), marca: vis('.lado .marca').length,
-                marcaTxt: document.querySelector('.lado .marca').textContent, marcaImg: b('.lado .marcaLogo'), menu: b('#ladoMenu'), h1: b('.lado h1'),
+                rotulos: vis('.lado .rotBtn').map(e => e.textContent), marca: vis('#ladoMenu .marcaLogo').length,
+                marcaTxt: document.getElementById('ladoMenu').textContent.trim(), marcaImg: b('.lado .marcaLogo'), menu: b('#ladoMenu'), h1: b('.lado h1'),
                 credIm: document.querySelector('#ladoCred img').getAttribute('src')};
       });
       assert.equal(r.pos, 'fixed');
@@ -5150,7 +5150,7 @@ describe('Parte U — layout: painel lateral no PC e topo compacto no celular (E
       assert.ok(r.wrapL >= LADO_ABERTO, `conteúdo em ${r.wrapL}`);
       assert.equal(r.wrapMax, 'none');
       assert.deepEqual(r.semCaixa, ['contents', 'contents', 'contents', 'contents']);
-      // menu (com a logo ao lado) -> título -> mês/atualização/escopo -> Filtro -> seletores -> Painéis -> abas -> ritmo -> ↻ e casa -> créditos
+      // logo (o botão que recolhe) -> título -> mês/atualização/escopo -> Filtro -> seletores -> Painéis -> abas -> ritmo -> ↻ e casa -> créditos
       for(let i = 1; i < r.ordem.length; i++)
         assert.ok(r.ordem[i][1] >= r.ordem[i - 1][2] - .5, `${r.ordem[i - 1][0]} antes de ${r.ordem[i][0]}: ${JSON.stringify(r.ordem)}`);
       assert.ok(r.tabs.length >= 4);
@@ -5167,9 +5167,9 @@ describe('Parte U — layout: painel lateral no PC e topo compacto no celular (E
       assert.equal(r.ritCurto, 0);
       assert.deepEqual(r.rotulos, ['Atualizar', 'Entrada']);
       assert.equal(r.marca, 1);
-      // a logo do painel (sem "Comercial Bandeirantes") ao lado do botão de menu, acima do título; a do IM na assinatura
+      // a logo do painel (sem "Comercial Bandeirantes") é o botão que recolhe, acima do título; a do IM na assinatura
       assert.equal(r.marcaTxt, '');
-      assert.ok(r.marcaImg.left >= r.menu.right && r.marcaImg.top >= r.menu.top - 2 && r.marcaImg.bottom <= r.h1.top, 'logo ao lado do menu');
+      assert.ok(r.marcaImg.height === 26 && r.marcaImg.left >= r.menu.left && r.marcaImg.right <= r.menu.right && r.marcaImg.bottom <= r.h1.top, 'logo dentro do botão');
       assert.equal(r.credIm, 'assets/im-fundo-escuro.png');
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
         await page.click(`.tab[data-g="${aba}"]`);
@@ -5198,7 +5198,7 @@ describe('Parte U — layout: painel lateral no PC e topo compacto no celular (E
               wrapL: document.querySelector('.wrap').getBoundingClientRect().left,
               textos: ['.lado h1', '#sub', '.ladoSec', '.filtros', '#ritmo', '#ladoCred', '.tab > span', '.rotBtn']
                 .filter(s => vis(s).length),
-              icones: vis('.tab svg.ico, #btnRecarga svg, #btnCasa svg, #ladoMenu svg').length,
+              icones: vis('.tab svg.ico, #btnRecarga svg, #btnCasa svg, #ladoMenu .marcaLogo').length,
               titles: vis('.tab, #btnRecarga, #btnCasa, #ladoMenu').map(e => e.title),
               exp: document.getElementById('ladoMenu').getAttribute('aria-expanded'),
               label: document.getElementById('ladoMenu').getAttribute('aria-label'),
@@ -5348,7 +5348,7 @@ describe('Parte U — layout: painel lateral no PC e topo compacto no celular (E
         const b = s => document.querySelector(s).getBoundingClientRect();
         const vis = s => [...document.querySelectorAll(s)].filter(e => e.getClientRects().length > 0);
         const tag = document.getElementById('tagUpdEl');
-        return {marca: vis('.topo .marca').length, h1: b('.topo h1'), btns: b('.topoBtns'), linhasH1: Math.round(b('.topo h1').height / 32),
+        return {marca: vis('.topo .marcaLogo').length, h1: b('.topo h1'), btns: b('.topoBtns'), linhasH1: Math.round(b('.topo h1').height / 32),
                 ritmo: document.getElementById('ritmo').innerText.trim(), linhasRitmo: Math.round(b('#ritmo').height / parseFloat(getComputedStyle(document.getElementById('ritmo')).lineHeight)),
                 esperado: `Dia útil ${P.DIA_ONTEM}/${P.TOTAL_DIAS_UTEIS} (${P.PACE_ONTEM_PCT}%) · ritmo hoje ${Math.round(P.DIA_HOJE / P.TOTAL_DIAS_UTEIS * 100)}%`,
                 tag: tag ? vis('#tagUpdEl > span:not(.pt)').map(e => e.textContent) : null, title: tag && tag.title,
@@ -15581,8 +15581,8 @@ describe('Parte AT — Back Office para staff', {skip: pular}, () => {
   };
   const vai = async (page, t) => { await page.click(`#bosMenu [data-tela="${t}"]`);
     await page.waitForFunction(t => BOS.estado().tela === t, t); };
-  // o menu de 22/12/2026 (pedido do Fernandes): quatro seções e nenhum nome repetido
-  const SECOES = ['Geral', 'Volume', 'Coberturas', 'Matinais'];
+  // o menu de 22/12/2026 (pedido do Fernandes): cinco seções, as Matinais logo depois do Resumo, e nenhum nome repetido
+  const SECOES = ['Geral', 'Matinais', 'Volume', 'Coberturas', 'Consultas'];
   const MATRIZ_GCS_AT = ['G1', 'G2', 'G3'];
 
   test('(1) a senha abre direto no Resumo; menu com as seções e as telas na ordem e os números da recontagem', async () => {
@@ -15597,8 +15597,8 @@ describe('Parte AT — Back Office para staff', {skip: pular}, () => {
       rit: document.getElementById('bosMRit').textContent, cred: document.querySelector('.bosMCred').textContent,
       gc: BOS.estado().gc, topo: !!document.querySelector('.boTopo').offsetParent, faixa: !!document.getElementById('bosFaixa').offsetParent}));
     assert.deepEqual(m.secs, SECOES);
-    assert.deepEqual(m.itens.map(i => i[0]), ['resumo', 'resvendas', 'base', 'estrutura', 'fechamentos', 'tendencia', 'dim', 'evolucao',
-      'ics', 'nn', 'tab', 'caderno', 'ritmo', 'semcompra', 'vz']);
+    assert.deepEqual(m.itens.map(i => i[0]), ['resumo', 'resvendas', 'caderno', 'ritmo', 'semcompra', 'vz', 'tendencia', 'dim',
+      'evolucao', 'ics', 'nn', 'tab', 'base', 'estrutura', 'fechamentos']);
     // nenhum nome repetido: nem entre os itens, nem entre um item e o título de uma seção
     const nomes = [...m.secs, ...m.nomes];
     assert.equal(new Set(nomes).size, nomes.length, `nomes repetidos no menu: ${nomes.join(' | ')}`);
@@ -17252,13 +17252,13 @@ describe('Parte BF — Fechamentos dos 3 meses anteriores no Back Office', {skip
     }
   };
 
-  test('(1) menu: Fechamentos na seção Geral; abas M-1 · M-2 · M-3 pelo MES_LABEL; selo Prévia; cada célula = o arquivo em cada gerência', async () => {
+  test('(1) menu: Fechamentos na seção Consultas; abas M-1 · M-2 · M-3 pelo MES_LABEL; selo Prévia; cada célula = o arquivo em cada gerência', async () => {
     const {page, ctx, erros} = await abreBo('vol5');
     const F = lido('vol5'), P = await page.evaluate(() => P);
     const m = await page.evaluate(() => ({secs: [...document.querySelectorAll('#bosMenu .bosMSecT')].map(s => s.textContent),
       it: (document.querySelector('#bosMenu [data-tela="fechamentos"]') || {}).id,
       sec: document.querySelector('#bosMenu [data-tela="fechamentos"]').closest('.bosMSec').querySelector('.bosMSecT').textContent}));
-    assert.deepEqual([m.secs[0], m.sec], ['Geral', 'Geral']);
+    assert.deepEqual([m.secs.at(-1), m.sec], ['Consultas', 'Consultas']);
     assert.equal(m.it, 'bosIt-fechamentos');
     await vaiFech(page);
     const ab = await page.evaluate(() => [...document.querySelectorAll('.fchAbas [role="tab"]')].map(b =>
@@ -19135,7 +19135,7 @@ describe('Parte DA — Diretoria: item "Análises" e a prioridade ESTRUTURA só 
       n: c.dataset.n, cat: c.dataset.cat, html: c.innerHTML.replace(/<span class="prN">\d+<\/span>/, '')})));
     const lado = page => page.evaluate(() => { const c = document.querySelector('.lado').cloneNode(true);
       // 22/12/2026: só a logo do painel (sem o elmo nem "Comercial Bandeirantes") e a logo do IM ao lado da assinatura
-      c.querySelector('.marca').innerHTML = ''; c.querySelector('#ladoCred').textContent = c.querySelector('#ladoCred').textContent;
+      c.querySelectorAll('.marca').forEach(x => { x.previousSibling.remove(); x.remove(); }); c.querySelector('#ladoMenu').innerHTML = ''; c.querySelector('#ladoCred').textContent = c.querySelector('#ladoCred').textContent;
       const a = c.querySelector('.tab[data-g="ANALISES"]'); if(a) a.remove();
       return c.innerHTML.replace(/\s*<!-- Análises[^>]*-->/, '').replace(/\n\s*\n/g, '\n'); });
     let n = 0, comEst = 0;
@@ -19418,7 +19418,7 @@ describe('Parte DB — aba "Análises" na Gerência e na Supervisão, com o esco
   test('(6) antes x depois (main 69c4e8a): Executiva, abas, painel lateral fora do item e o Back Office byte a byte', {skip: !FRONT_PRE_ANAGS && `sem o commit ${REF_PRE_ANAGS}`}, async () => {
     const lado = page => page.evaluate(() => { const c = document.querySelector('.lado').cloneNode(true);
       // 22/12/2026: só a logo do painel (sem o elmo nem "Comercial Bandeirantes") e a logo do IM ao lado da assinatura
-      c.querySelector('.marca').innerHTML = ''; c.querySelector('#ladoCred').textContent = c.querySelector('#ladoCred').textContent;
+      c.querySelectorAll('.marca').forEach(x => { x.previousSibling.remove(); x.remove(); }); c.querySelector('#ladoMenu').innerHTML = ''; c.querySelector('#ladoCred').textContent = c.querySelector('#ladoCred').textContent;
       const a = c.querySelector('.tab[data-g="ANALISES"]'); if(a) a.remove(); return c.innerHTML; });
     for(const [nome, entrar] of [['prio', 'dir'], ['prio', {perfil: 'gc', gc: 'G2'}], ['grupo', {perfil: 'gc', gc: 'IT+MO'}],
         ['prio', {perfil: 'sv', gc: 'G2', sv: '1'}], ['prio', {perfil: 'rota', gc: 'G2', rota: 'G211'}]]){

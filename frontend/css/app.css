@@ -216,8 +216,8 @@ select[hidden]{display:none}
 
 /* ---------- cabeçalho (rola com a página) ---------- */
 .topo{background:var(--preto);color:#fff;padding:calc(12px + env(safe-area-inset-top,0px)) 0 10px}
-.marca{display:flex;align-items:center}
-.marca .marcaLogo{width:auto;height:30px;display:block;flex:none}
+/* a logo do painel é o próprio botão que recolhe e abre o painel lateral (PC) */
+.marcaLogo{width:auto;height:26px;display:block;flex:none}
 h1{margin:4px 0 2px;font-size:var(--fs-titulo);font-weight:var(--fw-titulo);letter-spacing:-.02em;line-height:1.15}
 .sub{font-size:var(--fs-legenda);color:var(--topo-sub);margin-bottom:9px}
 .tagUpd{display:inline-flex;align-items:center;gap:5px;background:rgba(29,158,117,.18);
@@ -1264,7 +1264,6 @@ body.rs-travado{overflow:hidden}
   .topo{padding:calc(8px + env(safe-area-inset-top,0px)) 0 6px}
   .topoBtns{top:calc(8px + env(safe-area-inset-top,0px))}
   .casa,.recarga{width:32px;height:32px}
-  .topo .marca{display:none}
   .topo h1{margin:0 0 2px;line-height:32px;padding-right:78px}
   .aviso:not([hidden])+.lado .topo{padding-top:8px}
   .aviso:not([hidden])+.lado .topoBtns{top:8px}
@@ -1323,16 +1322,14 @@ body.rs-travado{overflow:hidden}
   :root{--largura:1180px;--lado:var(--lado-aberto)}
   body.recolhido{--lado:var(--lado-recolhido)}
   /* painel lateral fixo à esquerda: o <aside> vira a coluna; .topo, .barra e os .hd não têm caixa e a ordem dos itens
-     sai por `order` (menu, marca, título, mês/atualização/escopo, Filtro, Painéis, ritmo de hoje, ↻ e casa, créditos) */
+     sai por `order` (logo, título, mês/atualização/escopo, Filtro, Painéis, ritmo de hoje, ↻ e casa, créditos) */
   body{padding-left:var(--lado)}
   .lado{display:flex;flex-direction:column;gap:12px;position:fixed;top:0;bottom:0;left:0;width:var(--lado);z-index:50;
     background:var(--preto);color:#fff;padding:16px 16px 18px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain}
   .lado .topo,.lado .barra,.lado .topo .hd,.lado .barra .hd{display:contents}
-  .ladoMenu{display:grid;place-items:center;order:0;flex:none;width:40px;height:40px;padding:0;margin:-4px 0 0 -6px;border:0;
+  .ladoMenu{display:grid;place-items:center;order:0;flex:none;width:40px;height:40px;padding:0;margin:-4px 0 0 -3px;border:0;
     border-radius:10px;background:transparent;color:#fff;cursor:pointer}
   .ladoMenu:hover{background:var(--escuro-2)}
-  .ladoMenu .ico{width:22px;height:22px}
-  .lado .marca{order:1;flex:none;align-self:flex-start}
   .lado h1{order:2;flex:none;margin:0;font-size:var(--fs-lado-tit);line-height:1.2}
   .lado .sub{order:3;flex:none;margin:0;line-height:1.6}
   .lado .sub .tagUpd{margin-left:0;white-space:normal;max-width:100%}
@@ -1362,7 +1359,6 @@ body.rs-travado{overflow:hidden}
   body.recolhido .lado{padding:16px 10px;align-items:center}
   body.recolhido .lado h1,body.recolhido .lado .sub,body.recolhido .ladoSec,body.recolhido .lado .filtros,
   body.recolhido .lado .ritmo,body.recolhido .ladoCred,body.recolhido .lado .tab>span,body.recolhido .lado .rotBtn{display:none}
-  body.recolhido .lado .marca{align-self:center}
   body.recolhido .ladoMenu{margin:0}
   body.recolhido .lado .tabs{align-items:center}
   body.recolhido .lado .tab{justify-content:center;padding:11px 0;width:48px}
@@ -1482,9 +1478,6 @@ body.rs-travado{overflow:hidden}
 @media (min-width:1000px){
   .lado{gap:var(--lado-gap);padding:var(--lado-pad)}
   .ladoMenu{width:var(--lado-menu);height:var(--lado-menu)}
-  .ladoMenu .ico{width:calc(var(--lado-menu) * .55);height:calc(var(--lado-menu) * .55)}
-  /* a logo do painel na linha do botão de menu, ao lado dele (recolhido: embaixo) */
-  body:not(.recolhido) .lado .marca{height:var(--lado-menu);margin:calc(-1 * (var(--lado-menu) + var(--lado-gap)) - 2px) 0 0 calc(var(--lado-menu) + 4px)}
   .ladoSec{margin-top:var(--lado-sec-mt)}
   .lado .filtros{gap:6px}
   .lado select{padding-top:var(--lado-sel-py);padding-bottom:var(--lado-sel-py)}
