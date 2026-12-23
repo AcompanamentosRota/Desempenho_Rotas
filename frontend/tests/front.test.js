@@ -28,6 +28,7 @@ const {desfazBateu} = require('./executiva_invariantes.js');
 /* HTML da Executiva SEM o bloco "Prioridades de hoje" (#exPrio, 07/12/2026): os antes x depois comparam o resto da
    aba byte a byte (o bloco é novo de propósito e tem a parte própria, a AW do front.test.js) */
 const MAPA_INV = require('./mapa_invariantes.js');
+const {LE_RITMO} = require('./ritmo_numeros.js');
 /* (e, desde o Mapa por unidade, 07/12/2026, sem os blocos por unidade que ele trocou, nos dois lados: MAPA_INV.TIRA_UN) */
 const execHtml = page => page.evaluate(src => { const c = document.getElementById('exec').cloneNode(true);
   const pr = c.querySelector('#exPrio'); if(pr) pr.remove(); return (0, eval)(src)(c).innerHTML.replace(/>\s+</g, '><'); }, MAPA_INV.TIRA_UN)
@@ -5804,8 +5805,8 @@ const noRitmo = (p, r) => { for(const gc in p.DATA) for(const sv in p.DATA[gc]) 
 const COB_RITMO = ['CCTM 2L PET', 'KS TT', 'REFRI SABORES ZERO', 'POWERADE', 'KAPO', 'CERVEJAS', 'CERVEJAS 600ML RETORNAVEL',
   'EISENBAHN', 'ARTD KO', 'VENDAZERO'];
 const VOL_RITMO = ['VOL REFRIGERANTES', 'VOL CERVEJAS', 'VOL STILL', 'VOL AGUA MINERAL', 'VOL DEST+ART+CND'];
-// páginas do escopo, só os códigos (título sem o "Painel de Ritmo — " e sem o nome)
-const codigos = m => m.paginas.map(pg => pg.titulo.replace('Painel de Ritmo — ', '').split(' · ')[0]);
+// páginas do escopo, só os códigos (a supervisão ou a gerência da página)
+const codigos = m => m.paginas.map(pg => pg.sv || 'GC.' + pg.gc);
 // ritmo.js antes dos ajustes de Venda Zero e "Sem vendedor" (merge do PR #19), para conferir que o resto não mudou
 const REF_RITMO = '73a215e';
 const RITMO_ANTES = (() => { try { return execSync(`git show ${REF_RITMO}:frontend/js/ritmo.js`, {cwd: RAIZ,
@@ -5820,7 +5821,7 @@ const RITMO_PRE_DATA = (() => { try { return execSync(`git show ${REF_PRE_DATA}:
 // escopo do filtro atual (ou o dado) -> nome e códigos das páginas, no navegador
 const modeloRitmo = (page, escopo) => page.evaluate(e => {
   const m = montaRitmo(P, e || RT.escopoRitmo());
-  return {nome: m.nome, codigos: m.paginas.map(pg => pg.titulo.replace('Painel de Ritmo — ', '').split(' · ')[0])};
+  return {nome: m.nome, codigos: m.paginas.map(pg => pg.sv || 'GC.' + pg.gc)};
 }, escopo);
 const paginasEsperadas = gc => ['GC.' + gc, `SV.${gc}.1`, `SV.${gc}.2`, ...(gc === 'AT' ? ['SV.AT.3'] : [])];
 
@@ -5855,7 +5856,7 @@ describe('Parte R — Painel de Ritmo: montaRitmo (função pura, sem navegador)
   test('Neutraliza, virtuais, "-EV" e SV.G3.3 fora das colunas e dentro do total do GC (mesma agregação dos cards)', () => {
     const p = payloadRitmo();
     const m = monta(p, {tipo: 'band'});
-    const pag = t => m.paginas.find(pg => pg.titulo.includes('— ' + t));
+    const pag = t => m.paginas.find(pg => (pg.sv || 'GC.' + pg.gc) === t);
     const cols = t => pag(t).colunas.map(c => c.codigo);
     assert.deepEqual(cols('GC.G3'), ['GC.G3', 'SV.G3.1', 'SV.G3.2']);
     assert.deepEqual(cols('GC.AN'), ['GC.AN', 'SV.AN.1', 'SV.AN.2']);
@@ -5884,23 +5885,23 @@ describe('Parte R — Painel de Ritmo: montaRitmo (função pura, sem navegador)
     assert.notEqual(sl[0].vol[0].valor, Math.round(tend / meta * 100) + '%', 'SL-EV muda o total da SL');
   });
 
-  test('"Puxando a média": a coluna com menos coberturas no ritmo; empate pelo menor código; sem linha se todas no ritmo', () => {
+  test('"Puxando a média": a coluna com a menor proporção de coberturas no ritmo; empate pelo menor código; sem linha se todas no ritmo', () => {
     const p = payloadRitmo();
-    const puxa = (q, t) => monta(q, {tipo: 'gc', gcs: ['G1']}).paginas.find(pg => pg.titulo.includes('— ' + t)).puxa;
+    const puxa = (q, t) => monta(q, {tipo: 'gc', gcs: ['G1']}).paginas.find(pg => (pg.sv || 'GC.' + pg.gc) === t).puxa;
     // sintético: todas as colunas com 2/10 -> empate, o menor código
-    assert.equal(puxa(p, 'GC.G1'), 'Puxando a média pra baixo: SV.G1.1 · Supervisor — 2/10 no ritmo');
-    assert.equal(puxa(p, 'SV.G1.1'), 'Puxando a média pra baixo: Rota G111 — 2/10 no ritmo');
+    assert.equal(puxa(p, 'GC.G1'), 'Puxando a média para baixo: SV.G1.1 · Supervisor — 2/10 no ritmo');
+    assert.equal(puxa(p, 'SV.G1.1'), 'Puxando a média para baixo: Rota G111 — 2/10 no ritmo');
     // G111 com todas as coberturas no ritmo: puxa a G112; SV.G1.1 inteira no ritmo: o GC aponta a SV.G1.2
     const bate = (q, r) => { for(const k of COB_RITMO){ const b = noRitmo(q, r).indicators[k]; if(b.unavailable) continue;
       if(k === 'VENDAZERO') b.real = 0; else b.real = b.meta; } };
     bate(p, 'G111');
-    assert.equal(puxa(p, 'SV.G1.1'), 'Puxando a média pra baixo: Rota G112 — 2/10 no ritmo');
+    assert.equal(puxa(p, 'SV.G1.1'), 'Puxando a média para baixo: Rota G112 — 2/10 no ritmo');
     bate(p, 'G112');
     assert.equal(puxa(p, 'SV.G1.1'), '', 'todas no ritmo: sem a linha');
-    assert.equal(puxa(p, 'GC.G1'), 'Puxando a média pra baixo: SV.G1.2 · Supervisor — 2/10 no ritmo');
+    assert.equal(puxa(p, 'GC.G1'), 'Puxando a média para baixo: SV.G1.2 · Supervisor — 2/10 no ritmo');
     // supervisão com uma rota só: a coluna da rota existe e pode puxar a média
     const q = payloadRitmo(); delete q.DATA.G1['SV.G1.1'].G112;
-    assert.equal(puxa(q, 'SV.G1.1'), 'Puxando a média pra baixo: Rota G111 — 2/10 no ritmo');
+    assert.equal(puxa(q, 'SV.G1.1'), 'Puxando a média para baixo: Rota G111 — 2/10 no ritmo');
   });
 
   // n itens de cobertura com dado na rota, os primeiros `ok` no ritmo (Real = Meta; Venda Zero zerada), os demais abaixo
@@ -5912,26 +5913,30 @@ describe('Parte R — Painel de Ritmo: montaRitmo (função pura, sem navegador)
     b.real = k === 'VENDAZERO' ? (i < ok ? 0 : 20) : (i < ok ? 10 : 0);
   });
 
-  test('"Puxando a média" pela QUANTIDADE no ritmo, não pela proporção: 7/8 aponta antes de 8/10 (rotas e supervisões)', () => {
+  test('"Puxando a média" pela PROPORÇÃO no ritmo, não pela quantidade: 8/10 aponta antes de 7/8 e 2/2 nunca (rotas e supervisões)', () => {
     // (a Venda Zero é o 10º item: sem dado em 7/8; abaixo do ritmo em 8/10)
     const p = payloadRitmo();
     poe(p, 'G112', 7, 8);          // 7/8 = 87,5%
-    poe(p, 'G111', 8, 10);         // 8/10 = 80%: proporção menor, mas mais itens no ritmo
+    poe(p, 'G111', 8, 10);         // 8/10 = 80%: proporção menor, mesmo com mais itens no ritmo
     const pg = monta(p, {tipo: 'sv', gcs: ['G1'], sv: 'SV.G1.1'}).paginas[0];
     const cont = c => pg.colunas.find(x => x.codigo === 'Rota ' + c).contaCob;
     assert.deepEqual([cont('G111'), cont('G112')], [{ok: 8, n: 10}, {ok: 7, n: 8}]);
-    assert.equal(pg.puxa, 'Puxando a média pra baixo: Rota G112 — 7/8 no ritmo');
+    assert.equal(pg.puxa, 'Puxando a média para baixo: Rota G111 — 8/10 no ritmo');
     // o mesmo entre supervisões, na página do GC: SV.G1.2 com 7/8 e SV.G1.1 com 8/10
     const q = payloadRitmo();
     for(const r of ['G111', 'G112']) poe(q, r, 8, 10);
     for(const r of ['G121', 'G122']) poe(q, r, 7, 8);
     const gc = monta(q, {tipo: 'gc', gcs: ['G1']}).paginas[0];
     assert.deepEqual(gc.colunas.slice(1).map(c => [c.codigo, c.contaCob.ok, c.contaCob.n]), [['SV.G1.1', 8, 10], ['SV.G1.2', 7, 8]]);
-    assert.equal(gc.puxa, 'Puxando a média pra baixo: SV.G1.2 · Supervisor — 7/8 no ritmo');
-    // empate na quantidade (7/8 contra 7/10): desempata quem tem mais itens fora do ritmo (7/10: 3 fora), não o código
+    assert.equal(gc.puxa, 'Puxando a média para baixo: SV.G1.1 · Supervisor — 8/10 no ritmo');
+    // caso real (SV.PO.1): rota com poucos itens e todos no ritmo (2/2) não é apontada; a de 9/10 sim
+    const t = payloadRitmo();
+    poe(t, 'G111', 2, 2); poe(t, 'G112', 9, 10);
+    assert.equal(monta(t, {tipo: 'sv', gcs: ['G1'], sv: 'SV.G1.1'}).paginas[0].puxa, 'Puxando a média para baixo: Rota G112 — 9/10 no ritmo');
+    // mesma quantidade (7/8 contra 7/10): a de menor proporção
     const e = payloadRitmo();
     poe(e, 'G111', 7, 8); poe(e, 'G112', 7, 10);
-    assert.equal(monta(e, {tipo: 'sv', gcs: ['G1'], sv: 'SV.G1.1'}).paginas[0].puxa, 'Puxando a média pra baixo: Rota G112 — 7/10 no ritmo');
+    assert.equal(monta(e, {tipo: 'sv', gcs: ['G1'], sv: 'SV.G1.1'}).paginas[0].puxa, 'Puxando a média para baixo: Rota G112 — 7/10 no ritmo');
   });
 
   test('"Puxando a média": desempate pelo nº fora do ritmo (n - x), depois pelo código; sem linha só com todos em x = n', () => {
@@ -5946,19 +5951,23 @@ describe('Parte R — Painel de Ritmo: montaRitmo (função pura, sem navegador)
     [[8, 8], [8, 10], [9, 10], [9, 10], [8, 10]].forEach(([ok, n], i) => poe(q, `PA1${i + 1}`, ok, n));
     let pg = pagSv(q);
     assert.deepEqual(contas(pg), ['Rota PA11 8/8', 'Rota PA12 8/10', 'Rota PA13 9/10', 'Rota PA14 9/10', 'Rota PA15 8/10']);
-    assert.equal(pg.puxa, 'Puxando a média pra baixo: Rota PA12 — 8/10 no ritmo');
-    // x único menor: ganha mesmo com menos itens fora que outra (6/8: 2 fora; 7/10: 3 fora)
+    assert.equal(pg.puxa, 'Puxando a média para baixo: Rota PA12 — 8/10 no ritmo');
+    // o menor x não basta (6/8 = 75%): ganha a menor proporção (7/10 = 70%)
     q = sv5();
     [[9, 10], [6, 8], [7, 10], [8, 10], [9, 10]].forEach(([ok, n], i) => poe(q, `PA1${i + 1}`, ok, n));
-    assert.equal(pagSv(q).puxa, 'Puxando a média pra baixo: Rota PA12 — 6/8 no ritmo');
-    // empate de x com n diferentes: o de mais fora do ritmo (7/10 antes de 7/9 e 7/8)
+    assert.equal(pagSv(q).puxa, 'Puxando a média para baixo: Rota PA13 — 7/10 no ritmo');
+    // empate na proporção com n diferentes (4/5 e 8/10): a de mais itens fora do ritmo
+    q = sv5();
+    [[9, 10], [4, 5], [9, 10], [8, 10], [9, 10]].forEach(([ok, n], i) => poe(q, `PA1${i + 1}`, ok, n));
+    assert.equal(pagSv(q).puxa, 'Puxando a média para baixo: Rota PA14 — 8/10 no ritmo');
+    // mesmo x com n diferentes: a menor proporção (7/10 antes de 7/9 e 7/8)
     q = sv5();
     [[7, 8], [7, 9], [9, 10], [7, 10], [8, 10]].forEach(([ok, n], i) => poe(q, `PA1${i + 1}`, ok, n));
-    assert.equal(pagSv(q).puxa, 'Puxando a média pra baixo: Rota PA14 — 7/10 no ritmo');
+    assert.equal(pagSv(q).puxa, 'Puxando a média para baixo: Rota PA14 — 7/10 no ritmo');
     // empate total (mesmo x e n): o menor código
     q = sv5();
     [[9, 10], [8, 10], [9, 10], [8, 10], [8, 10]].forEach(([ok, n], i) => poe(q, `PA1${i + 1}`, ok, n));
-    assert.equal(pagSv(q).puxa, 'Puxando a média pra baixo: Rota PA12 — 8/10 no ritmo');
+    assert.equal(pagSv(q).puxa, 'Puxando a média para baixo: Rota PA12 — 8/10 no ritmo');
     // todos com x = n (ninguém fora do ritmo): sem a linha
     q = sv5();
     [[8, 8], [10, 10], [9, 9], [8, 8], [10, 10]].forEach(([ok, n], i) => poe(q, `PA1${i + 1}`, ok, n));
@@ -5970,17 +5979,17 @@ describe('Parte R — Painel de Ritmo: montaRitmo (função pura, sem navegador)
       return monta(g, {tipo: 'gc', gcs: ['PA']}).paginas[0]; };
     let gc = gcPa([8, 8], [8, 10]);
     assert.deepEqual(contas(gc), ['SV.PA.1 8/8', 'SV.PA.2 8/10']);
-    assert.equal(gc.puxa, 'Puxando a média pra baixo: SV.PA.2 · Supervisor — 8/10 no ritmo');
-    assert.equal(gcPa([8, 9], [8, 9]).puxa, 'Puxando a média pra baixo: SV.PA.1 · Supervisor — 8/9 no ritmo');
+    assert.equal(gc.puxa, 'Puxando a média para baixo: SV.PA.2 · Supervisor — 8/10 no ritmo');
+    assert.equal(gcPa([8, 9], [8, 9]).puxa, 'Puxando a média para baixo: SV.PA.1 · Supervisor — 8/9 no ritmo');
     assert.equal(gcPa([8, 8], [8, 8]).puxa, '');
   });
 
-  test('"Sem vendedor" no subtítulo da coluna e no título (maiúsculas, minúsculas, vazio); os demais nomes como antes', () => {
+  test('"Sem vendedor" no subtítulo da coluna (maiúsculas, minúsculas, vazio); os demais nomes como antes', () => {
     const p = payloadRitmo();
     // sintético: SV.AT.3 = "ROTA SEM VENDEDOR"
     assert.equal(p.NOME_SUPERVISOR['SV.AT.3'], 'ROTA SEM VENDEDOR');
     const at = monta(p, {tipo: 'gc', gcs: ['AT']}).paginas;
-    assert.equal(at.find(pg => pg.sv === 'SV.AT.3').titulo, 'Painel de Ritmo — SV.AT.3 · Sem vendedor');
+    assert.equal(at.find(pg => pg.sv === 'SV.AT.3').colunas[0].nome, 'Sem vendedor');
     assert.deepEqual(at[0].colunas.find(c => c.codigo === 'SV.AT.3').nome, 'Sem vendedor');
     p.NOME_SUPERVISOR['SV.G1.1'] = 'rota sem vendedor';
     p.NOME_SUPERVISOR['SV.G1.2'] = '';
@@ -5989,8 +5998,7 @@ describe('Parte R — Painel de Ritmo: montaRitmo (função pura, sem navegador)
     noRitmo(p, 'G121').consultor = '';
     noRitmo(p, 'G122').consultor = 'JOSÉ CARLOS DA SILVA';
     const m = monta(p, {tipo: 'gc', gcs: ['G1']}).paginas;
-    assert.deepEqual(m.map(pg => pg.titulo), ['Painel de Ritmo — GC.G1 · Goiânia 01', 'Painel de Ritmo — SV.G1.1 · Sem vendedor',
-      'Painel de Ritmo — SV.G1.2 · Sem vendedor']);
+    assert.deepEqual(m.map(pg => pg.titulo), ['GC.G1 · Gerência · Outubro/26', 'GC.G1 · SV.G1.1 · Outubro/26', 'GC.G1 · SV.G1.2 · Outubro/26']);
     assert.deepEqual(m[0].colunas.map(c => c.nome), ['Goiânia 01', 'Sem vendedor', 'Sem vendedor']);
     assert.deepEqual(m[1].colunas.map(c => [c.codigo, c.nome]), [['SV.G1.1', 'Sem vendedor'], ['Rota G111', 'Sem vendedor'],
       ['Rota G112', 'Sem vendedor']]);
@@ -5999,25 +6007,29 @@ describe('Parte R — Painel de Ritmo: montaRitmo (função pura, sem navegador)
     // supervisão sem entrada em NOME_SUPERVISOR: também "Sem vendedor"; "Puxando" de supervisão usa o mesmo nome
     delete p.NOME_SUPERVISOR['SV.G1.1'];
     const g = monta(p, {tipo: 'gc', gcs: ['G1']}).paginas;
-    assert.equal(g[1].titulo, 'Painel de Ritmo — SV.G1.1 · Sem vendedor');
-    assert.equal(g[0].puxa, 'Puxando a média pra baixo: SV.G1.1 · Sem vendedor — 2/10 no ritmo');
+    assert.equal(g[1].colunas[0].nome, 'Sem vendedor');
+    assert.equal(g[0].puxa, 'Puxando a média para baixo: SV.G1.1 · Sem vendedor — 2/10 no ritmo');
   });
 
-  test('páginas de supervisão inalteradas em relação à versão anterior (fora Venda Zero e "Sem vendedor")', {skip: !RITMO_ANTES && `sem o commit ${REF_RITMO}`}, () => {
+  test('páginas de supervisão inalteradas em relação à versão anterior (o % e a cor de cada célula, contagens e "Puxando")', {skip: !RITMO_ANTES && `sem o commit ${REF_RITMO}`}, () => {
     const vm = require('node:vm');
     const ctx = vm.createContext({console});
     vm.runInContext(['config.js', 'nucleo.js'].map(f => fs.readFileSync(path.join(FRONT, 'js', f), 'utf-8')).join('\n;\n') +
       '\n;' + RITMO_ANTES + '\n;globalThis.montaRitmo = montaRitmo;', ctx);
     const p = payloadRitmo();
-    const nv = t => t.replace(/sem vendedor/gi, 'Sem vendedor');
-    const limpa = m => m.paginas.map(pg => ({...pg, titulo: nv(pg.titulo), puxa: nv(pg.puxa), colunas: pg.colunas.map(c => ({...c, nome: undefined, cob: c.cob.slice(0, 9)}))}));
+    const nv = t => t.replace(/sem vendedor/gi, 'Sem vendedor').replace('pra baixo', 'para baixo');
+    // desde 22/12/2026 a célula só tem o % (sem meta do dia, "faltam" e "Meta batida!") e o cabeçalho é outro: compara as
+    // páginas, as colunas, as rotas, o % com a cor e as contagens
+    const cel = c => c && {ok: c.ok, seta: c.seta, valor: c.valor};
+    const limpa = m => m.paginas.map(pg => ({nivel: pg.nivel, gc: pg.gc, sv: pg.sv, puxa: nv(pg.puxa), colunas: pg.colunas.map(c => ({...c, nome: undefined,
+      vol: c.vol.map(cel), cob: c.cob.slice(0, 9).map(cel)}))}));
     for(const escopo of [{tipo: 'band', nome: 'BAND'}, {tipo: 'sv', gcs: ['G2'], sv: 'SV.G2.1'}])
       // desde o ajuste de rótulos o macro VOL DEST+ART+CND se chama "Novos Negócios"
       assert.deepEqual(JSON.parse(JSON.stringify(limpa(monta(p, escopo)))),
                        JSON.parse(JSON.stringify(limpa(ctx.montaRitmo(p, escopo))).replace(/Dest\+Art\+Cnd/g, 'Novos Negócios')));
   });
 
-  test('células: x / 5 e x / 10, verde/vermelho (tendência >= 100; onPace), Meta dia, Meta batida! (volume e cobertura), faltam, reverter e "—"', () => {
+  test('células: x / 5 e x / 10, verde/vermelho (tendência >= 100; onPace), só o % (sem meta do dia), a reverter e "—"', () => {
     const p = payloadRitmo();
     const r = 'G111', d = noRitmo(p, r).indicators, base = d['VOL REFRIGERANTES'];
     // os 5 macros com meta: tendência 120, 100, 99, 150% e 50%; meta do dia 12.345,6 / 0 / -3 / null / 7
@@ -6029,37 +6041,35 @@ describe('Parte R — Painel de Ritmo: montaRitmo (função pura, sem navegador)
     Object.assign(d['VENDAZERO'], {meta: 3, real: 5, unavailable: false});
     const pg = monta(p, {tipo: 'sv', gcs: ['G1'], sv: 'SV.G1.1'}).paginas[0];
     const c = pg.colunas.find(x => x.codigo === 'Rota ' + r);
-    assert.deepEqual(c.vol.map(x => x && [x.ok, x.seta, x.valor, x.sub]), [
-      [true, '▲', '120%', 'Meta dia 12.346'], [true, '▲', '100%', 'Meta batida!'], [false, '▼', '99%', 'Meta batida!'],
-      [true, '▲', '150%', 'Meta dia —'], [false, '▼', '50%', 'Meta dia 7']]);
+    assert.deepEqual(c.vol.map(x => x && [x.ok, x.seta, x.valor]), [
+      [true, '▲', '120%'], [true, '▲', '100%'], [false, '▼', '99%'], [true, '▲', '150%'], [false, '▼', '50%']]);
     assert.deepEqual(c.contaVol, {ok: 3, n: 5});
     const cob = k => c.cob[COB_RITMO.indexOf(k)];
-    // 33% = PACE_ONTEM_PCT: no ritmo; a meta do dia é a da caixa do card (o que falta para o ritmo de hoje: 39 - 33)
+    // 33% = PACE_ONTEM_PCT: no ritmo
     assert.equal(p.PACE_ONTEM_PCT, 33);
-    assert.deepEqual(cob('CCTM 2L PET'), {ok: true, seta: '▲', valor: '33%', sub: 'Meta dia 6', falta: false});
-    assert.deepEqual(cob('REFRI SABORES ZERO'), {ok: false, seta: '▼', valor: '32%', sub: 'faltam 7', falta: true});
-    // meta do mês alcançada (Real >= Meta): "Meta batida!", também acima de 100%
-    assert.deepEqual(cob('POWERADE'), {ok: true, seta: '▲', valor: '100%', sub: 'Meta batida!', falta: false});
-    // no ritmo sem a meta batida e sem gap: a fatia do mês, teto(100 / 21)
+    assert.deepEqual(cob('CCTM 2L PET'), {ok: true, seta: '▲', valor: '33%'});
+    assert.deepEqual(cob('REFRI SABORES ZERO'), {ok: false, seta: '▼', valor: '32%'});
+    // meta do mês alcançada (Real >= Meta): no ritmo
+    assert.deepEqual(cob('POWERADE'), {ok: true, seta: '▲', valor: '100%'});
     Object.assign(d['KAPO'], {meta: 100, real: 60});
     const kapo = monta(p, {tipo: 'sv', gcs: ['G1'], sv: 'SV.G1.1'}).paginas[0].colunas.find(x => x.codigo === 'Rota ' + r).cob[4];
-    assert.deepEqual(kapo, {ok: true, seta: '▲', valor: '60%', sub: 'Meta dia 5', falta: false});
+    assert.deepEqual(kapo, {ok: true, seta: '▲', valor: '60%'});
     Object.assign(d['KAPO'], {meta: 100, real: 130});
-    assert.equal(monta(p, {tipo: 'sv', gcs: ['G1'], sv: 'SV.G1.1'}).paginas[0].colunas.find(x => x.codigo === 'Rota ' + r).cob[4].sub, 'Meta batida!');
+    assert.equal(monta(p, {tipo: 'sv', gcs: ['G1'], sv: 'SV.G1.1'}).paginas[0].colunas.find(x => x.codigo === 'Rota ' + r).cob[4].valor, '130%');
     assert.equal(cob('KS TT'), null, 'sem meta: "—"');
-    // Venda Zero: "reverter N" com N (o gap) como valor principal, sem percentual; ▼ vermelho com N > 0
-    assert.deepEqual(cob('VENDAZERO'), {ok: false, seta: '▼', valor: '2', sub: 'reverter', falta: false});
+    // Venda Zero: N a reverter (o gap) como valor principal, sem percentual; ▼ vermelho com N > 0
+    assert.deepEqual(cob('VENDAZERO'), {ok: false, seta: '▼', valor: '2'});
     assert.equal(c.contaCob.n, 9);
     // Venda Zero zerada: verde
     Object.assign(d['VENDAZERO'], {meta: 3, real: 3});
     const vz = monta(p, {tipo: 'sv', gcs: ['G1'], sv: 'SV.G1.1'}).paginas[0].colunas.find(x => x.codigo === 'Rota ' + r).cob[9];
-    assert.deepEqual(vz, {ok: true, seta: '▲', valor: '0', sub: 'reverter', falta: false});
+    assert.deepEqual(vz, {ok: true, seta: '▲', valor: '0'});
     // supervisão e GC: o gap da mesma agregação dos cards (a Neutraliza não tem Venda Zero); nunca percentual
     Object.assign(d['VENDAZERO'], {meta: 3, real: 4300});
     const pgs = monta(p, {tipo: 'gc', gcs: ['G1']}).paginas;
     for(const pg of pgs) for(const col of pg.colunas){
       const x = col.cob[9];
-      assert.ok(x && !/%/.test(x.valor) && x.sub === 'reverter' && /^\d{1,3}(\.\d{3})*$/.test(x.valor), `${pg.titulo} ${col.codigo}: ${JSON.stringify(x)}`);
+      assert.ok(x && !/%/.test(x.valor) && /^\d{1,3}(\.\d{3})*$/.test(x.valor), `${pg.titulo} ${col.codigo}: ${JSON.stringify(x)}`);
       assert.equal(x.seta, x.ok ? '▲' : '▼');
       assert.equal(x.ok, x.valor === '0');
     }
@@ -6072,25 +6082,56 @@ describe('Parte R — Painel de Ritmo: montaRitmo (função pura, sem navegador)
     assert.equal(monta(q, {tipo: 'sv', gcs: ['G1'], sv: 'SV.G1.1'}).paginas[0].colunas[0].vol[1], null, 'Cervejas sem meta');
   });
 
-  test('cabeçalho: título com o primeiro nome, subtítulo com DIA_ONTEM_NOME (e sem ele), formato pt-BR', () => {
+  test('cabeçalho: gerência, supervisão ou "Gerência" e o mês; Real até ontem, dias corridos e ritmo esperado', () => {
     const p = payloadRitmo();
     p.NOME_SUPERVISOR['SV.G1.1'] = 'MARIA DAS DORES';
     const m = monta(p, {tipo: 'gc', gcs: ['G1']});
-    assert.equal(m.paginas[0].titulo, 'Painel de Ritmo — GC.G1 · Goiânia 01');
-    assert.equal(m.paginas[1].titulo, 'Painel de Ritmo — SV.G1.1 · Maria');
-    assert.deepEqual([p.DATA_ONTEM, p.DIA_ONTEM_NOME], ['2026-10-09', 'sexta-feira']);
-    assert.equal(m.paginas[0].subtitulo, 'Gerência → Supervisões · outubro/26 · dados reais até sexta-feira 09/10 ' +
-      '(dia útil 7/21, 33%) · faltas miram terça-feira (dia 8/21, 38%)');
-    assert.equal(m.paginas[1].subtitulo, 'Supervisor → Rotas · outubro/26 · dados reais até sexta-feira 09/10 ' +
-      '(dia útil 7/21, 33%) · faltas miram terça-feira (dia 8/21, 38%)');
-    // payload antigo, sem DATA_ONTEM / DIA_ONTEM_NOME
-    delete p.DATA_ONTEM; delete p.DIA_ONTEM_NOME;
-    assert.equal(monta(p, {tipo: 'gc', gcs: ['G1']}).paginas[0].subtitulo, 'Gerência → Supervisões · outubro/26 · ' +
-      'dados reais até o dia útil 7/21 (33%) · faltas miram terça-feira (dia 8/21, 38%)');
+    assert.equal(m.paginas[0].titulo, 'GC.G1 · Gerência · Outubro/26');
+    assert.equal(m.paginas[1].titulo, 'GC.G1 · SV.G1.1 · Outubro/26');
+    for(const pg of m.paginas) assert.deepEqual(pg.cab, {ate: 'Real até ontem: 09/10', corridos: 7, total: 21, ritmo: 33});
+    // payload antigo, sem DATA_ONTEM
+    delete p.DATA_ONTEM;
+    assert.equal(monta(p, {tipo: 'gc', gcs: ['G1']}).paginas[0].cab.ate, 'Real até o dia útil 7');
     // colunas: GC com o nome da praça, supervisão com o primeiro nome, rota com o primeiro nome do consultor
     const c = m.paginas[1].colunas.map(x => [x.codigo, x.nome, !!x.foco]);
     assert.deepEqual(c, [['SV.G1.1', 'Maria', true], ['Rota G111', 'Consultor', false], ['Rota G112', 'Consultor', false]]);
-    assert.ok(m.paginas.every(pg => !pg.compacto));
+  });
+
+  test('blocos: padrão Volume + ICS GC; os escolhidos na ordem; item sem dado fora; o que passa de 17 linhas vai para outra página', () => {
+    const p = payloadRitmo(), e = {tipo: 'sv', gcs: ['G1'], sv: 'SV.G1.1'};
+    const ks = m => m.paginas.map(pg => pg.blocos.map(b => b.k));
+    const base = monta(p, e);
+    assert.deepEqual(ks(base), [['vol', 'ics']]);
+    assert.ok(!base.paginas[0].blocos[0].linhas.some(l => l.key === 'VOL CERVEJAS'), 'Cervejas sem dado no sintético: sem linha');
+    assert.deepEqual(ks(monta(p, {...e, blocos: ['nn']})), [['nn']]);
+    const m = monta(p, {...e, blocos: ['vol', 'ics', 'nn']});
+    assert.ok(m.paginas.every(pg => pg.linhas <= 17 && pg.linhas === pg.blocos.reduce((s, b) => s + 1 + b.linhas.length, 0)));
+    assert.deepEqual(ks(m).flat(), ['vol', 'ics', 'nn']);
+    assert.ok(m.paginas.length > 1 && m.paginas.every((pg, i) => pg.parte === i + 1 && pg.partes === m.paginas.length));
+    // cada linha = o % da mesma agregação dos cards, e a contagem = as células verdes
+    const N = contextoRitmo().NUCLEO;
+    for(const pg of m.paginas) for(const b of pg.blocos) pg.colunas.forEach((c, i) => {
+      const ind = N.agrega(p, c.rotas, r => noRitmo(p, r)).ind;
+      for(const l of b.linhas){ const x = l.cels[i], y = ind[l.key];
+        if(x && l.key !== 'VENDAZERO') assert.equal(x.valor, (b.k === 'vol' ? y.pctTendencia : y.pct) + '%', `${c.codigo} ${l.key}`); }
+      const cs = b.linhas.map(l => l.cels[i]).filter(Boolean);
+      assert.deepEqual(b.conta[i], {ok: cs.filter(x => x.ok).length, n: cs.length});
+    });
+    // sem o ICS GC no relatório, o "Puxando" diz de onde vem a contagem
+    assert.match(monta(p, {...e, blocos: ['vol']}).paginas[0].puxa, / no ritmo do ICS GC$/);
+  });
+
+  test('Prêmia Band: os itens da CADERNO_ITENS somados nas rotas da coluna (volume pela tendência, cobertura pelo Real)', () => {
+    const p = payloadRitmo();
+    p.CADERNO_ITENS = {IND_VOL: ['X', 'SUCOS'], IND_COB: ['B2B'], IND_FAT: [], ROTAS: {
+      G111: {v: [null, [100, 10, 5, 1, 90]], c: [[10, 9]], f: []}, G112: {v: [null, [100, 10, 5, 1, 130]], c: [null], f: []}}};
+    const premia = [{key: 'PB itc B2B', fonte: 'itc', chave: 'B2B', rot: 'B2B', cv: 'C'}, {key: 'PB itv SUCOS', fonte: 'itv', chave: 'SUCOS', rot: 'Sucos', cv: 'V'},
+      {key: 'KS TT', fonte: 'ind', chave: 'KS TT', rot: 'KS TT', cv: 'C'}];
+    const pg = monta(p, {tipo: 'sv', gcs: ['G1'], sv: 'SV.G1.1', blocos: ['pb'], premia}).paginas[0];
+    const v = k => pg.blocos[0].linhas.find(l => l.key === k).cels.map(c => c && c.seta + c.valor);
+    assert.deepEqual(v('PB itv SUCOS'), ['▲110%', '▼90%', '▲130%']);
+    assert.deepEqual(v('PB itc B2B'), ['▲90%', '▲90%', null]);
+    assert.equal(v('KS TT')[0].slice(1), pg.colunas[0].cob[1].valor);
   });
 });
 
@@ -6258,8 +6299,7 @@ describe('Parte R — Painel de Ritmo no navegador', {skip: pular}, () => {
     assert.deepEqual(r.rt.paginas, [[1280, 720], [1280, 720], [1280, 720]]);
     assert.deepEqual(r.rt.botao, ['Gerando 1/3', 'Gerando 2/3', 'Gerando 3/3']);
     assert.ok(r.rt.capturas.every(c => c.w === 1280 && c.h === 720 && c.escala === 1.5 && !c.assinatura), JSON.stringify(r.rt.capturas));
-    assert.deepEqual(r.rt.capturas.map(c => c.titulo), ['Painel de Ritmo — GC.G1 · Goiânia 01',
-      'Painel de Ritmo — SV.G1.1 · Supervisor', 'Painel de Ritmo — SV.G1.2 · Supervisor']);
+    assert.deepEqual(r.rt.capturas.map(c => c.titulo), ['GC.G1 · Gerência · Outubro/26', 'GC.G1 · SV.G1.1 · Outubro/26', 'GC.G1 · SV.G1.2 · Outubro/26']);
     assert.equal(r.arquivo, `Painel_Ritmo_G1_${dia}.pdf`);
     assert.deepEqual(r.rt.props, {title: 'Painel de Ritmo · G1' + props, author: 'Comercial Bandeirantes'});
     assert.equal(r.rt.props.title, 'Painel de Ritmo · G1 · dia útil 7/21 · dados até 09/10');
@@ -6334,30 +6374,22 @@ describe('Parte R — Painel de Ritmo no navegador', {skip: pular}, () => {
     await ctx.close();
   });
 
-  /* Nenhum número do PDF muda: o HTML de todas as páginas sai idêntico ao da main de antes da etapa (mesmo payload,
-     mesmo escopo). Se divergir num caractere, alguma conta mudou. */
-  test(`páginas idênticas às da main (${REF_PRE_DATA}): nenhum número do PDF muda`,
+  /* O layout mudou em 22/12/2026 (só o %, cabeçalho novo), os números não: em cada página, coluna e item, o % (ou o N da
+     Venda Zero), a cor e as contagens saem iguais aos da main de antes (mesmo payload, mesmo escopo). */
+  test(`números iguais aos da main (${REF_PRE_DATA}): o % e a cor de cada célula e as contagens`,
     {skip: !RITMO_PRE_DATA && `sem o commit ${REF_PRE_DATA}`}, async () => {
-    const htmlPaginas = (page, escopo) => page.evaluate(e => {
-      const m = montaRitmo(P, e || RT.escopoRitmo());
-      return {nome: m.nome, html: m.paginas.map(pg => RT.desenhaPagina(pg)).join('\n<!--pág-->\n')};
+    const le = (page, escopo) => page.evaluate(e => {
+      const m = montaRitmo(P, e), cel = c => c && c.seta + c.valor;
+      return {nome: m.nome, pags: m.paginas.map(pg => [pg.gc, pg.sv, pg.colunas.map(c => [c.codigo, c.vol.map(cel), c.cob.map(cel), c.contaVol, c.contaCob])])};
     }, escopo);
-    const ESCOPOS = [{tipo: 'band', nome: 'BAND'}, {tipo: 'gc', gcs: ['G1'], nome: 'G1'},
-                     {tipo: 'gc', gcs: ['IT', 'MO'], nome: 'IT+MO'}, {tipo: 'sv', gcs: ['G2'], sv: 'SV.G2.1', nome: 'SV.G2.1'}];
+    const ESCOPOS = [{tipo: 'band', nome: 'BAND'}, {tipo: 'gc', gcs: ['IT', 'MO'], nome: 'IT+MO'}, {tipo: 'sv', gcs: ['G2'], sv: 'SV.G2.1', nome: 'SV.G2.1'}];
     for(const dados of ['normal', 'ritmo9']){
       const atual = await abre(dados, {entrar: 'dir'});
       const velho = await abre(dados, {entrar: 'dir', troca: {'/js/ritmo.js': () => RITMO_PRE_DATA}});
       for(const e of ESCOPOS){
-        const a = await htmlPaginas(atual.page, e), v = await htmlPaginas(velho.page, e);
-        assert.ok(a.html.length > 0 && a.html.includes('rt-pag'), `${dados}/${e.nome}: sem páginas`);
-        assert.equal(a.nome, v.nome);
-        /* cards por segmento (PR #93): só a linha "Puxando a média" pode mudar (coluna sem cobertura com meta fora do
-           ranking; página de gerência sem cobertura do ICS GC na planilha sem ninguém); o resto da página, byte a byte */
-        const semPuxa = h => h.replace(/<div class="rt-puxa"[^]*?<\/div>/g, '').replace(/\n[ \t]*(?=\n)/g, '');
-        assert.equal(semPuxa(a.html), semPuxa(v.html), `${dados}/${e.nome}: o HTML das páginas mudou fora do "Puxando a média"`);
-        const px = h => h.split('<!--pág-->').map(pg => ((pg.match(/<div class="rt-puxa"[^]*?<\/div>/) || [''])[0]).replace(/<[^>]+>/g, ''));
-        const pa = px(a.html), pv = px(v.html), muda = pa.map((x, i) => x !== pv[i] ? `${pv[i] || '(nada)'} -> ${x || '(nada)'}` : null).filter(Boolean);
-        if(muda.length) console.log(`# ${dados}/${e.nome} "Puxando a média": ${muda.join(' | ')}`);
+        const a = await le(atual.page, e);
+        assert.ok(a.pags.length > 0);
+        assert.deepEqual(a, await le(velho.page, e), `${dados}/${e.nome}`);
       }
       assert.deepEqual([atual.erros, velho.erros], [[], []]);
       await atual.ctx.close(); await velho.ctx.close();
@@ -6381,27 +6413,28 @@ describe('Parte R — Painel de Ritmo no navegador', {skip: pular}, () => {
     await ctx.close();
   });
 
-  test('desenho: páginas 1280x720, até 9 colunas sem texto cortado (modo compacto), números grandes, sem assinatura', async () => {
+  test('desenho: páginas 1280x720, até 9 colunas sem texto cortado, letra de sala grande, só o %, sem assinatura', async () => {
     const {page, ctx, erros} = await abre('ritmo9', {entrar: 'dir'});
     await page.evaluate(() => document.fonts.ready);
     for(const [escopo, alvo, ncols] of [[{tipo: 'gc', gcs: ['G1'], nome: 'G1'}, 'SV.G1.1', 9], [{tipo: 'gc', gcs: ['G2'], nome: 'G2'}, 'GC.G2', 9],
                                         [{tipo: 'gc', gcs: ['G1'], nome: 'G1'}, 'GC.G1', 3]]){
       const r = await page.evaluate(([escopo, alvo]) => {
-        const pg = montaRitmo(P, escopo).paginas.find(x => x.titulo.includes('— ' + alvo));
+        const pg = montaRitmo(P, escopo).paginas.find(x => (x.sv || 'GC.' + x.gc) === alvo);
         const palco = document.createElement('div'); palco.className = 'rt-palco'; palco.style.left = '0';
         palco.innerHTML = RT.desenhaPagina(pg); document.body.appendChild(palco); encaixa(palco);
         const el = palco.firstElementChild, b = el.getBoundingClientRect(), tab = el.querySelector('.rt-tab').getBoundingClientRect();
         const cortados = [...el.querySelectorAll('*')].filter(x => !/^(TR|TBODY|THEAD|TABLE|COLGROUP|COL)$/.test(x.tagName) &&
           (x.scrollWidth > x.clientWidth + 0.5 || x.scrollHeight > x.clientHeight + 1)).map(x => `${x.className}: ${x.textContent.slice(0, 30)}`);
         const fontes = [...el.querySelectorAll('[data-fit]')].map(x => parseFloat(getComputedStyle(x).fontSize));
-        const out = {w: b.width, h: b.height, base: tab.bottom - b.top, cols: Number(el.dataset.colunas), compacto: el.classList.contains('rt-compacto'),
+        const out = {w: b.width, h: b.height, base: tab.bottom - b.top, cols: Number(el.dataset.colunas),
           cortados, fonteMin: Math.min(...fontes), texto: el.textContent, assinatura: el.textContent.includes(CONFIG.CREDITOS) || !!el.querySelector('.rs-rod'),
           verdes: el.querySelectorAll('td.rt-ok').length, vermelhos: el.querySelectorAll('td.rt-no').length,
           corPctNo: (el.querySelector('td.rt-no .rt-v') || {}).nodeType ? getComputedStyle(el.querySelector('td.rt-no .rt-v')).color : '',
-          corMeta: getComputedStyle(el.querySelector('td .rt-s:not(.rt-falta)')).color,
-          // linha da Venda Zero: "N" + "reverter", sem percentual; ▲ verde com 0, ▼ vermelho com N > 0
-          vz: [...[...el.querySelectorAll('tbody tr')].find(tr => tr.firstElementChild.textContent === 'Venda Zero (KO)').children].slice(1)
-            .map(td => [td.className, td.querySelector('.rt-v').textContent, (td.querySelector('.rt-s') || {}).textContent,
+          fontePct: Math.min(...[...el.querySelectorAll('td .rt-v')].map(x => parseFloat(getComputedStyle(x).fontSize))),
+          dias: [el.querySelectorAll('.rt-dias i.on').length, el.querySelectorAll('.rt-dias i').length],
+          // linha da Venda Zero: N, sem percentual; ▲ verde com 0, ▼ vermelho com N > 0
+          vz: [...[...el.querySelectorAll('tbody tr')].find(tr => tr.dataset.k === 'VENDAZERO').children].slice(1)
+            .map(td => [td.className, td.querySelector('.rt-v').textContent,
                         getComputedStyle(td.querySelector('.rt-v')).color])};
         palco.remove();
         return out;
@@ -6410,23 +6443,24 @@ describe('Parte R — Painel de Ritmo no navegador', {skip: pular}, () => {
       assert.deepEqual([r.w, r.h], [1280, 720], onde);
       assert.ok(r.base <= 720 - 8, `${onde}: a tabela cabe na página (${r.base})`);
       assert.equal(r.cols, ncols, onde);
-      assert.equal(r.compacto, ncols >= 7, onde);
       assert.deepEqual(r.cortados, [], `${onde}: texto cortado`);
       assert.ok(r.fonteMin >= 7, `${onde}: fonte ${r.fonteMin}`);
       assert.equal(r.assinatura, false, onde);
       assert.ok(r.verdes > 0 && r.vermelhos > 0, onde);
       assert.equal(r.corPctNo, 'rgb(198, 40, 40)', `${onde}: % abaixo em vermelho`);
-      assert.equal(r.corMeta, 'rgb(94, 94, 101)', `${onde}: meta sem cor de alerta`);
+      assert.ok(r.fontePct >= (ncols === 9 ? 13 : 20), `${onde}: % a ${r.fontePct}px`);     // 9 colunas com % de 6 dígitos
+      assert.deepEqual(r.dias, [7, 21], `${onde}: um traço por dia útil`);
       assert.equal(r.vz.length, ncols, onde);
-      for(const [cls, v, sub, cor] of r.vz){
-        assert.ok(!v.includes('%') && sub === 'reverter', `${onde}: Venda Zero ${v} ${sub}`);
+      for(const [cls, v, cor] of r.vz){
+        assert.ok(!v.includes('%'), `${onde}: Venda Zero ${v}`);
         assert.ok(cls === 'rt-ok' ? /^▲0$/.test(v) && cor === 'rgb(20, 107, 79)' : /^▼[\d.]+$/.test(v) && cor === 'rgb(198, 40, 40)', `${onde}: ${cls} ${v} ${cor}`);
       }
-      for(const t of ['VOLUME — TENDÊNCIA DO MÊS', 'NA TENDÊNCIA', 'COBERTURAS — ICS GC', 'NO RITMO', 'COMERCIAL BANDEIRANTES',
-                      'Refrigerantes', 'Novos Negócios', 'Refri Sab. Zero', 'Cerv. 600ml Ret.', 'Venda Zero (KO)'])
+      for(const t of ['Volume · na tendência', 'ICS GC · no ritmo', 'COMERCIAL BANDEIRANTES · PAINEL DE RITMO', 'Real até ontem: 09/10', 'Dias corridos: 7 de 21',
+                      'Ritmo esperado 33%', 'Refrigerantes', 'Novos Negócios', 'Refri Sab. Zero', 'Cerv. 600ml Ret.', 'Venda Zeroa reverter'])
         assert.ok(r.texto.includes(t), `${onde}: ${t}`);
       if(alvo === 'SV.G1.1') assert.ok(r.texto.includes('Sem vendedor'), `${onde}: rota sem vendedor`);
-      if(ncols === 9) assert.ok(/Meta dia 1\.234\.567/.test(r.texto) && /5 \/ 5/.test(r.texto), `${onde}: números grandes e x / 5`);
+      assert.ok(!/Meta dia|faltam|batida/i.test(r.texto), `${onde}: só o %`);
+      if(ncols === 9) assert.ok(/5 \/ 5/.test(r.texto), `${onde}: x / 5`);
     }
     assert.deepEqual(erros, []);
     await ctx.close();
@@ -8032,7 +8066,7 @@ describe('Parte AA — rótulo "Novos Negócios" do volume, aba por perfil e not
         if(c.perfil === 'rota') assert.equal(rt, null);
         else for(const [n, t] of Object.entries(rt)){
           assert.ok(!t.includes(ROT.SUB), `${dados} ${c.nome}: Painel de Ritmo (${n})`);
-          assert.ok(t.includes(ROT.NOVOS), `${dados} ${c.nome}: Painel de Ritmo (${n}) com ${ROT.NOVOS}`);
+          if(dados === 'vol5') assert.ok(t.includes(ROT.NOVOS), `${dados} ${c.nome}: Painel de Ritmo (${n}) com ${ROT.NOVOS}`);
         }
       }
       assert.deepEqual(erros, []);
@@ -11474,7 +11508,7 @@ describe('Parte AN — medidor com Real + Online e coluna "Real + Online" na gav
         }
       }
       // Painel de Ritmo (só payload) e Resumo de vendas: idênticos
-      const rt = p => p.evaluate(() => { const e = RT.escopoRitmo(); return e ? JSON.stringify(montaRitmo(P, e)) : null; });
+      const rt = p => p.evaluate(LE_RITMO);
       assert.equal(await rt(novo.page), await rt(velho.page), `${quem}: Painel de Ritmo`);
       if(await novo.page.$('#btnResumo:not([hidden])')){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
@@ -11679,7 +11713,7 @@ describe('Parte AN — medidor com Real + Online e coluna "Real + Online" na gav
           for(const {page} of [novo, velho]) await fechaDrw(page);
         }
       }
-      const rt = p => p.evaluate(() => { const e = RT.escopoRitmo(); return e ? JSON.stringify(montaRitmo(P, e)) : null; });
+      const rt = p => p.evaluate(LE_RITMO);
       assert.equal(await rt(novo.page), await rt(velho.page), `${quem}: Painel de Ritmo`);
       if(await novo.page.$('#btnResumo:not([hidden])')){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
@@ -12225,7 +12259,7 @@ describe('Parte AP — Back Office (Frente 1)', {skip: pular}, () => {
           for(const {page} of [novo, velho]) await fechaDrw(page);
         }
       }
-      const rt = p => p.evaluate(() => { const e = RT.escopoRitmo(); return e ? JSON.stringify(montaRitmo(P, e)) : null; });
+      const rt = p => p.evaluate(LE_RITMO);
       assert.equal(await rt(novo.page), await rt(velho.page), `${quem}: Painel de Ritmo`);
       if(!(await novo.page.isHidden('#btnResumo'))){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
@@ -14159,7 +14193,7 @@ describe('Parte AR — Caderno de Vendas no navegador', {skip: pular}, () => {
     }
     assert.equal(await rsHtml(n2.page), await rsHtml(v2.page), 'Resumo');
     for(const {page} of pgs2) await page.click('#rsVoltar');
-    const pg = p => p.evaluate(() => RT.desenhaPagina(montaRitmo(P, RT.escopoRitmo()).paginas[0]));
+    const pg = p => p.evaluate(LE_RITMO);
     assert.equal(await pg(n2.page), await pg(v2.page), 'Painel de Ritmo');
     assert.deepEqual([...n2.erros, ...v2.erros], [], 'painel');
     for(const {ctx} of pgs2) await ctx.close();
@@ -15838,6 +15872,27 @@ describe('Parte AT — Back Office para staff', {skip: pular}, () => {
     assert.deepEqual(r.folhas, [[gc, 'sv', sv]]);
     // o Excel completo não leva a tela do PDF
     assert.ok(!(await page.evaluate(() => BOS.abasDe(true).some(a => a.tela === 'ritmo'))), 'fora do Exportar tudo');
+    assert.deepEqual(erros, []);
+    await ctx.close();
+  });
+
+  test('(7d) Painel de ritmo: a barra de blocos escolhe os itens da tela e do PDF; o último ligado não desliga', async () => {
+    const {page, ctx, erros} = await abreBo('vol5');
+    await vai(page, 'ritmo');
+    const le = () => page.evaluate(() => ({on: [...document.querySelectorAll('#rtBarra [data-rt-bl][aria-pressed="true"]')].map(b => b.dataset.rtBl),
+      ks: [...new Set([...document.querySelectorAll('#bosRtPrev .rt-tot')].map(t => t.dataset.b))], foco: document.activeElement.dataset.rtBl || null}));
+    assert.deepEqual(await le(), {on: ['vol', 'ics'], ks: ['vol', 'ics'], foco: null});
+    await page.click('[data-rt-bl="nn"]');
+    assert.deepEqual(await le(), {on: ['vol', 'ics', 'nn'], ks: ['vol', 'ics', 'nn'], foco: 'nn'});
+    await page.click('[data-rt-bl="vol"]'); await page.click('[data-rt-bl="ics"]');
+    assert.deepEqual(await le(), {on: ['nn'], ks: ['nn'], foco: 'ics'});
+    // o PDF recebe os mesmos blocos
+    const pdf = await page.evaluate(() => { const o = RT.exporta; let e = null; RT.exporta = x => { e = x; };
+      document.getElementById('bosRitmo').click(); RT.exporta = o; return e.blocos; });
+    assert.deepEqual(pdf, ['nn']);
+    await page.click('[data-rt-bl="nn"]');
+    assert.deepEqual((await le()).on, ['nn']);
+    assert.match(await page.textContent('#bosAviso'), /pelo menos um bloco/);
     assert.deepEqual(erros, []);
     await ctx.close();
   });

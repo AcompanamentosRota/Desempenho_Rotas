@@ -1557,47 +1557,50 @@ body.rs-travado{overflow:hidden}
 #rsFolha.rs-pdf.rs-compacto .rs-k strong{font-size:15px}
 #rsFolha.rs-pdf.rs-compacto .rs-sec{font-size:9.5px}
 
-/* ---------- Painel de Ritmo (PDF): página 1280x720 desenhada fora da tela só durante a exportação ----------
-   Tamanhos fixos em px (como as caixas .rs-k do PDF do Resumo): a página é sempre 1280x720, em qualquer aparelho.
-   7 colunas ou mais: .rt-compacto (fontes menores); o que ainda não couber, encaixa() reduz. */
+/* ---------- Painel de Ritmo (PDF): página 1280x720, projetada na matinal numa sala grande (22/12/2026) ----------
+   Tamanhos fixos em px: a página é sempre 1280x720, em qualquer aparelho. A altura da linha (--rt-h) e as letras do %
+   (--rt-fs), do item (--rt-fn) e do código da coluna (--rt-fc) vêm do desenhaPagina, pelo nº de linhas e de colunas; o que
+   ainda não couber, encaixa() reduz. */
 .rt-palco{position:fixed;left:-20000px;top:0;width:1280px;height:720px;overflow:hidden;pointer-events:none;z-index:-1}
-.rt-pag{width:1280px;height:720px;overflow:hidden;background:#fff;color:#1f1f23;font-family:var(--sans);
-  padding:18px 30px 10px;display:flex;flex-direction:column;line-height:1.15}
-.rt-pag>*{flex:none}
-.rt-cab{display:flex;align-items:baseline;justify-content:space-between;gap:20px}
-.rt-cab h2{margin:0;flex:1;min-width:0;font-size:24px;line-height:1.25;font-weight:700;letter-spacing:-.01em;white-space:nowrap;overflow:hidden}
-.rt-marca{flex:none;font-size:12px;font-weight:700;letter-spacing:.12em;color:#5e5e65}
-.rt-pt{color:#e4002b}
-.rt-sub{margin-top:3px;font-size:13px;line-height:1.35;color:#5e5e65;white-space:nowrap;overflow:hidden}
-.rt-puxa{margin-top:2px;font-size:14px;line-height:1.35;font-weight:700;color:#c62828;white-space:nowrap;overflow:hidden}
-.rt-tab{margin-top:8px;width:100%;table-layout:fixed;border-collapse:separate;border-spacing:3px 2px}
-.rt-c0{width:150px}
-.rt-tab th{font-weight:400;padding:3px 4px 4px;text-align:center;vertical-align:bottom;border-radius:6px}
-.rt-tab th.rt-foco{background:#1c1c1e;color:#fff}
-.rt-cod{display:block;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden}
-.rt-nm{display:block;min-height:12px;font-size:10.5px;color:#5e5e65;white-space:nowrap;overflow:hidden}
-.rt-foco .rt-nm{color:#c7c7cc}
-.rt-tab td{padding:1px 4px;text-align:center;border-radius:5px;overflow:hidden}
-.rt-tab td.rt-nome,.rt-tab th.rt-nome{text-align:left;font-size:12.5px;font-weight:600;white-space:nowrap}
+.rt-pag{width:1280px;height:720px;overflow:hidden;background:#fff;color:var(--tinta);font-family:var(--sans);
+  padding:18px 28px 10px;line-height:1.15;font-variant-numeric:lining-nums tabular-nums}
+/* cabeçalho no desenho do Resumo de vendas (.rvCab): marca, título e apoio à esquerda, etiquetas à direita */
+.rt-cab{display:flex;justify-content:space-between;align-items:flex-start;gap:32px;height:78px;border-bottom:2px solid var(--tinta);padding-bottom:8px}
+.rt-esq{flex:1;min-width:0}
+.rt-marca{font-size:10.5px;line-height:14px;font-weight:800;letter-spacing:.14em;white-space:nowrap}
+.rt-cab h2{margin:2px 0 0;font-size:25px;line-height:31px;font-weight:700;letter-spacing:-.02em;white-space:nowrap;overflow:hidden}
+.rt-puxa{font-size:14px;line-height:20px;font-weight:600;color:var(--vermelho2);white-space:nowrap;overflow:hidden}
+.rt-dir{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:5px}
+.rt-tag{font-size:13px;line-height:16px;font-weight:600;padding:3px 9px;border-radius:4px;white-space:nowrap}
+.rt-ate{background:var(--tinta);color:#fff}
+.rt-rit{background:var(--fundo-k)}
+.rt-corr{display:flex;align-items:center;gap:9px;font-size:12px;line-height:14px;color:var(--txt-apoio);white-space:nowrap}
+.rt-dias{display:flex;gap:2px;width:240px}
+.rt-dias i{flex:1;height:8px;border-radius:2px;background:var(--linha)}
+.rt-dias i.on{background:var(--tinta)}
+.rt-tab{margin-top:6px;width:100%;table-layout:fixed;border-collapse:separate;border-spacing:3px}
+.rt-c0{width:212px}
+.rt-tab th{height:44px;padding:2px 4px;text-align:center;vertical-align:middle;border-radius:8px;background:var(--fundo-k)}
+.rt-tab th.rt-nome{background:none}
+.rt-tab th.rt-foco{background:var(--tinta);color:#fff}
+.rt-cod{display:block;font-size:var(--rt-fc);font-weight:800;white-space:nowrap;overflow:hidden}
+.rt-nm{display:block;min-height:16px;font-size:14px;font-weight:500;color:var(--txt-apoio);white-space:nowrap;overflow:hidden}
+.rt-foco .rt-nm{color:var(--topo-sub)}
+.rt-tab td{height:var(--rt-h);padding:0 4px;text-align:center;vertical-align:middle;border-radius:7px;overflow:hidden}
+.rt-tab td.rt-nome{text-align:left;font-size:var(--rt-fn);font-weight:700}
 .rt-tab td.rt-nome span{display:block;white-space:nowrap;overflow:hidden}
-.rt-bloco td{padding:6px 4px 1px;font-size:11px;font-weight:700;letter-spacing:.1em;color:#5e5e65;text-align:left}
-.rt-tot td{background:#f2f2f2;font-size:11.5px;font-weight:700;padding:3px 4px}
-.rt-tot td.rt-nome{background:none;font-size:11px;letter-spacing:.06em;color:#5e5e65}
-.rt-c{display:block;white-space:nowrap;overflow:hidden}
-td.rt-ok{background:#e9f4ef}
-td.rt-no{background:#fbeeee}
-td.rt-vazio{background:#f7f7f8;color:#75757b}
-.rt-v{display:block;font-size:14px;line-height:1.12;font-weight:700;white-space:nowrap;overflow:hidden}
-.rt-ok .rt-v{color:#146b4f}
-.rt-no .rt-v{color:#c62828}
-.rt-seta{font-size:.8em;margin-right:3px}
-.rt-s{display:block;font-size:10.5px;line-height:1.12;color:#5e5e65;white-space:nowrap;overflow:hidden}
-.rt-s.rt-falta{color:#c62828;font-weight:600}
-.rt-compacto .rt-cod{font-size:12px}
-.rt-compacto .rt-nm{font-size:9.5px}
-.rt-compacto .rt-v{font-size:13px}
-.rt-compacto .rt-s{font-size:9.5px}
-.rt-compacto .rt-tab td.rt-nome{font-size:12px}
+.rt-tab td.rt-nome small{font-size:.65em;font-weight:700;color:var(--txt-apoio);margin-left:6px}
+.rt-tot td{background:var(--zebra-tot)}
+.rt-tab .rt-tot td.rt-nome{padding-left:8px;font-size:14px;font-weight:800;letter-spacing:.02em;text-transform:uppercase}
+.rt-c{display:block;font-size:min(var(--rt-fs),22px);font-weight:800;white-space:nowrap;overflow:hidden}
+td.rt-ok{background:var(--menta);border-left:5px solid var(--verde)}
+td.rt-no{background:var(--rosa);border-left:5px solid var(--ruim)}
+td.rt-vazio{background:#f7f7f8;color:var(--cinza-claro)}
+.rt-v{display:block;font-size:var(--rt-fs);line-height:1.1;font-weight:800;letter-spacing:-.01em;white-space:nowrap;overflow:hidden}
+.rt-ok .rt-v{color:var(--verdeE)}
+.rt-no .rt-v{color:var(--vermelho2)}
+.rt-seta{font-size:.7em;margin-right:4px;vertical-align:.08em}
+#rtBarra{margin-bottom:12px}
 
 /* ============ BACK OFFICE (Frente 1) — página própria do perfil Back Office (js/backoffice.js) ============
    Só classes novas com prefixo .bo. As duas únicas regras que citam classes de fora valem apenas com body.boAtivo
