@@ -219,7 +219,8 @@ e `logo-fundo-claro.png` (336x437, a completa) e `simbolo-fundo-escuro.png` e `s
 nem os circuitos de fora). O **símbolo** fica no painel lateral do PC (`.marcaLogo`, dentro do `#ladoMenu`: é o próprio botão que
 recolhe e abre o painel, 34 px), no menu do Back Office, no cabeçalho do Resumo de vendas (tela e PDF) e nos ícones
 (`favicon-32.png`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png` e `icon-maskable-512.png`, o do Android, que recorta o
-ícone), em branco no azul do IM. O ícone não leva texto: o nome embaixo dele é o `short_name` do `manifest.webmanifest`. A logo do
+ícone), em branco no azul do IM. No `index.html` e no manifest cada ícone leva `?v=` com os 8 primeiros caracteres do sha256 do
+arquivo, porque o navegador e o celular guardam o ícone pelo endereço: ao trocar o PNG, troque o `?v=` (um teste confere). O ícone não leva texto: o nome embaixo dele na tela inicial é "Ritmo", no `short_name` do `manifest.webmanifest` (Android) e no `apple-mobile-web-app-title` do `index.html` (iPhone); os dois mudam juntos. A logo do
 IM (`im-fundo-*.png`) fica ao lado de "Karen Oliveira - Inteligência de Mercado" em todos os rodapés (`creditosHtml`, `app.js`).
 Leitores de tela: "Coca-Cola Bandeirantes"; a do painel é decorativa (o título vem logo abaixo). Os arquivos do elmo
 (`elmo-*.png`, `helm.png`) ficam só para os testes "antes x depois", que servem o index.html antigo.
