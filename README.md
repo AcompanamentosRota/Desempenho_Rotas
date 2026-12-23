@@ -891,7 +891,9 @@ antigos, `desfazD1` (front.test.js) volta o texto e tira o span da hora.
 
 **Rodapé do menu travado no fim da tela (23/12/2026, pedido do Fernandes).** No PC, "Exportar tudo", "Atualizar",
 "Entrada" e a assinatura (`.bosMRod`) ficam no fim da tela, como no painel lateral das outras telas. Se o menu precisar
-rolar (tela muito baixa), o rodapé continua à vista. Só CSS; no celular nada muda. Teste: Parte AT (12).
+rolar (tela muito baixa), o rodapé continua à vista. "Atualizar" e "Entrada" têm a setinha e a casinha do painel lateral
+(`icoBtn` copia o SVG do `index.html`); a setinha gira enquanto o painel atualiza. Com o menu recolhido, ficam só os dois
+ícones no fim da tela. No celular, só os ícones são novos. Teste: Parte AT (12).
 
 **Entrada (pedido da Karen, 02/12/2026).** O BACK OFFICE pede **só a senha** (o mesmo hash, a mesma mensagem, a
 sessão com `v: SESSAO_VERSAO` e a virada das 05:00 de sempre). Não há mais a 2ª etapa da caixa: a página abre direto

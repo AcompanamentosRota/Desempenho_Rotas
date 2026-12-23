@@ -1141,7 +1141,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   cada minuto); "Dados até dd/mm" virou "D-1: dd/mm" no menu e na `etiqueta()` (fora do fechamento). Antes x depois
   contra fronts antigos: `desfazD1` (front.test.js; no `menuBoHtml` e nos `#bosCorpo` das Partes AW, BF, DA e DB).
   **Rodapé travado (23/12/2026)**: no PC o `.bosMRod` fica no fim da tela (menu em coluna flex; a sobra vai para o
-  `margin-bottom:auto` da última `.bosMSec`; `sticky` se o menu rolar). Só CSS; Parte AT (12).
+  `margin-bottom:auto` da última `.bosMSec`; `sticky` se o menu rolar). "Atualizar" e "Entrada" com a setinha e a casinha do
+  painel lateral (`icoBtn` copia o SVG do index.html); recolhido, só os dois ícones. Parte AT (12).
   CSS: bloco no fim do `app.css` entre `/* Back Office para staff */` e `/* fim do Back Office para staff */`, só `.bos*`
   (o `.bosGauges` redefine as variáveis dos medidores, que vivem no escopo `.lado, .wrap`). `index.html`: só a linha do
   `<script src="js/backoffice_staff.js" defer>`, antes do `backoffice.js`.

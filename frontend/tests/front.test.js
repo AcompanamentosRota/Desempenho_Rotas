@@ -16050,11 +16050,25 @@ describe('Parte AT — Back Office para staff', {skip: pular}, () => {
         const g = await le(page); assert.ok(g.item <= g.topo + 0.5 && g.btns, JSON.stringify(g));
       }
       await page.click('#bosRecolhe');
-      assert.equal(await page.isVisible('.bosMRod'), false, 'recolhido: como antes');
+      // recolhido: só a setinha e a casinha, no fim da tela
+      const rec = await page.evaluate(() => { const v = s => { const b = document.querySelector(s).getBoundingClientRect(); return b.width > 0 && b.height > 0; };
+        const m = document.querySelector('.bosMenu'), c = document.querySelector('#bosCasa').getBoundingClientRect();
+        return {ico: v('#bosRecarga svg') && v('#bosCasa svg'), txt: v('#bosRecarga span') || v('#bosCasa span') || v('#bosTudo') || v('.bosMCred') || v('.bosMIt'),
+          fim: innerHeight - parseFloat(getComputedStyle(m).paddingBottom) - c.bottom, rola: m.scrollHeight > m.clientHeight || m.scrollWidth > m.clientWidth}; });
+      assert.ok(rec.ico && !rec.txt && !rec.rola && Math.abs(rec.fim) <= 1, `${largura}x${altura} recolhido ${JSON.stringify(rec)}`);
       assert.deepEqual(erros, []); await ctx.close();
     }
     const {page, ctx, erros} = await abre('prio', {entrar: {perfil: 'bo', gc: 'G2', tela: null}, aba: null, largura: 390, altura: 844});
     assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.bosMRod')).position), 'static');
+    // os ícones são os do painel lateral (o mesmo desenho) e os botões continuam fazendo o mesmo; a setinha gira ao atualizar
+    assert.deepEqual(await page.evaluate(() => [['#bosRecarga', '#btnRecarga'], ['#bosCasa', '#btnCasa']].map(([a, b]) =>
+      document.querySelector(a + ' svg').outerHTML === document.querySelector(b + ' svg').outerHTML)), [true, true]);
+    const gira = () => page.evaluate(() => getComputedStyle(document.querySelector('#bosRecarga svg')).animationName);
+    assert.equal(await gira(), 'none');
+    await page.evaluate(() => { document.getElementById('btnRecarga').disabled = true; });
+    assert.equal(await gira(), 'gira');
+    await page.evaluate(() => { document.getElementById('btnRecarga').disabled = false; });
+    await page.click('#bosCasa'); assert.ok(await page.isVisible('#entrada'));
     assert.deepEqual(erros, []); await ctx.close();
   });
 });

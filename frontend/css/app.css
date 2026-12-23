@@ -2168,6 +2168,21 @@ body.cadSelAberto{overflow:hidden}
   .bosMCorpo>.bosMSec:nth-last-child(2){margin-bottom:auto}
   .bosMRod{position:sticky;bottom:0;background:var(--preto);box-shadow:0 12px 0 var(--preto)}   /* a sombra cobre o respiro de baixo do menu */
 }
+/* a setinha e a casinha dos botões do rodapé (23/12/2026), as mesmas do painel lateral das outras telas; a setinha gira
+   enquanto o painel atualiza e, com o menu recolhido no PC, ficam só os dois ícones no fim da tela */
+.bosMBtns .bosMBtn{display:flex;align-items:center;justify-content:center;gap:6px}
+.bosMBtns svg{width:14px;height:14px;flex:none}
+body:has(#btnRecarga:disabled) #bosRecarga svg{animation:gira 1s linear infinite}
+@media (prefers-reduced-motion:reduce){body:has(#btnRecarga:disabled) #bosRecarga svg{animation:none}}
+@media (min-width:1000px){
+  .bosPag.bosRecolhido .bosMCorpo{display:flex}
+  .bosPag.bosRecolhido .bosMCorpo>:not(.bosMRod),.bosPag.bosRecolhido .bosMTudo,.bosPag.bosRecolhido .bosMCred,
+  .bosPag.bosRecolhido .bosMBtns span{display:none}
+  .bosPag.bosRecolhido .bosMRod{margin-top:auto;padding-top:0;border-top:0}
+  .bosPag.bosRecolhido .bosMBtns{flex-direction:column}
+  .bosPag.bosRecolhido .bosMBtns .bosMBtn{flex:none;height:36px;padding:0}
+  .bosPag.bosRecolhido .bosMBtns svg{width:18px;height:18px}
+}
 /* fim do Back Office para staff */
 /* Prioridades de hoje em caixas (R-BO-13; 07/12/2026): o mesmo desenho no Resumo do Back Office e na aba Executiva
    (PRIO.caixas, prioridades.js). Uma caixa por prioridade, lado a lado: etiqueta da categoria (o texto, não só a cor),

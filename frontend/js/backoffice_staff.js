@@ -891,6 +891,8 @@ const BOS = (()=>{
     el.onchange = ev => { if(ev.target.id==='bosGcMenu' && CTX) CTX.muda(ev.target.value); };
     return el;
   }
+  // a setinha e a casinha do painel lateral das outras telas: o desenho mora só no index.html
+  function icoBtn(id){ const g = document.querySelector(`#${id} svg`); return g ? g.outerHTML : ''; }
   function pintaMenu(){
     const el = menuEl(); if(!el) return;
     const foco = document.activeElement && document.activeElement.id==='bosGcMenu';
@@ -920,8 +922,8 @@ const BOS = (()=>{
           `<span class="bosMItT">${esc(t.nome)}${t.obra ? ` <span class="bosObra">${OBRA}</span>` : ''}</span>` +
           (nums[t.k] ? `<span class="bosMItN">${esc(nums[t.k])}</span>` : '') + '</button>'; }).join('') + '</div>').join('') +
       `<div class="bosMRod"><button type="button" class="bosMBtn bosMTudo" id="bosTudo">${esc(TXT.tudo)}</button>` +
-      `<div class="bosMBtns"><button type="button" class="bosMBtn" id="bosRecarga" title="Atualizar o painel">Atualizar</button>` +
-      `<button type="button" class="bosMBtn" id="bosCasa" title="Voltar para a entrada">Entrada</button></div>` +
+      `<div class="bosMBtns"><button type="button" class="bosMBtn" id="bosRecarga" aria-label="Atualizar o painel" title="Atualizar o painel">${icoBtn('btnRecarga')}<span>Atualizar</span></button>` +
+      `<button type="button" class="bosMBtn" id="bosCasa" aria-label="Voltar para a entrada" title="Voltar para a entrada">${icoBtn('btnCasa')}<span>Entrada</span></button></div>` +
       `<div class="bosMCred">${typeof creditosHtml==='function' ? creditosHtml('escuro') : esc(CONFIG.CREDITOS)}</div></div></div>`;
     // o que é das telas novas (faixa e corpo) só aparece nelas; o cabeçalho e o rodapé de sempre, só na Tabela e no Caderno
     const nova = ehTela(ABA);
