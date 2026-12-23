@@ -2,7 +2,7 @@
 Parte C: Desempenho GDM e tag de geladeira (COMODATO_CLIENTE no payload, gdmCliente no online.json).
 
 Meta = soma de META_EQPTO das geladeiras Total Ko do cliente; faturado GDM = Vol Real (mesmo filtro de
-NF_STATUS) em Refrigerantes, Água Mineral, Sucos, Ades e Powerade; situação = pior GIRO_STATUS_MES_ATUAL
+NF_STATUS) SÓ em Refrigerantes (22/12/2026); situação = pior GIRO_STATUS_MES_ATUAL
 das geladeiras. Nomes fictícios.
 """
 import copy
@@ -30,11 +30,13 @@ def _dados():
                                                          _cli(2001, "151", "Gc. G1", "Sv. G1.5")]
     d["comodato"] += [_equip(1015302, "E", "SEG", False, "E8", "--", 12, 0),
                       _em(_equip(2001, "N", "SEG", True, "E9", "Giro Ok", 30, 9), "151", col_rota=CO.ROTA)]
-    # GDM: Refrigerantes já está no fixture (6 + 4 nos status do SAC; 50 'Cancelada' fica fora) + Sucos e Powerade;
-    # Cervejas não é GDM
+    # GDM: Refrigerantes já está no fixture (6 + 4 nos status do SAC; 50 'Cancelada' fica fora); as outras
+    # categorias (Água Mineral, Sucos, Ades, Powerade, Cervejas) não são GDM
     d["vol_real"] = DADOS["vol_real"] + [_vr(1015300, "Sucos", "Acertado", 2.0), _vr(1015300, "Powerade", "Cancelada", 9.0),
-                                         _vr(1011537, "Ades", "Em Aberto", 3.0)]
-    d["vendas"] = DADOS["vendas"] + [_venda(1011537, "Sucos", vol_on=1.5), _venda(1015300, "Powerade", on=1, vol_on=0.5)]
+                                         _vr(1011537, "Ades", "Em Aberto", 3.0),
+                                         _vr(1011537, "Agua Mineral", "Acertado", 8.0)]
+    d["vendas"] = DADOS["vendas"] + [_venda(1011537, "Sucos", vol_on=1.5), _venda(1015300, "Powerade", on=1, vol_on=0.5),
+                                     _venda(1015300, "Agua Mineral", vol_on=4.0)]
     return d
 
 
@@ -63,10 +65,11 @@ class TestComodatoCliente(unittest.TestCase):
         cls.cc = cls.p["COMODATO_CLIENTE"]["111"]
 
     def test_situacoes_meta_e_geladeiras(self):
-        # E1 aparece duas vezes na fonte (conta uma); Refrigerantes 6 + 4, Sucos 2; Powerade 'Cancelada' fica fora
+        # E1 aparece duas vezes na fonte (conta uma); Refrigerantes 6 + 4 (sem Sucos);
+        # o 1011537 só comprou Ades e Água Mineral: 0
         self.assertEqual(self.cc["1007382"], [35.0, 0.0, "zero", 1])
-        self.assertEqual(self.cc["1011537"], [45.0, 3.0, "zero", 2])
-        self.assertEqual(self.cc["1015300"], [35.0, 12.0, "30d", 2])
+        self.assertEqual(self.cc["1011537"], [45.0, 0.0, "zero", 2])
+        self.assertEqual(self.cc["1015300"], [35.0, 10.0, "30d", 2])
         self.assertEqual(self.cc["1015301"], [30.0, 0.0, "ok", 2])
         self.assertEqual(self.cc["1015302"], [12.0, 0.0, None, 1])          # status desconhecido
 
@@ -79,12 +82,25 @@ class TestComodatoCliente(unittest.TestCase):
         self.assertEqual(self.p["COMODATO_CLIENTE"]["151"], {"2001": [30.0, 0.0, "ok", 1]})
 
     def test_online_gdm(self):
-        # 1011537: Refrigerantes 1,25 (fixture base) + Sucos 1,5; 1015300: Refrigerantes 2,5 + Powerade 0,5
-        self.assertEqual(self.o["gdmCliente"], {"111": {"1011537": 2.75, "1015300": 3.0}})
+        # 1011537: Refrigerantes 1,25 (sem Sucos 1,5); 1015300: Refrigerantes 2,5 (sem Powerade e Água)
+        self.assertEqual(self.o["gdmCliente"], {"111": {"1011537": 1.25, "1015300": 2.5}})
+
+    def test_so_refrigerantes_igual_ao_quadrinho_do_macro(self):
+        self.assertEqual(M.AGRUPADORES_GDM, [M.AGRUPADORES_VOLUME["VOL REFRIGERANTES"]])
+        i = M.GROUPS["VOLUME"].index("VOL REFRIGERANTES")
+        conferidos = 0
+        for pv, b in self.cc.items():
+            bloco = (self.p["VOLUME_CLIENTE"]["111"].get(pv) or {i: None})[i]
+            if bloco:
+                self.assertEqual(b[1], bloco[1], pv)
+                conferidos += 1
+        self.assertGreater(conferidos, 0)
+        for pv, v in self.o["gdmCliente"]["111"].items():
+            self.assertEqual(v, self.o["volumeCliente"]["111"][pv]["VOL REFRIGERANTES"], pv)
 
     def test_so_online_tambem_gera(self):
         f = fontes.carregar(ConsultaFalsa(_dados()), datetime(2026, 10, 13, 9, 0), so_online=True)
-        self.assertEqual(montar_online(f.online)["gdmCliente"], {"111": {"1011537": 2.75, "1015300": 3.0}})
+        self.assertEqual(montar_online(f.online)["gdmCliente"], {"111": {"1011537": 1.25, "1015300": 2.5}})
 
     def test_fechamento_sem_tag_nem_quadrinho(self):
         p = montar_payload(fontes.carregar(ConsultaFalsa(_dados_fechamento()), datetime(2026, 11, 3, 9, 0)))

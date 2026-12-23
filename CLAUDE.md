@@ -754,7 +754,7 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   - Agrupadores têm grafia própria (`Cctm 2l Pet`, `Ks Tt`...). `Cervejas` é cobertura E volume.
     `Destilados` é outro agrupador já contido em `Dest+Art+Cnd`: nunca somar.
   - A consulta de vendas SEMPRE filtra os agrupadores (sem filtro vira cliente × 748 agrupadores): os 17 do painel +
-    Del Valle Frut, Sucos e Ades (`M.AGRUPADORES_CONSULTA_VENDAS`). Compras do mês, cobertura e "qualquer compra hoje"
+    Del Valle Frut e os 3 do incentivo (`M.AGRUPADORES_CONSULTA_VENDAS`). Compras do mês, cobertura e "qualquer compra hoje"
     (Revertido da VZ) continuam só com os 17 (`M.agrupador_do_painel`).
   - Pedidos de hoje (`FONTE = 'WF Online'`) só contam com `SITUACAO_Pedido = 'Inc. e Exp.'` (fora Cancelado/Reprovado)
     **e com `DATA_MOVIMENTO` depois do último dia útil fechado** (`fontes.filtro_online_depois`, abaixo).
@@ -968,8 +968,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   Testes: Parte BA.
 - **Desempenho GDM e tag de geladeira** (busca de cliente): payload `COMODATO_CLIENTE {rota:{pv:[meta, faturado GDM,
   situação, nº geladeiras]}}` + online `gdmCliente`. Meta = `META_EQPTO` das geladeiras Total Ko; faturado = Vol Real
-  (mesmo NF_STATUS) em Refrigerantes, Água Mineral, Sucos, Ades, Powerade (`M.AGRUPADORES_GDM`, única soma entre
-  agrupadores permitida); situação = pior `GIRO_STATUS_MES_ATUAL` (`M.SITUACAO_GIRO`, 'Baixo Giro'/'< 30 Dias' A CONFIRMAR).
+  (mesmo NF_STATUS) SÓ em Refrigerantes (`M.AGRUPADORES_GDM`; pedido do Fernandes, 22/12/2026, antes somava também Água
+  Mineral, Sucos, Ades e Powerade) = o Real de `VOL REFRIGERANTES` do cliente no `VOLUME_CLIENTE`; situação = pior `GIRO_STATUS_MES_ATUAL` (`M.SITUACAO_GIRO`, 'Baixo Giro'/'< 30 Dias' A CONFIRMAR).
   Cores: Zero vermelho, Baixo sempre amarelo, Ok verde, < 30 dias e rede pela venda. Fechamento: sem tag nem quadrinho.
 - **Validação por gerência**: gerência sem rotas, metas ou Real = aviso; quedas (rotas, clientes, volume real) só contra
   a mesma gerência publicada (gerência nova não é comparada).

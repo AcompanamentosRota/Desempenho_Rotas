@@ -4295,7 +4295,7 @@ const tileCob = (k, cls, txt) =>
   `<div class="tile ${cls}"><div class="t" data-fit="13" data-fit-min="9.5">${esc(P.LABELS_CURTO[k]||rotuloInd(k))}</div><div class="e">${txt}</div></div>`;
 /* Desempenho GDM e tag de geladeira (payload COMODATO_CLIENTE: [meta, faturado GDM, situação, nº de geladeiras]).
    Real = faturado do mês (mesmo filtro de NF_STATUS do Vol Real) + online de hoje (online.json gdmCliente), só em
-   Refrigerantes, Água Mineral, Sucos, Ades e Powerade; Meta = META_EQPTO das geladeiras Total Ko.
+   Refrigerantes (22/12/2026; quem filtra é o gerador, M.AGRUPADORES_GDM); Meta = META_EQPTO das geladeiras Total Ko.
    Sem geladeira: sem tag nem quadrinho. No fechamento do mês: nenhum dos dois. */
 const SITUACAO_TAG = {zero:['tagVZ','Venda Zero · '], baixo:['tagBaixo','Baixo Giro · '], ok:['tagAtivo',''],
   '30d':['tagNovo','< 30 dias · ']};

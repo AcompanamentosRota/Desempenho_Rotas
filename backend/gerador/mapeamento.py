@@ -644,11 +644,11 @@ AGRUPADORES_VOLUME_EXTRA = {"VOL DEL VALLE FRUT": "Del Valle Frut"}
 # consultas de volume (Vol Real, META_NEG, meta do dia, META_VOLUME): os 5 macros + os extras
 AGRUPADORES_VOLUME_CONSULTA = list(AGRUPADORES_VOLUME.values()) + list(AGRUPADORES_VOLUME_EXTRA.values())
 
-# Desempenho GDM (busca de cliente, aba Volume): volume dos agrupadores abaixo, somados SÓ nesse quadrinho.
-# A CONFIRMAR (descoberta): grafia de Sucos e Ades
-AGRUPADORES_GDM = ["Refrigerantes", "Agua Mineral", "Sucos", "Ades", "Powerade"]
+# Desempenho GDM (busca de cliente e ficha da rota): as geladeiras são as Total Ko (FILTRO_COMODATO) e o volume é SÓ o
+# de Refrigerantes (pedido do Fernandes, 22/12/2026; antes somava também Água Mineral, Sucos, Ades e Powerade).
+AGRUPADORES_GDM = ["Refrigerantes"]
 
-# Consulta de vendas: os 17 agrupadores do painel + os extras de volume e do GDM + os 3 do incentivo (cobertura do
+# Consulta de vendas: os 17 agrupadores do painel + os extras de volume + os 3 do incentivo (cobertura do
 # mês e online de hoje das chaves INC). Compras do mês, cobertura e "comprou qualquer coisa hoje" continuam só com
 # os 17 (AGRUPADORES_ORIGEM).
 AGRUPADORES_CONSULTA_VENDAS = sorted(set(AGRUPADORES_ORIGEM) | set(AGRUPADORES_VOLUME_EXTRA.values())

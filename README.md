@@ -1475,8 +1475,9 @@ Karen: **online cujo dia de trabalho não é o de hoje é tratado como "sem onli
   volume, nunca somado aos 5 agrupadores) e ele segue no payload, mas o front não mostra card, cascata, botão
   Clientes nem o 6º quadrinho da busca de cliente. O item DEL VALLE FRUT da planilha (chave `CADERNO_ITENS`) continua
   no Caderno de Vendas e nas abas de incentivo, como antes.
-- **Desempenho GDM** (busca de cliente, aba Volume): Real = faturado do mês + online de hoje em Refrigerantes,
-  Água Mineral, Sucos, Ades e Powerade; Meta = META_EQPTO das geladeiras Total Ko. Tag e cor pela situação da
+- **Desempenho GDM** (busca de cliente, aba Volume): Real = faturado do mês + online de hoje **só em
+  Refrigerantes** (pedido do Fernandes, 22/12/2026; antes somava também Água Mineral, Sucos, Ades e Powerade), o mesmo
+  Real do quadrinho de Refrigerantes do cliente; vale no cliente, na rede e na ficha da rota; Meta = META_EQPTO das geladeiras Total Ko. Tag e cor pela situação da
   geladeira (GIRO_STATUS_MES_ATUAL): Giro Zero = vermelho "Venda Zero · x geladeira(s)"; Baixo Giro = amarelo;
   Giro Ok = preto/verde; < 30 dias = cinza, quadrinho pela venda do mês. Rede soma as lojas com geladeira.
 - **Resumo de vendas** (o de antes, `resumo.js`; a barra no fim das abas só com `CONFIG.RESUMO_NA_EXECUTIVA`, desligada
