@@ -1140,6 +1140,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `span.bosMHora` com `.bosMHoraV`/`.bosMHoraR` pela cor do `statusAtualizado` (o `atualizarStatusTag` do app.js a troca a
   cada minuto); "Dados até dd/mm" virou "D-1: dd/mm" no menu e na `etiqueta()` (fora do fechamento). Antes x depois
   contra fronts antigos: `desfazD1` (front.test.js; no `menuBoHtml` e nos `#bosCorpo` das Partes AW, BF, DA e DB).
+  **Rodapé travado (23/12/2026)**: no PC o `.bosMRod` fica no fim da tela (menu em coluna flex; a sobra vai para o
+  `margin-bottom:auto` da última `.bosMSec`; `sticky` se o menu rolar). Só CSS; Parte AT (12).
   CSS: bloco no fim do `app.css` entre `/* Back Office para staff */` e `/* fim do Back Office para staff */`, só `.bos*`
   (o `.bosGauges` redefine as variáveis dos medidores, que vivem no escopo `.lado, .wrap`). `index.html`: só a linha do
   `<script src="js/backoffice_staff.js" defer>`, antes do `backoffice.js`.
@@ -1177,7 +1179,7 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   TODOS os perfis e escopos da Executiva; o Resumo do Back Office continua com ela. Nos testes,
   `PRIO_INV.compara(P, e, cx, {semEstrutura: true})` para o `#exPrio` (Parte AW, conferência real e Parte DA).
 - **Análises da Diretoria (KO, 10/12/2026; README, "Análises da Diretoria"; só front)**: aba `.tab[data-g="ANALISES"]`
-  (`index.html`, `hidden`, depois da Prêmia Band; `temAnalises()` = perfil `dir` + `sel.modo==='dir'` + `BOS.analise`;
+  (`index.html`, `hidden`, 2ª da barra, logo depois da EXEC, desde 23/12/2026; antes, depois da Prêmia Band; `temAnalises()` = perfil `dir` + `sel.modo==='dir'` + `BOS.analise`;
   fora disso `hidden`, e `aba===ANALISES` volta para a Executiva). `render()`: com `aba===ANALISES`, depois do `#sub` e do
   `#ritmo`, `pintaAnalises()` + `pintaRodape()` e sai (`#abaTopo`, `#exec`, `#lista` e `.rsBox` escondidos); fora dela
   `saiAnalises()` remove o `#ana` e devolve o `#abaTopo` (o `mostraEntrada` também chama, porque a faixa e o corpo usam os

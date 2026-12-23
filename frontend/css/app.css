@@ -2158,6 +2158,16 @@ body.cadSelAberto{overflow:hidden}
   .bosMBtn{padding:2px 8px}
   .bosMCred{font-size:8.5px}
 }
+/* rodapé do menu travado no fim da tela no PC (23/12/2026), como o ↻, a casa e a assinatura do painel lateral: a sobra de
+   altura fica entre a última seção e o rodapé; se o menu precisar rolar (tela muito baixa), o rodapé continua à vista */
+@media (min-width:1000px){
+  .bosMenu{display:flex;flex-direction:column}
+  .bosMTopo{flex:none}
+  .bosMCorpo{flex:1 0 auto;display:flex;flex-direction:column}
+  .bosMCorpo>*{flex:none}
+  .bosMCorpo>.bosMSec:nth-last-child(2){margin-bottom:auto}
+  .bosMRod{position:sticky;bottom:0;background:var(--preto);box-shadow:0 12px 0 var(--preto)}   /* a sombra cobre o respiro de baixo do menu */
+}
 /* fim do Back Office para staff */
 /* Prioridades de hoje em caixas (R-BO-13; 07/12/2026): o mesmo desenho no Resumo do Back Office e na aba Executiva
    (PRIO.caixas, prioridades.js). Uma caixa por prioridade, lado a lado: etiqueta da categoria (o texto, não só a cor),
