@@ -213,7 +213,7 @@ const RS = (()=>{
     const hoje = up ? up.split('T')[0].split('-').reverse().slice(0,2).join('/') : '';
     folha.innerHTML = `
       <div class="rs-cab"><div>
-          <div class="rs-marca"><img src="assets/logo-fundo-claro.png" alt="">COMERCIAL BANDEIRANTES</div>
+          <div class="rs-marca"><img src="assets/simbolo-fundo-claro.png" alt="">COMERCIAL BANDEIRANTES</div>
           <h2>Resumo de vendas · ${esc(tit)}</h2>
           <div class="rs-sub">${esc(sub)} · ${esc(P.DIA_SEMANA)} ${hoje} · dia útil ${P.DIA_HOJE}/${P.TOTAL_DIAS_UTEIS}</div></div>
         <div class="rs-tags">${tag}<span class="rs-tag rs-tag-rit">Objetivo do ritmo hoje: ${Math.round(P.DIA_HOJE/P.TOTAL_DIAS_UTEIS*100)}%</span></div></div>

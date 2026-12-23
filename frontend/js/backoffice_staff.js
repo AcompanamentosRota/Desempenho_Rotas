@@ -905,7 +905,7 @@ const BOS = (()=>{
     const ate = dataCurtaIso(P.DATA_ONTEM), hh = horaOnline();
     // online de outro dia de trabalho: o aviso da tag no lugar da hora (o ONLINE não vale, a hora sai vazia)
     const stO = statusAtualizado(), velho = stO && stO.velho ? stO.texto : '';
-    el.innerHTML = `<div class="bosMTopo"><div class="bosMarca"><img src="assets/logo-fundo-escuro.png" alt="" width="33" height="28"></div>` +
+    el.innerHTML = `<div class="bosMTopo"><div class="bosMarca"><img src="assets/simbolo-fundo-escuro.png" alt="" width="16" height="34"></div>` +
       `<button type="button" class="bosRecolhe" id="bosRecolhe" aria-expanded="${!S.recolhido}" ` +
       `title="${S.recolhido ? 'Abrir o menu' : 'Recolher o menu'}">${S.recolhido ? '»' : '«'}</button></div>` +
       `<div class="bosMCorpo"><div class="bosMTit">Back Office</div><div class="bosMSub">Desempenho de Rotas</div>` +

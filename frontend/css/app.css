@@ -101,14 +101,13 @@ body.na-entrada{overflow:hidden}
   background:var(--escuro-2);color:#fff;font-size:20px;line-height:1;cursor:pointer;font-family:inherit}
 .entrada.branca .entTema{background:var(--papel);color:var(--preto);border-color:var(--linha-forte)}
 .entMeio{display:flex;flex-direction:column;align-items:center;gap:6px;width:100%;max-width:420px}
-/* logos lado a lado, com uma linha vermelha fina entre elas: Coca-Cola Bandeirantes | logo do painel (o Medidor) | IM. Cada
+/* logos lado a lado, com uma linha vermelha fina entre elas: Coca-Cola Bandeirantes | logo do painel (elmo + IM). Cada
    imagem tem a versão do fundo preto e a do branco (data-tema); só a do fundo atual aparece (proporção pelo arquivo) */
 .entLogos{display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:14px}
 .entLogos img{display:block;width:auto;flex:none}
 .entCoca{height:46px}
 .entSep{flex:none;width:1.5px;height:46px;border-radius:1px;background:var(--vermelho)}
-.entLogo{height:38px}
-.entIm{height:46px}
+.entLogo{height:58px}
 /* assinatura dos rodapés: a logo do IM ao lado do nome (creditosHtml, app.js) */
 .credNome{display:inline-flex;align-items:center;gap:7px;text-align:left}
 .credIm{width:22px;height:22px;flex:none;display:block}
@@ -116,8 +115,8 @@ body.na-entrada{overflow:hidden}
 /* fim da assinatura dos rodapés */
 @media (max-width:380px){
   .entLogos{gap:11px}
-  .entCoca,.entIm{height:40px}
-  .entLogo{height:33px}
+  .entCoca{height:40px}
+  .entLogo{height:50px}
 }
 .entMeio h1{font-size:var(--fs-titulo);font-weight:var(--fw-titulo);letter-spacing:-.02em;line-height:1.15;margin:4px 0 22px;text-align:center}
 .entBotoes{display:flex;flex-direction:column;gap:12px;width:100%}
@@ -217,7 +216,7 @@ select[hidden]{display:none}
 /* ---------- cabeçalho (rola com a página) ---------- */
 .topo{background:var(--preto);color:#fff;padding:calc(12px + env(safe-area-inset-top,0px)) 0 10px}
 /* a logo do painel é o próprio botão que recolhe e abre o painel lateral (PC) */
-.marcaLogo{width:auto;height:26px;display:block;flex:none}
+.marcaLogo{width:auto;height:34px;margin:-4px 0;display:block;flex:none}
 h1{margin:4px 0 2px;font-size:var(--fs-titulo);font-weight:var(--fw-titulo);letter-spacing:-.02em;line-height:1.15}
 .sub{font-size:var(--fs-legenda);color:var(--topo-sub);margin-bottom:9px}
 .tagUpd{display:inline-flex;align-items:center;gap:5px;background:rgba(29,158,117,.18);
@@ -1194,7 +1193,7 @@ body.rs-travado{overflow:hidden}
 #rsFolha{background:#fff;color:var(--tinta);padding:16px 16px 12px;display:flex;flex-direction:column;gap:14px;min-width:min(100%,380px)}
 .rs-cab{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;border-bottom:2px solid var(--tinta);padding-bottom:10px}
 .rs-marca{display:flex;align-items:center;gap:7px;font-weight:800;font-size:10.5px;letter-spacing:.14em;color:var(--tinta)}
-.rs-marca img{width:22px;height:19px;object-fit:contain}
+.rs-marca img{width:13px;height:27px;margin:-4px 0;object-fit:contain}
 .rs-cab h2{font-size:var(--fs-titulo);font-weight:var(--fw-titulo);letter-spacing:-.02em;margin:6px 0 0;line-height:1.15}
 .rs-sub{font-size:var(--fs-legenda);color:var(--txt-apoio)}
 .rs-tags{display:flex;flex-direction:column;align-items:flex-end;gap:5px}
@@ -1898,7 +1897,7 @@ body.cadSelAberto{overflow:hidden}
 .bosPag.bosRecolhido{--bos-menu:64px}
 .bosMenu{background:var(--preto);color:var(--escuro-txt);font-size:12.5px;box-sizing:border-box}
 .bosMTopo{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.bosMarca img{display:block;width:33px;height:28px}
+.bosMarca img{display:block;width:16px;height:34px;margin:-3px 0}
 .bosMTopo{margin-bottom:5px}
 .bosRecolhe{font:inherit;font-size:14px;line-height:1;background:var(--escuro-2);color:#fff;border:1px solid var(--escuro-borda2);
   border-radius:7px;padding:4px 8px;cursor:pointer}

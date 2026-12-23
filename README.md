@@ -209,18 +209,19 @@ nem o hash; um nome guardado que não está no mapa não aparece. Recarregar no 
 das 05:00 apagam. Para trocar a senha de alguém, troque o hash nas duas chaves. Os testes servem um `DIRETORIA_NOMES` com
 nomes fictícios para os hashes das senhas de teste (`trocaNomes`/`NOMES_TESTE` em `senha_teste.js`; padrão: nenhum nome).
 
-**Logos** (desde 21/10/2026, Etapa 7; a logo do painel desde 22/12/2026): acima de "Desempenho de Rotas", a logo Coca-Cola
-Bandeirantes, a do **IM** (Inteligência de Mercado) e a logo do painel, nessa ordem. A do painel é o **Medidor** (arco do ritmo com a seta de navegação da rota; escolha do Fernandes em
-22/12/2026, no lugar do elmo com "COMERCIAL / BANDEIRANTES"). As três ficam lado a lado, separadas por linhas vermelhas finas. Cada uma
-tem a versão do fundo preto (padrão) e a do branco; o sol/lua troca as três junto com o fundo. Telas de até 380 px usam as
-imagens um pouco menores (40, 33 e 40 px de altura; nas demais, 46, 38 e 46 px). Arquivos em `frontend/assets/`:
-`coca-bandeirantes-fundo-escuro.png`, `coca-bandeirantes-fundo-claro.png` (560x253, a arte enviada pelo Fernandes em
-22/12/2026; no fundo preto, "BANDEIRANTES" em branco), `logo-fundo-escuro.png`, `logo-fundo-claro.png` (336x288),
-`im-fundo-escuro.png` e `im-fundo-claro.png` (240x240). A do IM também fica ao lado de "Karen Oliveira - Inteligência de
-Mercado" em todos os rodapés (`creditosHtml`, `app.js`). Leitores de tela: "Coca-Cola Bandeirantes"; a do painel é decorativa (o título vem logo
-abaixo). O Medidor também está no painel lateral do PC (`.marcaLogo`, dentro do `#ladoMenu`: é o próprio botão que recolhe e abre o painel, 26 px), no menu do Back Office, no cabeçalho do Resumo de vendas (tela e PDF) e nos
-ícones (`favicon-32.png`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png` e `icon-maskable-512.png`, o do Android, que
-recorta o ícone). O ícone não leva texto: o nome embaixo dele é o `short_name` do `manifest.webmanifest`. Os arquivos do elmo
+**Logos** (desde 21/10/2026, Etapa 7; a logo do painel desde 23/12/2026): acima de "Desempenho de Rotas", a logo Coca-Cola
+Bandeirantes e a logo do painel, separadas por uma linha vermelha fina. A do painel é **meio a meio** (escolha do Fernandes em
+23/12/2026): metade o elmo do Comercial, metade a garrafa do IM (Inteligência de Mercado), com um corte reto no meio e
+as letras IM. Por isso a logo do IM não aparece separada na entrada. Cada uma tem a versão do fundo preto (padrão) e a do
+branco; o sol/lua troca as duas junto com o fundo. Alturas: 46 e 58 px (40 e 50 px em telas de até 380 px). Arquivos em
+`frontend/assets/`: `coca-bandeirantes-fundo-escuro.png`, `coca-bandeirantes-fundo-claro.png` (560x253), `logo-fundo-escuro.png`
+e `logo-fundo-claro.png` (336x437, a completa) e `simbolo-fundo-escuro.png` e `simbolo-fundo-claro.png` (184x400, sem as letras
+nem os circuitos de fora). O **símbolo** fica no painel lateral do PC (`.marcaLogo`, dentro do `#ladoMenu`: é o próprio botão que
+recolhe e abre o painel, 34 px), no menu do Back Office, no cabeçalho do Resumo de vendas (tela e PDF) e nos ícones
+(`favicon-32.png`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png` e `icon-maskable-512.png`, o do Android, que recorta o
+ícone), em branco no azul do IM. O ícone não leva texto: o nome embaixo dele é o `short_name` do `manifest.webmanifest`. A logo do
+IM (`im-fundo-*.png`) fica ao lado de "Karen Oliveira - Inteligência de Mercado" em todos os rodapés (`creditosHtml`, `app.js`).
+Leitores de tela: "Coca-Cola Bandeirantes"; a do painel é decorativa (o título vem logo abaixo). Os arquivos do elmo
 (`elmo-*.png`, `helm.png`) ficam só para os testes "antes x depois", que servem o index.html antigo.
 
 **Escopo do nível acima na Executiva** (Etapa 6 do pacote v3, 30/10/2026): a entrada não muda (a Gerência escolhe a

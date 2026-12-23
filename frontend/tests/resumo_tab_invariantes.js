@@ -107,8 +107,8 @@ async function confereResumoTab(page, onde){
 }
 
 // HTML da folha do Resumo sem o arquivo da imagem do cabeçalho: até 22/12/2026 era o elmo (helm.png) e agora é a logo do
-// painel (logo-fundo-claro.png). Nos "antes x depois" contra fronts antigos só esse src muda; o resto é comparado inteiro
+// painel (simbolo-fundo-claro.png). Nos "antes x depois" contra fronts antigos só esse src muda; o resto é comparado inteiro
 const rsHtml = async page => (await page.innerHTML('#rsFolha'))
-  .replace(/(<div class="rs-marca"><img src=")[^"]*(helm|logo-fundo-claro)\.png"/, '$1LOGO"');
+  .replace(/(<div class="rs-marca"><img src=")[^"]*(helm|simbolo-fundo-claro)\.png"/, '$1LOGO"');
 
 module.exports = {confereResumoTab, LE_BLOCO, ESPERADO, rsHtml};

@@ -1030,14 +1030,15 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   antes. Testes: `trocaNomes`/`NOMES_TESTE` (nomes fictícios; `abre(nome, {nomes})`, padrão {} = nenhum nome); Parte AE.
   **Logos da entrada (Etapa 7, 21/10/2026; no lugar da linha `.entMarca`)**: `.entLogos` acima do `#entTit` = logo
   Coca-Cola Bandeirantes (`.entCoca`, 46 px; 40 px em <= 380 px; `alt="Coca-Cola Bandeirantes"`) | `.entSep` (1,5 x 46 px,
-  `--vermelho`, `aria-hidden`) | `img.entLogo` = a logo do painel, o Medidor
-  (38/33 px, `alt=""`; no lugar do elmo desde 22/12/2026, decisão do Fernandes; também na `.marcaLogo` do painel lateral, na
-  `.rs-marca` do Resumo e nos ícones; `icon-maskable-512.png` é o do Android; `elmo-*.png` e `helm.png` ficam SÓ para os
+  `--vermelho`, `aria-hidden`) | `img.entLogo` = a logo do painel, meio a meio: elmo do Comercial + garrafa do IM (23/12/2026,
+  decisão do Fernandes; 58/50 px, `alt=""`, `logo-fundo-*.png` 336x437). O símbolo sem as letras (`simbolo-fundo-*.png`, 184x400)
+  fica na `.marcaLogo` do painel lateral, na `.bosMarca` do Back Office, na `.rs-marca` do Resumo e nos ícones (branco no azul do
+  IM); `icon-maskable-512.png` é o do Android; `elmo-*.png` e `helm.png` ficam SÓ para os
   "antes x depois", que servem o index.html antigo). Cada imagem tem as duas versões no HTML com `data-tema="preta"|"branca"`
   (o valor de `temaEntrada()`) e o CSS esconde a do outro fundo: o sol/lua troca as imagens sem JavaScript novo (nunca
-  trocar `src` nem usar `filter` nas logos). PNG em `frontend/assets/` (560x253, 336x288 e 240x240, paleta de 256 cores).
-  Desde 22/12/2026 (pedido do Fernandes) há um 2º `.entSep` e `img.entIm` (IM, 46/40 px; ordem Coca | IM | Medidor), a arte da Coca é a que ele enviou, o
-  painel lateral tem só o Medidor (sem "Comercial Bandeirantes"), dentro do `#ladoMenu` (no lugar das três linhas: a logo É o botão que recolhe, 26 px), e a logo do IM fica ao lado de
+  trocar `src` nem usar `filter` nas logos). PNG em `frontend/assets/` (`entIm` e o 2º `.entSep` saíram em 23/12/2026: o IM já está na logo).
+  O painel lateral tem só o símbolo (sem "Comercial Bandeirantes"), dentro do `#ladoMenu` (a logo É o botão que recolhe, 34 px com
+  margem -4 px: a altura do painel não muda), e a logo do IM (`im-fundo-*.png`) fica ao lado de
   `CONFIG.CREDITOS` em todos os rodapés (`creditosHtml('escuro'|'claro'|'entrada')`, app.js). Aba inicial (Etapa 5): Executiva para Diretoria, Gerência e Supervisão;
   desde 08/12/2026 também para a Rota (a aba "Rota"; até então o Volume, R-UI-16) (`aplicaAcesso` → `marcaAba(EXEC)`, a
   cada entrada e ao reabrir o acesso guardado; payload novo não muda a aba). Testes: Parte Y e Parte AQ (a).

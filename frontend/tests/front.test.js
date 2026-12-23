@@ -2529,11 +2529,11 @@ describe('Parte I — grupos: acesso guardado, virada diária e link do Resumo',
   });
 });
 
-/* ---------- Parte Y — entrada com logos (Etapa 7): Coca-Cola Bandeirantes | linha vermelha | logo do painel (o
-   Medidor, no lugar do elmo desde 22/12/2026), uma versão de cada imagem para cada fundo (data-tema = o tema da entrada; o CSS mostra só a do fundo
+/* ---------- Parte Y — entrada com logos (Etapa 7): Coca-Cola Bandeirantes | linha vermelha | logo do painel (metade
+   elmo, metade garrafa do IM, desde 23/12/2026), uma versão de cada imagem para cada fundo (data-tema = o tema da entrada; o CSS mostra só a do fundo
    atual). O comportamento da entrada não muda (Partes D e I). ---------- */
-const LOGOS = {preta: ['coca-bandeirantes-fundo-escuro.png', 'im-fundo-escuro.png', 'logo-fundo-escuro.png'],
-               branca: ['coca-bandeirantes-fundo-claro.png', 'im-fundo-claro.png', 'logo-fundo-claro.png']};
+const LOGOS = {preta: ['coca-bandeirantes-fundo-escuro.png', 'logo-fundo-escuro.png'],
+               branca: ['coca-bandeirantes-fundo-claro.png', 'logo-fundo-claro.png']};
 // imagens, linha e posições da faixa das logos (só o que está visível)
 const leLogos = page => page.evaluate(() => {
   const ent = document.getElementById('entrada');
@@ -2570,22 +2570,22 @@ describe('Parte Y — entrada com logos (Etapa 7)', {skip: pular}, () => {
       assert.equal(r.tema, tema);
       assert.deepEqual(r.imgs.map(i => i.arq), LOGOS[tema].map(a => `/assets/${a}`), `${tema}: imagens visíveis`);
       assert.ok(r.imgs.every(i => i.completa && i.nw > 0 && i.nh > 0 && i.tema === tema), `${tema}: carregadas`);
-      assert.deepEqual(r.imgs.map(i => [i.coca, i.alt]), [[true, 'Coca-Cola Bandeirantes'], [false, 'Inteligência de Mercado'], [false, '']], 'alt da logo; a do painel é decorativa (o título vem logo abaixo)');
-      assert.deepEqual(r.rod, [`/assets/${LOGOS[tema][1]}`], `${tema}: a logo do IM no rodapé, na versão do fundo`);
-      assert.deepEqual(r.ocultas, Array(3).fill(tema === 'preta' ? 'branca' : 'preta').map(t => [t, 'none']),
+      assert.deepEqual(r.imgs.map(i => [i.coca, i.alt]), [[true, 'Coca-Cola Bandeirantes'], [false, '']], 'alt da logo; a do painel é decorativa (o título vem logo abaixo)');
+      assert.deepEqual(r.rod, [`/assets/im-fundo-${tema === 'preta' ? 'escuro' : 'claro'}.png`], `${tema}: a logo do IM no rodapé, na versão do fundo`);
+      assert.deepEqual(r.ocultas, Array(2).fill(tema === 'preta' ? 'branca' : 'preta').map(t => [t, 'none']),
                        `${tema}: as do outro fundo ficam ocultas`);
       assert.equal(r.sep.aria, 'true');
       assert.equal(r.marcaAntiga, 0, 'sem o elmo nem o texto dele');
     }
-    // as seis imagens vêm do próprio site (assets/), sem pedido para fora
+    // as quatro imagens vêm do próprio site (assets/), sem pedido para fora
     const pngs = pedidos.filter(u => /\.png$/.test(new URL(u).pathname)).map(u => new URL(u).pathname);
     for(const a of [...LOGOS.preta, ...LOGOS.branca]) assert.ok(pngs.includes(`/assets/${a}`), a);
     assert.ok(pedidos.every(u => new URL(u).host === 'painel.test' || /cdnjs\.cloudflare\.com/.test(u)));
     for(const a of [...LOGOS.preta, ...LOGOS.branca]){
       const b = fs.readFileSync(path.join(FRONT, 'assets', a));
       assert.equal(b.subarray(1, 4).toString('latin1'), 'PNG', a);
-      // tamanho dos arquivos: 560x253 (Coca-Cola Bandeirantes), 336x288 (logo do painel) e 240x240 (IM)
-      assert.deepEqual([b.readUInt32BE(16), b.readUInt32BE(20)], a.startsWith('coca') ? [560, 253] : a.startsWith('im') ? [240, 240] : [336, 288], a);
+      // tamanho dos arquivos: 560x253 (Coca-Cola Bandeirantes) e 336x437 (logo do painel)
+      assert.deepEqual([b.readUInt32BE(16), b.readUInt32BE(20)], a.startsWith('coca') ? [560, 253] : [336, 437], a);
     }
     // o fundo guardado (branca) já abre com as imagens do fundo branco
     const outra = await abre('normal', {entrar: null, armazenado: {drotas_entrada: 'branca'}});
@@ -2608,24 +2608,24 @@ describe('Parte Y — entrada com logos (Etapa 7)', {skip: pular}, () => {
           .filter(i => i.getClientRects().length).every(i => i.complete && i.naturalWidth > 0));
         await page.evaluate(() => document.fonts.ready);
         const r = await leLogos(page), onde = `${largura} ${tema}`;
-        const [coca, im, logo] = r.imgs, [s1, s2] = r.seps;
-        // altura (46/38/46 px; 40/33/40 px em <= 380 px; menores desde 22/12/2026) e a proporção do arquivo (sem distorção)
+        const [coca, logo] = r.imgs;
+        // altura (46/58 px; 40/50 px em <= 380 px) e a proporção do arquivo (sem distorção)
         assert.ok(Math.abs(coca.h - (pequena ? 40 : 46)) < .5, `${onde}: logo com ${coca.h} px`);
-        assert.ok(Math.abs(logo.h - (pequena ? 33 : 38)) < .5, `${onde}: logo do painel com ${logo.h} px`);
-        assert.ok(Math.abs(im.h - (pequena ? 40 : 46)) < .5, `${onde}: logo do IM com ${im.h} px`);
+        assert.ok(Math.abs(logo.h - (pequena ? 50 : 58)) < .5, `${onde}: logo do painel com ${logo.h} px`);
         for(const i of r.imgs) assert.ok(Math.abs((i.w / i.h) / (i.nw / i.nh) - 1) < .01, `${onde} ${i.arq}: ${i.w}x${i.h} de ${i.nw}x${i.nh}`);
-        // lado a lado: Coca-Cola | linha | IM | linha | logo do painel, alinhadas pelo meio, acima do título
-        assert.ok(coca.r <= s1.l && s1.r <= im.l && im.r <= s2.l && s2.r <= logo.l, `${onde}: ordem ${coca.r} ${s1.l} ${im.l} ${s2.l} ${logo.l}`);
+        // lado a lado: Coca-Cola | linha | logo do painel, alinhadas pelo meio, acima do título
+        assert.equal(r.seps.length, 1, `${onde}: uma linha só`);
+        assert.ok(coca.r <= r.sep.l && r.sep.r <= logo.l, `${onde}: ordem ${coca.r} ${r.sep.l} ${logo.l}`);
         const meio = c => (c.t + c.b) / 2;
-        assert.ok(Math.abs(meio(coca) - meio(r.sep)) < 1.5 && Math.abs(meio(logo) - meio(r.sep)) < 1.5 && Math.abs(meio(im) - meio(r.sep)) < 1.5, `${onde}: alinhamento vertical`);
-        assert.ok(Math.max(coca.b, r.sep.b, logo.b, im.b) <= r.h1.t, `${onde}: acima de "Desempenho de Rotas"`);
+        assert.ok(Math.abs(meio(coca) - meio(r.sep)) < 1.5 && Math.abs(meio(logo) - meio(r.sep)) < 1.5, `${onde}: alinhamento vertical`);
+        assert.ok(Math.max(coca.b, r.sep.b, logo.b) <= r.h1.t, `${onde}: acima de "Desempenho de Rotas"`);
         assert.ok(Math.abs((coca.l + logo.r) / 2 - (r.h1.l + r.h1.r) / 2) < 1.5, `${onde}: centralizadas como o título`);
         // linha vermelha fina: 1,5 px, --vermelho, 46 px de altura
         assert.equal(r.sep.larg, '1.5px');
         assert.equal(r.sep.cor, r.sep.vermelho);
         assert.ok(Math.abs(r.sep.h - 46) < .5, `${onde}: linha com ${r.sep.h} px`);
         // nada fora da tela, sem rolagem lateral e sem texto cortado
-        for(const c of [coca, logo, im, r.sep, r.h1, r.botoes]) assert.ok(c.l >= 0 && c.r <= r.tela[0], `${onde}: fora da tela`);
+        for(const c of [coca, logo, r.sep, r.h1, r.botoes]) assert.ok(c.l >= 0 && c.r <= r.tela[0], `${onde}: fora da tela`);
         assert.ok(r.rolagem[0] <= r.rolagem[1] && r.rolagem[2] <= r.rolagem[3], `${onde}: rolagem lateral ${r.rolagem}`);
         assert.deepEqual(await page.evaluate(() => __vis.estouros('#entrada')), [], onde);
       }
@@ -4610,8 +4610,8 @@ describe('Parte O — números grandes no PDF do Resumo', {skip: pular}, () => {
        {skip: !CSS_ANTES && `sem o commit ${REF_RESUMO}`}, async () => {
     for(const largura of [390, 800, 1280, 1700]){
       const atual = await abre('grande', {entrar: 'dir', largura, altura: 900});
-      // a única mudança autorizada: a imagem do cabeçalho (o elmo, 10,5 px, virou a logo do painel, 22 px; 22/12/2026)
-      const LOGO_RS = '\n.rs-marca img{width:22px;filter:none}';
+      // a única mudança autorizada: a imagem do cabeçalho (o elmo, 10,5 px, virou o símbolo elmo + IM, 13 x 27 px; 23/12/2026)
+      const LOGO_RS = '\n.rs-marca img{width:13px;height:27px;margin:-4px 0;filter:none}';
       const velho = await abre('grande', {entrar: 'dir', largura, altura: 900, troca: {'/css/app.css': () => CSS_ANTES + LOGO_RS}});
       for(const [nome, entrar] of ENTRADAS_RS){
         const fotos = [];
@@ -5169,7 +5169,7 @@ describe('Parte U — layout: painel lateral no PC e topo compacto no celular (E
       assert.equal(r.marca, 1);
       // a logo do painel (sem "Comercial Bandeirantes") é o botão que recolhe, acima do título; a do IM na assinatura
       assert.equal(r.marcaTxt, '');
-      assert.ok(r.marcaImg.height === 26 && r.marcaImg.left >= r.menu.left && r.marcaImg.right <= r.menu.right && r.marcaImg.bottom <= r.h1.top, 'logo dentro do botão');
+      assert.ok(r.marcaImg.height === 34 && r.marcaImg.left >= r.menu.left && r.marcaImg.right <= r.menu.right && r.marcaImg.bottom <= r.h1.top, 'logo dentro do botão');
       assert.equal(r.credIm, 'assets/im-fundo-escuro.png');
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
         await page.click(`.tab[data-g="${aba}"]`);
@@ -15603,7 +15603,7 @@ describe('Parte AT — Back Office para staff', {skip: pular}, () => {
     const nomes = [...m.secs, ...m.nomes];
     assert.equal(new Set(nomes).size, nomes.length, `nomes repetidos no menu: ${nomes.join(' | ')}`);
     assert.deepEqual([m.on, m.cur, m.tit], ['resumo', 'resumo', 'Resumo da gerência']);
-    assert.deepEqual(m.marca, ['', 'assets/logo-fundo-escuro.png'], 'a logo do painel no lugar de "Comercial Bandeirantes"');
+    assert.deepEqual(m.marca, ['', 'assets/simbolo-fundo-escuro.png'], 'a logo do painel no lugar de "Comercial Bandeirantes"');
     assert.equal(m.credIm, 'assets/im-fundo-escuro.png', 'a logo do IM ao lado do nome');
     assert.equal(m.cred, await page.evaluate(() => CONFIG.CREDITOS));
     assert.ok(m.topo === false && m.faixa === true, 'no Resumo: faixa de filtros, sem o cabeçalho da Tabela');
