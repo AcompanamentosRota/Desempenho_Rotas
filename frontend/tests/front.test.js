@@ -2574,6 +2574,12 @@ test('ícones do navegador e da tela inicial: arquivo existe e o ?v= é o do con
   }
 });
 
+test('nome embaixo do ícone na tela inicial: "Ritmo" no Android (manifest) e no iPhone (index.html)', () => {
+  const html = fs.readFileSync(path.join(FRONT, 'index.html'), 'utf8');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(FRONT, 'manifest.webmanifest'), 'utf8')).short_name, 'Ritmo');
+  assert.equal(html.match(/<meta name="apple-mobile-web-app-title" content="([^"]*)">/)?.[1], 'Ritmo');
+});
+
 describe('Parte Y — entrada com logos (Etapa 7)', {skip: pular}, () => {
   test('imagens certas em cada fundo (arquivo, carregada), alt e aria; o sol/lua troca as duas', async () => {
     const pedidos = [];
