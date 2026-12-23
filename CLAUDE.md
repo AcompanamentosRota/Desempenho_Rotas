@@ -1029,13 +1029,17 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   seletor em `.subDgc`); `#sub.comQuem`: no celular o escopo aparece ("Diretoria · nome", sem `.subDgc`); sem nome, como
   antes. Testes: `trocaNomes`/`NOMES_TESTE` (nomes fictícios; `abre(nome, {nomes})`, padrão {} = nenhum nome); Parte AE.
   **Logos da entrada (Etapa 7, 21/10/2026; no lugar da linha `.entMarca`)**: `.entLogos` acima do `#entTit` = logo
-  Coca-Cola Bandeirantes (`.entCoca`, 62 px; 52 px em <= 380 px; `alt="Coca-Cola Bandeirantes"`) | `.entSep` (1,5 x 64 px,
-  `--vermelho`, `aria-hidden`) | `.entElmo` (`role="img"` + `aria-label="Comercial Bandeirantes"`: elmo 40/34 px com
-  `alt=""` e `.entElmoTxt` "COMERCIAL"/"BANDEIRANTES", Inter 800, `--fs-ent-marca` 9,5 px, line-height 1.08, .015em;
-  `#fff` no fundo preto, `--preto` no branco). Cada imagem tem as duas versões no HTML com `data-tema="preta"|"branca"`
+  Coca-Cola Bandeirantes (`.entCoca`, 46 px; 40 px em <= 380 px; `alt="Coca-Cola Bandeirantes"`) | `.entSep` (1,5 x 46 px,
+  `--vermelho`, `aria-hidden`) | `img.entLogo` = a logo do painel, meio a meio: elmo do Comercial + garrafa do IM (23/12/2026,
+  decisão do Fernandes; 58/50 px, `alt=""`, `logo-fundo-*.png` 336x437). O símbolo sem as letras (`simbolo-fundo-*.png`, 184x400)
+  fica na `.marcaLogo` do painel lateral, na `.bosMarca` do Back Office, na `.rs-marca` do Resumo e nos ícones (branco no azul do
+  IM); `icon-maskable-512.png` é o do Android; `elmo-*.png` e `helm.png` ficam SÓ para os
+  "antes x depois", que servem o index.html antigo). Cada imagem tem as duas versões no HTML com `data-tema="preta"|"branca"`
   (o valor de `temaEntrada()`) e o CSS esconde a do outro fundo: o sol/lua troca as imagens sem JavaScript novo (nunca
-  trocar `src` nem usar `filter` nas logos). PNG em `frontend/assets/` (do pacote, mesmas dimensões: 560x251 e 140x263;
-  coca em paleta de 256 cores, elmo sem perda). Aba inicial (Etapa 5): Executiva para Diretoria, Gerência e Supervisão;
+  trocar `src` nem usar `filter` nas logos). PNG em `frontend/assets/` (`entIm` e o 2º `.entSep` saíram em 23/12/2026: o IM já está na logo).
+  O painel lateral tem só o símbolo (sem "Comercial Bandeirantes"), dentro do `#ladoMenu` (a logo É o botão que recolhe, 34 px com
+  margem -4 px: a altura do painel não muda), e a logo do IM (`im-fundo-*.png`) fica ao lado de
+  `CONFIG.CREDITOS` em todos os rodapés (`creditosHtml('escuro'|'claro'|'entrada')`, app.js). Aba inicial (Etapa 5): Executiva para Diretoria, Gerência e Supervisão;
   desde 08/12/2026 também para a Rota (a aba "Rota"; até então o Volume, R-UI-16) (`aplicaAcesso` → `marcaAba(EXEC)`, a
   cada entrada e ao reabrir o acesso guardado; payload novo não muda a aba). Testes: Parte Y e Parte AQ (a).
 - **Back Office (Frente 1, 12/11/2026; `frontend/js/backoffice.js`, global `BO`; README, "Back Office")**: perfil NOVO na
@@ -1095,14 +1099,15 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   lugar da barra; `trocaAba` aceita as telas do BOS (`BOS.ehTela`); `render` sai cedo nelas; `entra` abre em
   `BOS.TELA_INICIAL` ('resumo') e chama `BOS.entra`; `sai` chama `BOS.sai`. O item "Caderno de Vendas" do menu tem o
   id da barra de antes (`#boAba-caderno`; o `#cad` continua `aria-labelledby="boAba-caderno"`), com `aria-current="page"`
-  no aberto. **Seção "Matinais" (14/12/2026, no lugar de "Já existentes")**: Caderno de Vendas, Análise sem compra e Venda
-  Zero, no fim do menu, na ordem de `MATINAIS` (o `pintaMenu` reordena; o `TELAS` fica na ordem das abas do "Exportar
-  tudo"). A **Tabela por categoria saiu do menu** (`fora:true` no `TELAS`, fora do `telasDoMenu`); o código dela no
+  no aberto. **Menu (22/12/2026, pedido do Fernandes)**: seções, ordem e nomes curtos na constante `MENU` (Geral, Matinais,
+  Volume, Coberturas, Consultas), sem nome repetido (a Parte AT (1) confere); o `TELAS` segue com o título (`rot`) e a ordem das abas do
+  "Exportar tudo", sem `sec`. Caixa do dia: "Hoje dd/mm · dia útil D de T" (`cadDataHoje(P)`, nunca o relógio; fora do
+  fechamento). A **Tabela por categoria saiu do menu** (`fora:true` no `TELAS`, fora do `telasDoMenu`); o código dela no
   `backoffice.js` não mudou e os testes da R-BO-03 a abrem por `BOS.vai('tabela')` (`abreTabelaBo`/`vaiTabelaBo`); os
-  antes x depois do menu refazem o de antes com `menuBoHtml(page, true)`. Nas telas novas o `.boTopo` e o `#boRod`
+  antes x depois do menu comparam telas, números, ritmo, gerências e botões (`menuBoHtml`), não os nomes. Nas telas novas o `.boTopo` e o `#boRod`
   ganham `.bosOff`; a Tabela e o Caderno ficam com o cabeçalho de sempre.
   **Painel de ritmo nas Matinais (14/12/2026)**: tela `ritmo` (`pdf:true` no `TELAS`, fora do `telasExp`/"Exportar
-  tudo"; `MATINAIS` = caderno, ritmo, semcompra, vz). `telaRitmo` desenha as páginas do `montaRitmo(P, escopoRitmo())`
+  tudo"; seção Matinais do `MENU`). `telaRitmo` desenha as páginas do `montaRitmo(P, escopoRitmo())`
   com o `RT.desenhaPagina` em `#bosRtPrev .bosRtFolha[data-gc][data-nivel][data-sv]`, encolhidas por `escalaRitmo`
   (`transform: scale` só na vista, `ResizeObserver`); fechamento = `#bosRtAviso`. O `#bosRitmo` ("Exportar PDF") só
   existe na faixa dessa tela, no lugar do `#bosXlsx`; nas outras (e nas Análises) a faixa só tem o Excel. O CTX do
@@ -1215,7 +1220,7 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
 - **Resumo de vendas nas Análises (KO, 16/12/2026; mockup aprovado pelo Fernandes; README, "Resumo de vendas nas
   Análises"; só front; `frontend/js/resumo_vendas.js`, global `RV`)**: botão "Resumo de vendas" no item "Análises" da
   Diretoria, Gerência e Supervisão (`TELAS_ANA` 'resvendas'; `escopoRv()` no app.js = o filtro do painel; `pintaAnalises`
-  tira a faixa/corpo do BOS e desenha no `#rvAna`) e a seção "Análises" do menu do Back Office (`TELAS` 'resvendas',
+  tira a faixa/corpo do BOS e desenha no `#rvAna`) e a seção "Geral" do menu do Back Office (`TELAS` 'resvendas',
   `pdf:true` = fora do Excel; `render` desvia para `RV.monta(corpo, escopoRv())`; a faixa sem o Excel e com a Rota
   desligada). A `.rsBox` ("Gerar resumo de vendas" / "Painel de ritmo") sai das abas com `CONFIG.RESUMO_NA_EXECUTIVA:
   false`; os testes servem `true` (`trocaRsBox` em senha_teste.js, `abre(..., {rsbox})`; 'config' = o valor real).
@@ -1229,8 +1234,8 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   `QUALQUER` / todos; não é a Venda Zero) e Itens com a meta do dia; `#rvRota` com "Todas as rotas" (`*`): uma
   folha por rota (`.rvSlot`) e o PDF com uma página por rota (`rvCartoes`/`LE_CARTOES` nos testes). Testes: Parte RV do front.test.js
   (`resumo_vendas_invariantes.js`: `LE_RV`, recontagem direta dos JSONs) e o bloco "Resumo de vendas nas Análises com dado
-  real" do `conferencia_real.test.js` (`abre(largura, tema, troca, {rsbox, altura})`). A seção "Análises" do menu entra
-  tirada nos antes x depois do `menuBoHtml`.
+  real" do `conferencia_real.test.js` (`abre(largura, tema, troca, {rsbox, altura})`). O item "Resumo de vendas" do menu sai
+  da conta nos antes x depois do `menuBoHtml`.
 - **Caderno de Vendas (tela), layout em CARTÕES (Frente 2; R-BO-07, decisões da Karen de 26 e 27/11/2026;
   `frontend/js/caderno.js`, global `CAD`; README, "Caderno de Vendas")**: aba dentro da página do Back Office, ao
   lado da tabela da R-BO-03, que **não é tocada**. Folhas A4 retrato (794x1123 px, `padding:20px 24px 12px`, dentro
@@ -2035,7 +2040,7 @@ Visão geral, variáveis de ambiente e passo a passo para humanos: `README.md`.
   (sem duplicar HTML). PC (>= 1000 px): o aside é o painel lateral fixo (`--lado`: 245 px, `body.recolhido` 68 px desde a
   Etapa 7 do pacote v3, 231/64 em tela baixa; eram 272/76; só
   ícones com `title`; `#ladoMenu` recolhe; estado em `localStorage 'drotas_lado'` 'recolhido'/'aberto', try/catch, só
-  conveniência); `.topo`, `.barra` e os `.hd` com `display:contents` e a ordem por `order` (menu, marca, título,
+  conveniência); `.topo`, `.barra` e os `.hd` com `display:contents` e a ordem por `order` (logo, que é o botão, título,
   `#sub` com o escopo numa linha `.subEsc`, Filtro, selects empilhados, Painéis = abas verticais com SVG `.ico`, ativa
   em `--vermelho`, `#ritmo` = caixa de hoje, `.topoBtns` (↻ "Atualizar" e casa "Entrada", `.rotBtn`), `#ladoCred` =
   `CONFIG.CREDITOS`); `body{padding-left:var(--lado)}`, `.wrap` sem max-width; gaveta só com `left:var(--lado)` (a

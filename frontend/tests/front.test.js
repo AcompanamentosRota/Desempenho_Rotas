@@ -640,9 +640,9 @@ async function entra(page, entrar, aba = 'ICS_GC'){
 async function abreTabelaBo(page){
   await page.evaluate(() => { const b = document.getElementById('boAba-tabela'); if(b) b.click(); else BOS.vai('tabela'); });
 }
-/* HTML do menu lateral do Back Office. `antigo` = um front de antes da seção Matinais (14/12/2026): o mesmo menu é
-   refeito como o de hoje (sai o item da Tabela, a seção "Já existentes" vira "Matinais" com Caderno, Análise sem compra
-   e Venda Zero, nessa ordem) para os antes x depois compararem o resto byte a byte. */
+/* O menu lateral do Back Office, para os antes x depois. Desde 22/12/2026 (pedido do Fernandes) ele tem outras seções, nomes
+   curtos, a data de hoje e a logo no lugar do texto: o que se compara é o que não pode mudar — cada tela com o número dela, a
+   tela aberta, o ritmo, "D-1"/online, as opções de gerência e os botões. As telas que o front de antes não tinha saem. */
 // o botão "Painel de ritmo" da faixa (o front de antes de 14/12/2026 o tinha em toda tela; hoje ele é a tela 'ritmo')
 /* "D-1: dd/mm" no lugar de "dados até dd/mm" e a hora do online com cor no menu do Back Office (17/12/2026): os antes x
    depois contra fronts de antes voltam o texto e tiram o span da hora (o resto do HTML segue comparado inteiro) */
@@ -650,22 +650,16 @@ const desfazD1 = h => String(h).replace(/ · D-1: (\d\d\/\d\d)/g, ' · dados at�
   .replace(/<span class="bosMHora[^"]*">(online [^<]*)<\/span>/g, '$1');
 const tiraRitmoFaixa = h => h.replace(/<button type="button" class="bosBtn" id="bosRitmo"[^>]*>[^<]*<\/button>/, '');
 async function menuBoHtml(page, antigo, semFech = false){
-  return page.evaluate(([antigo, semFech]) => {
-    const m = document.getElementById('bosMenu').cloneNode(true), it = k => m.querySelector(`[data-tela="${k}"]`);
-    // o item "Painel de ritmo" das Matinais (14/12/2026) e o title do filtro da gerência, que mudou com ele
-    if(it('ritmo')) it('ritmo').remove();
-    // a seção "Análises" com o Resumo de vendas (16/12/2026): o front de antes não a tem
-    [...m.querySelectorAll('.bosMSec')].filter(s => s.querySelector('[data-tela="resvendas"]')).forEach(s => s.remove());
-    const gs = m.querySelector('#bosGcMenu'); if(gs) gs.removeAttribute('title');
-    const t = it('tabela'), sec = antigo && t && t.closest('.bosMSec');
-    if(sec){
-      t.remove(); sec.querySelector('.bosMSecT').textContent = 'Matinais';
-      for(const k of ['caderno', 'semcompra', 'vz']){ const b = it(k); if(b) sec.appendChild(b); }
-    }
-    // a seção "Fechamentos" (Parte BF: o front de antes não a tem)
-    if(semFech) [...m.querySelectorAll('.bosMSec')].filter(s => s.querySelector('[data-tela="fechamentos"]')).forEach(s => s.remove());
-    return m.innerHTML;
-  }, [antigo, semFech]).then(desfazD1);
+  const h = await page.evaluate(semFech => {
+    const m = document.getElementById('bosMenu'), fora = ['ritmo', 'resvendas', 'tabela', ...(semFech ? ['fechamentos'] : [])];
+    return {
+      itens: [...m.querySelectorAll('[data-tela]')].filter(b => !fora.includes(b.dataset.tela)).map(b => [b.dataset.tela, b.id,
+        b.classList.contains('on'), (b.querySelector('.bosMItN') || {}).textContent || '', !!b.querySelector('.bosObra')]).sort(),
+      ritmo: m.querySelector('.bosMRitP').textContent, ate: '>' + document.getElementById('bosMAte').innerHTML,
+      gcs: document.getElementById('bosGcMenu').innerHTML, botoes: [...m.querySelectorAll('.bosMBtn')].map(b => [b.id, b.textContent]),
+      cred: m.querySelector('.bosMCred').textContent};
+  }, semFech);
+  return JSON.stringify({...h, ate: desfazD1(h.ate)}, null, 1);
 }
 async function vaiTabelaBo(page, tela){
   await page.waitForFunction(() => !document.getElementById('bo').hidden &&
@@ -2535,19 +2529,19 @@ describe('Parte I — grupos: acesso guardado, virada diária e link do Resumo',
   });
 });
 
-/* ---------- Parte Y — entrada com logos (Etapa 7): Coca-Cola Bandeirantes | linha vermelha | elmo com "Comercial
-   Bandeirantes", uma versão de cada imagem para cada fundo (data-tema = o tema da entrada; o CSS mostra só a do fundo
+/* ---------- Parte Y — entrada com logos (Etapa 7): Coca-Cola Bandeirantes | linha vermelha | logo do painel (metade
+   elmo, metade garrafa do IM, desde 23/12/2026), uma versão de cada imagem para cada fundo (data-tema = o tema da entrada; o CSS mostra só a do fundo
    atual). O comportamento da entrada não muda (Partes D e I). ---------- */
-const LOGOS = {preta: ['coca-bandeirantes-fundo-escuro.png', 'elmo-branco.png'],
-               branca: ['coca-bandeirantes-fundo-claro.png', 'elmo-preto.png']};
-// imagens, linha, texto e posições da faixa das logos (só o que está visível)
+const LOGOS = {preta: ['coca-bandeirantes-fundo-escuro.png', 'logo-fundo-escuro.png'],
+               branca: ['coca-bandeirantes-fundo-claro.png', 'logo-fundo-claro.png']};
+// imagens, linha e posições da faixa das logos (só o que está visível)
 const leLogos = page => page.evaluate(() => {
   const ent = document.getElementById('entrada');
   const vis = el => el.getClientRects().length > 0;
   const caixa = el => { const b = el.getBoundingClientRect(); return {l: b.left, r: b.right, t: b.top, b: b.bottom, w: b.width, h: b.height}; };
   const ref = v => { const s = document.createElement('span'); s.style.color = `var(${v})`; document.body.appendChild(s);
     const c = getComputedStyle(s).color; s.remove(); return c; };
-  const txt = ent.querySelector('.entElmoTxt'), cs = getComputedStyle(txt), sep = ent.querySelector('.entSep');
+  const seps = [...ent.querySelectorAll('.entSep')], sep = seps[0];
   return {
     tema: ent.classList.contains('branca') ? 'branca' : 'preta',
     imgs: [...ent.querySelectorAll('.entLogos img')].filter(vis).map(i => ({arq: new URL(i.currentSrc).pathname,
@@ -2556,19 +2550,16 @@ const leLogos = page => page.evaluate(() => {
     ocultas: [...ent.querySelectorAll('.entLogos img')].filter(i => !vis(i)).map(i => [i.dataset.tema, getComputedStyle(i).display]),
     sep: {...caixa(sep), larg: getComputedStyle(sep).width, cor: getComputedStyle(sep).backgroundColor, vermelho: ref('--vermelho'),
           aria: sep.getAttribute('aria-hidden')},
-    elmo: {...caixa(ent.querySelector('.entElmo')), role: ent.querySelector('.entElmo').getAttribute('role'),
-           label: ent.querySelector('.entElmo').getAttribute('aria-label')},
-    txt: {...caixa(txt), linhas: txt.innerText.split('\n'), cor: cs.color, preto: ref('--preto'), fam: cs.fontFamily,
-          peso: cs.fontWeight, tam: cs.fontSize, lh: cs.lineHeight, ls: cs.letterSpacing, alinh: cs.textAlign},
+    seps: seps.map(caixa), rod: [...ent.querySelectorAll('#entRod img')].filter(vis).map(i => new URL(i.src).pathname),
     h1: caixa(ent.querySelector('h1')), botoes: caixa(document.getElementById('entBotoes')),
     tela: [innerWidth, innerHeight], rolagem: [document.documentElement.scrollWidth, document.documentElement.clientWidth,
       ent.scrollWidth, ent.clientWidth],
-    marcaAntiga: ent.querySelectorAll('.entMarca').length,
+    marcaAntiga: ent.querySelectorAll('.entMarca, .entElmo, .entElmoTxt').length,
   };
 });
 
 describe('Parte Y — entrada com logos (Etapa 7)', {skip: pular}, () => {
-  test('imagens certas em cada fundo (arquivo, carregada), alt e aria; o sol/lua troca as duas e a cor do texto', async () => {
+  test('imagens certas em cada fundo (arquivo, carregada), alt e aria; o sol/lua troca as duas', async () => {
     const pedidos = [];
     const {page, ctx, erros} = await abre('normal', {entrar: null, largura: 1440, antes: async p => p.on('request', r => pedidos.push(r.url()))});
     for(const [i, tema] of ['preta', 'branca', 'preta'].entries()){
@@ -2579,13 +2570,12 @@ describe('Parte Y — entrada com logos (Etapa 7)', {skip: pular}, () => {
       assert.equal(r.tema, tema);
       assert.deepEqual(r.imgs.map(i => i.arq), LOGOS[tema].map(a => `/assets/${a}`), `${tema}: imagens visíveis`);
       assert.ok(r.imgs.every(i => i.completa && i.nw > 0 && i.nh > 0 && i.tema === tema), `${tema}: carregadas`);
-      assert.deepEqual(r.imgs.map(i => [i.coca, i.alt]), [[true, 'Coca-Cola Bandeirantes'], [false, '']], 'alt da logo; elmo decorativo');
-      assert.deepEqual(r.ocultas, [tema === 'preta' ? 'branca' : 'preta', tema === 'preta' ? 'branca' : 'preta'].map(t => [t, 'none']),
+      assert.deepEqual(r.imgs.map(i => [i.coca, i.alt]), [[true, 'Coca-Cola Bandeirantes'], [false, '']], 'alt da logo; a do painel é decorativa (o título vem logo abaixo)');
+      assert.deepEqual(r.rod, [`/assets/im-fundo-${tema === 'preta' ? 'escuro' : 'claro'}.png`], `${tema}: a logo do IM no rodapé, na versão do fundo`);
+      assert.deepEqual(r.ocultas, Array(2).fill(tema === 'preta' ? 'branca' : 'preta').map(t => [t, 'none']),
                        `${tema}: as do outro fundo ficam ocultas`);
-      assert.deepEqual([r.elmo.role, r.elmo.label], ['img', 'Comercial Bandeirantes']);
       assert.equal(r.sep.aria, 'true');
-      assert.equal(r.txt.cor, tema === 'preta' ? 'rgb(255, 255, 255)' : r.txt.preto, `${tema}: cor do texto`);
-      assert.equal(r.marcaAntiga, 0, 'sem a linha antiga (elmo pequeno + texto)');
+      assert.equal(r.marcaAntiga, 0, 'sem o elmo nem o texto dele');
     }
     // as quatro imagens vêm do próprio site (assets/), sem pedido para fora
     const pngs = pedidos.filter(u => /\.png$/.test(new URL(u).pathname)).map(u => new URL(u).pathname);
@@ -2594,8 +2584,8 @@ describe('Parte Y — entrada com logos (Etapa 7)', {skip: pular}, () => {
     for(const a of [...LOGOS.preta, ...LOGOS.branca]){
       const b = fs.readFileSync(path.join(FRONT, 'assets', a));
       assert.equal(b.subarray(1, 4).toString('latin1'), 'PNG', a);
-      // proporção dos originais do pacote (560x251 e 140x263), sem redimensionar
-      assert.deepEqual([b.readUInt32BE(16), b.readUInt32BE(20)], a.startsWith('coca') ? [560, 251] : [140, 263], a);
+      // tamanho dos arquivos: 560x253 (Coca-Cola Bandeirantes) e 336x437 (logo do painel)
+      assert.deepEqual([b.readUInt32BE(16), b.readUInt32BE(20)], a.startsWith('coca') ? [560, 253] : [336, 437], a);
     }
     // o fundo guardado (branca) já abre com as imagens do fundo branco
     const outra = await abre('normal', {entrar: null, armazenado: {drotas_entrada: 'branca'}});
@@ -2608,7 +2598,7 @@ describe('Parte Y — entrada com logos (Etapa 7)', {skip: pular}, () => {
   });
 
   for(const largura of [360, 390, 1440]){
-    test(`${largura} px: logos lado a lado sem distorção, linha vermelha, texto em duas linhas, tudo na tela, nos dois fundos`, async () => {
+    test(`${largura} px: logos lado a lado sem distorção, linha vermelha, tudo na tela, nos dois fundos`, async () => {
       const {page, ctx, erros} = await abre('normal', {entrar: null, largura, altura: largura < 1000 ? 844 : 900});
       await medidas(page);
       const pequena = largura <= 380;
@@ -2618,36 +2608,26 @@ describe('Parte Y — entrada com logos (Etapa 7)', {skip: pular}, () => {
           .filter(i => i.getClientRects().length).every(i => i.complete && i.naturalWidth > 0));
         await page.evaluate(() => document.fonts.ready);
         const r = await leLogos(page), onde = `${largura} ${tema}`;
-        const [coca, elmo] = r.imgs;
-        // altura pedida (62/40 px; 52/34 px em <= 380 px) e a proporção do arquivo (sem distorção)
-        assert.ok(Math.abs(coca.h - (pequena ? 52 : 62)) < .5, `${onde}: logo com ${coca.h} px`);
-        assert.ok(Math.abs(elmo.h - (pequena ? 34 : 40)) < .5, `${onde}: elmo com ${elmo.h} px`);
+        const [coca, logo] = r.imgs;
+        // altura (46/58 px; 40/50 px em <= 380 px) e a proporção do arquivo (sem distorção)
+        assert.ok(Math.abs(coca.h - (pequena ? 40 : 46)) < .5, `${onde}: logo com ${coca.h} px`);
+        assert.ok(Math.abs(logo.h - (pequena ? 50 : 58)) < .5, `${onde}: logo do painel com ${logo.h} px`);
         for(const i of r.imgs) assert.ok(Math.abs((i.w / i.h) / (i.nw / i.nh) - 1) < .01, `${onde} ${i.arq}: ${i.w}x${i.h} de ${i.nw}x${i.nh}`);
-        // lado a lado: logo | linha | elmo, alinhados pelo meio, acima do título
-        assert.ok(coca.r <= r.sep.l && r.sep.r <= r.elmo.l, `${onde}: ordem ${coca.r} ${r.sep.l} ${r.sep.r} ${r.elmo.l}`);
+        // lado a lado: Coca-Cola | linha | logo do painel, alinhadas pelo meio, acima do título
+        assert.equal(r.seps.length, 1, `${onde}: uma linha só`);
+        assert.ok(coca.r <= r.sep.l && r.sep.r <= logo.l, `${onde}: ordem ${coca.r} ${r.sep.l} ${logo.l}`);
         const meio = c => (c.t + c.b) / 2;
-        assert.ok(Math.abs(meio(coca) - meio(r.sep)) < 1.5 && Math.abs(meio(r.elmo) - meio(r.sep)) < 1.5, `${onde}: alinhamento vertical`);
-        assert.ok(Math.max(coca.b, r.sep.b, r.elmo.b) <= r.h1.t, `${onde}: acima de "Desempenho de Rotas"`);
-        assert.ok(Math.abs((coca.l + r.elmo.r) / 2 - (r.h1.l + r.h1.r) / 2) < 1.5, `${onde}: centralizadas como o título`);
-        // linha vermelha fina: 1,5 px, --vermelho, ~64 px de altura
+        assert.ok(Math.abs(meio(coca) - meio(r.sep)) < 1.5 && Math.abs(meio(logo) - meio(r.sep)) < 1.5, `${onde}: alinhamento vertical`);
+        assert.ok(Math.max(coca.b, r.sep.b, logo.b) <= r.h1.t, `${onde}: acima de "Desempenho de Rotas"`);
+        assert.ok(Math.abs((coca.l + logo.r) / 2 - (r.h1.l + r.h1.r) / 2) < 1.5, `${onde}: centralizadas como o título`);
+        // linha vermelha fina: 1,5 px, --vermelho, 46 px de altura
         assert.equal(r.sep.larg, '1.5px');
         assert.equal(r.sep.cor, r.sep.vermelho);
-        assert.ok(Math.abs(r.sep.h - 64) < .5, `${onde}: linha com ${r.sep.h} px`);
-        // "COMERCIAL" / "BANDEIRANTES" embaixo do elmo, centralizado: Inter 800, 9,5 px, line-height 1.08, .015em
-        assert.deepEqual(r.txt.linhas, ['COMERCIAL', 'BANDEIRANTES'], onde);
-        assert.match(r.txt.fam, /^Inter,/);
-        assert.deepEqual([r.txt.peso, r.txt.tam, r.txt.alinh], ['800', '9.5px', 'center'], onde);
-        assert.ok(Math.abs(parseFloat(r.txt.lh) - 9.5 * 1.08) < .01, `${onde}: line-height ${r.txt.lh}`);
-        assert.ok(Math.abs(parseFloat(r.txt.ls) - 9.5 * .015) < .01, `${onde}: letter-spacing ${r.txt.ls}`);
-        assert.ok(r.txt.t >= elmo.b - .5 && Math.abs((r.txt.l + r.txt.r) / 2 - (elmo.l + elmo.r) / 2) < 1, `${onde}: texto embaixo do elmo`);
+        assert.ok(Math.abs(r.sep.h - 46) < .5, `${onde}: linha com ${r.sep.h} px`);
         // nada fora da tela, sem rolagem lateral e sem texto cortado
-        for(const c of [coca, elmo, r.sep, r.txt, r.h1, r.botoes]) assert.ok(c.l >= 0 && c.r <= r.tela[0], `${onde}: fora da tela`);
+        for(const c of [coca, logo, r.sep, r.h1, r.botoes]) assert.ok(c.l >= 0 && c.r <= r.tela[0], `${onde}: fora da tela`);
         assert.ok(r.rolagem[0] <= r.rolagem[1] && r.rolagem[2] <= r.rolagem[3], `${onde}: rolagem lateral ${r.rolagem}`);
         assert.deepEqual(await page.evaluate(() => __vis.estouros('#entrada')), [], onde);
-        // contraste do texto (AA 4,5:1) no fundo preto e no branco
-        const c = await page.evaluate(() => __vis.contrastes(['.entElmoTxt']));
-        assert.equal(c.length, 1);
-        assert.ok(c[0][2] >= 4.5, `${onde}: contraste ${c[0][2]}`);
       }
       assert.deepEqual(erros, []);
       await ctx.close();
@@ -3627,7 +3607,7 @@ describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
         await page.click('#btnResumo');
         if(await page.getAttribute('#rsOverlay [data-rsb="tab"]', 'aria-pressed') !== 'true') await page.click('#rsOverlay [data-rsb="tab"]');
       }
-      assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+      assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo`);
       for(const {page} of [novo, velho]) await page.click('#rsVoltar');
       // Painel de Ritmo: só dados reais do payload (nenhum caminho pelo rotasInc), páginas byte a byte
       const htmlPaginas = (page, e) => page.evaluate(e => { const m = montaRitmo(P, e);
@@ -3809,7 +3789,7 @@ describe('Parte M — visual', {skip: pular}, () => {
       const sels = [...document.querySelectorAll('.filtros select')].filter(s => !s.hidden).map(s => Math.round(s.getBoundingClientRect().top));
       const rit = document.getElementById('ritmo');
       return {fim: b('.barra').bottom, h1: parseFloat(getComputedStyle(document.querySelector('.topo h1')).fontSize),
-              ritmo: rit.innerText.trim(), marca: document.querySelector('.topo .marca').getClientRects().length, linhasRitmo: Math.round(rit.getBoundingClientRect().height / parseFloat(getComputedStyle(rit).lineHeight)),
+              ritmo: rit.innerText.trim(), marca: document.querySelector('.topo .marcaLogo').getClientRects().length, linhasRitmo: Math.round(rit.getBoundingClientRect().height / parseFloat(getComputedStyle(rit).lineHeight)),
               tabsTop: new Set(tabs.map(t => Math.round(t.top))).size, nTabs: tabs.length, sels: new Set(sels).size,
               sub: document.getElementById('sub').textContent, pos: getComputedStyle(document.querySelector('.barra')).position};
     });
@@ -3874,8 +3854,8 @@ describe('Parte M — visual', {skip: pular}, () => {
     };
     for(const tema of ['preta', 'branca']){
       if(tema === 'branca') await page.click('#btnTema');
-      // Etapa 7: a linha .entMarca virou as logos; o texto "Comercial Bandeirantes" é o .entElmoTxt
-      await baixos(['.entElmoTxt', '.entRod'], `entrada ${tema}`);
+      // o texto "Comercial Bandeirantes" saiu com o elmo (22/12/2026)
+      await baixos(['.entRod'], `entrada ${tema}`);
       await page.click('#entrada [data-perfil="sv"]');
       await baixos(['.entSub', '.entCab h2', '.entOpcoes button:not(:disabled)'], `caixa ${tema}`);
       await page.click('#entFechar');
@@ -4630,7 +4610,9 @@ describe('Parte O — números grandes no PDF do Resumo', {skip: pular}, () => {
        {skip: !CSS_ANTES && `sem o commit ${REF_RESUMO}`}, async () => {
     for(const largura of [390, 800, 1280, 1700]){
       const atual = await abre('grande', {entrar: 'dir', largura, altura: 900});
-      const velho = await abre('grande', {entrar: 'dir', largura, altura: 900, troca: {'/css/app.css': () => CSS_ANTES}});
+      // a única mudança autorizada: a imagem do cabeçalho (o elmo, 10,5 px, virou o símbolo elmo + IM, 13 x 27 px; 23/12/2026)
+      const LOGO_RS = '\n.rs-marca img{width:13px;height:27px;margin:-4px 0;filter:none}';
+      const velho = await abre('grande', {entrar: 'dir', largura, altura: 900, troca: {'/css/app.css': () => CSS_ANTES + LOGO_RS}});
       for(const [nome, entrar] of ENTRADAS_RS){
         const fotos = [];
         for(const {page} of [atual, velho]){
@@ -5070,7 +5052,7 @@ describe('Parte Q — aviso de versão nova', {skip: pular}, () => {
           const btns = b(document.querySelector('.topoBtns'));
           const fs = el => getComputedStyle(el).fontSize;
           return {aviso: b(document.getElementById('aviso')), topo: b(document.querySelector('.topo')),
-                  cruzaTexto: ['.topo .marca', '.topo h1', '#sub', '#ritmo'].filter(s => cruza(btns, texto(s))),
+                  cruzaTexto: ['.topo .marcaLogo', '.topo h1', '#sub', '#ritmo'].filter(s => cruza(btns, texto(s))),
                   fsAviso: [fs(document.getElementById('avisoTxt')), fs(document.getElementById('avisoAtualizar'))],
                   fsLegenda: getComputedStyle(document.documentElement).getPropertyValue('--fs-legenda').trim(),
                   familia: getComputedStyle(document.getElementById('avisoAtualizar')).fontFamily,
@@ -5090,7 +5072,7 @@ describe('Parte Q — aviso de versão nova', {skip: pular}, () => {
         await page.click('#avisoDepois');
         assert.deepEqual(await page.evaluate(() => {
           const btns = document.querySelector('.topoBtns').getBoundingClientRect();
-          return ['.topo .marca', '.topo h1', '#sub', '#ritmo'].filter(s => { const rg = document.createRange();
+          return ['.topo .marcaLogo', '.topo h1', '#sub', '#ritmo'].filter(s => { const rg = document.createRange();
             rg.selectNodeContents(document.querySelector(s)); const c = rg.getBoundingClientRect();
             return btns.left < c.right && c.left < btns.right && btns.top < c.bottom && c.top < btns.bottom; });
         }), [], tema);
@@ -5146,7 +5128,7 @@ describe('Parte U — layout: painel lateral no PC e topo compacto no celular (E
           const c = getComputedStyle(s).color; s.remove(); return c; };
         return {pos: cs.position, w: b('.lado').width, h: b('.lado').height, left: b('.lado').left, bg: cs.backgroundColor, preto: ref('--preto'),
                 padBody: getComputedStyle(document.body).paddingLeft, wrapL: b('.wrap').left, wrapMax: getComputedStyle(document.querySelector('.wrap')).maxWidth,
-                ordem: ['#ladoMenu', '.lado .marca', '.lado h1', '#sub', '.sFil', '#fgc', '.sTab', '.tabs', '#ritmo', '.topoBtns', '#ladoCred']
+                ordem: ['#ladoMenu', '.lado h1', '#sub', '.sFil', '#fgc', '.sTab', '.tabs', '#ritmo', '.topoBtns', '#ladoCred']
                   .map(s => [s, Math.round(b(s).top), Math.round(b(s).bottom)]),
                 semCaixa: ['.topo', '.barra', '.topo .hd', '.barra .hd'].map(s => getComputedStyle(document.querySelector(s)).display),
                 tabs: tabs.map(t => ({g: t.dataset.g, top: Math.round(t.getBoundingClientRect().top), left: Math.round(t.getBoundingClientRect().left),
@@ -5155,7 +5137,9 @@ describe('Parte U — layout: painel lateral no PC e topo compacto no celular (E
                 vermelho: ref('--vermelho'),
                 cred: document.getElementById('ladoCred').textContent, creditos: CONFIG.CREDITOS,
                 ritmo: vis('#ritmo .ritLongo').length, ritCurto: vis('#ritmo .ritCurto').length,
-                rotulos: vis('.lado .rotBtn').map(e => e.textContent), marca: vis('.lado .marca').length};
+                rotulos: vis('.lado .rotBtn').map(e => e.textContent), marca: vis('#ladoMenu .marcaLogo').length,
+                marcaTxt: document.getElementById('ladoMenu').textContent.trim(), marcaImg: b('.lado .marcaLogo'), menu: b('#ladoMenu'), h1: b('.lado h1'),
+                credIm: document.querySelector('#ladoCred img').getAttribute('src')};
       });
       assert.equal(r.pos, 'fixed');
       assert.equal(r.w, LADO_ABERTO);
@@ -5166,7 +5150,7 @@ describe('Parte U — layout: painel lateral no PC e topo compacto no celular (E
       assert.ok(r.wrapL >= LADO_ABERTO, `conteúdo em ${r.wrapL}`);
       assert.equal(r.wrapMax, 'none');
       assert.deepEqual(r.semCaixa, ['contents', 'contents', 'contents', 'contents']);
-      // menu -> marca -> título -> mês/atualização/escopo -> Filtro -> seletores -> Painéis -> abas -> ritmo -> ↻ e casa -> créditos
+      // logo (o botão que recolhe) -> título -> mês/atualização/escopo -> Filtro -> seletores -> Painéis -> abas -> ritmo -> ↻ e casa -> créditos
       for(let i = 1; i < r.ordem.length; i++)
         assert.ok(r.ordem[i][1] >= r.ordem[i - 1][2] - .5, `${r.ordem[i - 1][0]} antes de ${r.ordem[i][0]}: ${JSON.stringify(r.ordem)}`);
       assert.ok(r.tabs.length >= 4);
@@ -5183,6 +5167,10 @@ describe('Parte U — layout: painel lateral no PC e topo compacto no celular (E
       assert.equal(r.ritCurto, 0);
       assert.deepEqual(r.rotulos, ['Atualizar', 'Entrada']);
       assert.equal(r.marca, 1);
+      // a logo do painel (sem "Comercial Bandeirantes") é o botão que recolhe, acima do título; a do IM na assinatura
+      assert.equal(r.marcaTxt, '');
+      assert.ok(r.marcaImg.height === 34 && r.marcaImg.left >= r.menu.left && r.marcaImg.right <= r.menu.right && r.marcaImg.bottom <= r.h1.top, 'logo dentro do botão');
+      assert.equal(r.credIm, 'assets/im-fundo-escuro.png');
       for(const aba of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']){
         await page.click(`.tab[data-g="${aba}"]`);
         assert.equal(await page.evaluate(() => aba), aba);
@@ -5208,9 +5196,9 @@ describe('Parte U — layout: painel lateral no PC e topo compacto no celular (E
       const vis = s => [...document.querySelectorAll(s)].filter(e => e.getClientRects().length > 0);
       return {w: document.querySelector('.lado').getBoundingClientRect().width, pad: getComputedStyle(document.body).paddingLeft,
               wrapL: document.querySelector('.wrap').getBoundingClientRect().left,
-              textos: ['.lado h1', '#sub', '.ladoSec', '.filtros', '#ritmo', '#ladoCred', '.tab > span', '.rotBtn', '.marca > span']
+              textos: ['.lado h1', '#sub', '.ladoSec', '.filtros', '#ritmo', '#ladoCred', '.tab > span', '.rotBtn']
                 .filter(s => vis(s).length),
-              icones: vis('.tab svg.ico, #btnRecarga svg, #btnCasa svg, #ladoMenu svg').length,
+              icones: vis('.tab svg.ico, #btnRecarga svg, #btnCasa svg, #ladoMenu .marcaLogo').length,
               titles: vis('.tab, #btnRecarga, #btnCasa, #ladoMenu').map(e => e.title),
               exp: document.getElementById('ladoMenu').getAttribute('aria-expanded'),
               label: document.getElementById('ladoMenu').getAttribute('aria-label'),
@@ -5360,7 +5348,7 @@ describe('Parte U — layout: painel lateral no PC e topo compacto no celular (E
         const b = s => document.querySelector(s).getBoundingClientRect();
         const vis = s => [...document.querySelectorAll(s)].filter(e => e.getClientRects().length > 0);
         const tag = document.getElementById('tagUpdEl');
-        return {marca: vis('.topo .marca').length, h1: b('.topo h1'), btns: b('.topoBtns'), linhasH1: Math.round(b('.topo h1').height / 32),
+        return {marca: vis('.topo .marcaLogo').length, h1: b('.topo h1'), btns: b('.topoBtns'), linhasH1: Math.round(b('.topo h1').height / 32),
                 ritmo: document.getElementById('ritmo').innerText.trim(), linhasRitmo: Math.round(b('#ritmo').height / parseFloat(getComputedStyle(document.getElementById('ritmo')).lineHeight)),
                 esperado: `Dia útil ${P.DIA_ONTEM}/${P.TOTAL_DIAS_UTEIS} (${P.PACE_ONTEM_PCT}%) · ritmo hoje ${Math.round(P.DIA_HOJE / P.TOTAL_DIAS_UTEIS * 100)}%`,
                 tag: tag ? vis('#tagUpdEl > span:not(.pt)').map(e => e.textContent) : null, title: tag && tag.title,
@@ -7046,7 +7034,7 @@ describe('Parte W — aba Executiva (Etapa 5)', {skip: pular}, () => {
       }
       if(entrar.perfil !== 'rota'){
         // Resumo de vendas (a folha) e Painel de Ritmo (escopo e o modelo das páginas, só payload) iguais
-        const rs = async p => { await p.click('#btnResumo'); await p.waitForSelector('#rsFolha h2'); const h = await p.innerHTML('#rsFolha');
+        const rs = async p => { await p.click('#btnResumo'); await p.waitForSelector('#rsFolha h2'); const h = await rsHtml(p);
           await p.click('#rsVoltar'); return h; };
         assert.equal(...igualRotulo(await rs(novo.page), await rs(velho.page)), `${onde}: Resumo`);
         const rt = p => p.evaluate(() => JSON.stringify(montaRitmo(P, RT.escopoRitmo())));
@@ -7416,7 +7404,7 @@ describe('Parte X — gavetas com barra de dias (Etapa 6)', {skip: pular}, () =>
         assert.equal(...igualRotulo(await g(novo.page), await g(velho.page)), `${onde}: gaveta ${id}`);
       }
       if(entrar.perfil !== 'rota'){
-        const rs = async p => { await p.click('#btnResumo'); await p.waitForSelector('#rsFolha h2'); const h = await p.innerHTML('#rsFolha');
+        const rs = async p => { await p.click('#btnResumo'); await p.waitForSelector('#rsFolha h2'); const h = await rsHtml(p);
           await p.click('#rsVoltar'); return h; };
         assert.equal(...igualRotulo(await rs(novo.page), await rs(velho.page)), `${onde}: Resumo`);
         const rt = p => p.evaluate(() => JSON.stringify(montaRitmo(P, RT.escopoRitmo())));
@@ -7908,7 +7896,7 @@ describe('Parte Z — Evolução contra o mês anterior em barras pareadas', {sk
       }
       if(entrar.perfil !== 'rota'){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo`);
         for(const {page} of [novo, velho]) await page.click('#rsVoltar');
       }
       assert.deepEqual([...novo.erros, ...velho.erros], [], onde);
@@ -8874,7 +8862,7 @@ describe('Parte AC — gaveta "Categoria por unidade" na Executiva', {skip: pula
         }
         if(c.perfil !== 'rota'){
           for(const {page} of [novo, velho]) await page.click('#btnResumo');
-          assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+          assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo`);
           for(const {page} of [novo, velho]) await page.click('#rsVoltar');
         }
       }
@@ -9236,7 +9224,7 @@ describe('Parte AE — zebra das coberturas, Evolução hachurada, rótulo da bu
    com as rotas da coluna com meta do item (rotasInc, as mesmas do card); sem nenhuma: "—". Cenário 'inc' (montaIncentivo):
    Heineken e Heineken - 600ml só nas FULL e na G211; Eisenbahn - 600ml sem meta na G3; IT11 com Heineken Real [a] e online
    [a, b] (o % do Resumo conta b; o do card, não). */
-const {confereResumoTab} = require('./resumo_tab_invariantes.js');
+const {confereResumoTab, rsHtml} = require('./resumo_tab_invariantes.js');
 // tabela do bloco (todas as faixas): códigos das colunas e, por linha, nome + células (texto, Online e %)
 const blocoTab = page => page.evaluate(LE_BLOCO_TAB);
 const LE_BLOCO_TAB = require('./resumo_tab_invariantes.js').LE_BLOCO;
@@ -9259,9 +9247,9 @@ describe('Parte AF — Resumo: bloco Todos a Bordo 3.0', {skip: pular}, () => {
     // o bloco é o último; desmarcar tira o bloco e devolve a folha de antes (HTML igual)
     assert.equal(await page.$eval('#rsFolha', f => f.lastElementChild.dataset.bloco), 'tab');
     await page.click('#rsOverlay [data-rsb="tab"]');
-    const sem = await page.innerHTML('#rsFolha');
+    const sem = await rsHtml(page);
     await page.click('#rsVoltar'); await page.click('#btnResumo');
-    assert.equal(await page.innerHTML('#rsFolha'), sem);
+    assert.equal(await rsHtml(page), sem);
     assert.deepEqual(erros, []);
     await ctx.close();
     for(const [nome, troca] of [['seminc', {}], ['inc', {'/js/config.js': t => t.replace('INCENTIVO_ATIVO: true', 'INCENTIVO_ATIVO: false')}]]){
@@ -9781,7 +9769,7 @@ describe('Parte AG — cascata com Dif (Real + Online), selo e cards com Diferen
       }
       if(await novo.page.$('#btnResumo:not([hidden])')){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${quem}: Resumo`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${quem}: Resumo`);
       }
       assert.deepEqual(novo.erros, []);
       await novo.ctx.close(); await velho.ctx.close();
@@ -9930,7 +9918,7 @@ describe('Parte AG — cascata com Dif (Real + Online), selo e cards com Diferen
       }
       if(await novo.page.$('#btnResumo:not([hidden])')){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${quem}: Resumo`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${quem}: Resumo`);
       }
       assert.deepEqual(novo.erros, []);
       await novo.ctx.close(); await velho.ctx.close();
@@ -10600,7 +10588,7 @@ describe('Parte AJ — Executiva: tabela da categoria e escopo do nível acima',
       abas: {}, ritmo: await page.evaluate(() => JSON.stringify(RT.escopoRitmo()))};
     for(const ab of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']) g1.abas[ab] = await telaAba(page, ab);
     await page.click('#btnResumo');
-    g1.resumo = await page.innerHTML('#rsFolha');
+    g1.resumo = await rsHtml(page);
     await page.click('#rsVoltar');
     await vaiAba(page, 'EXEC');
     assert.equal(await htmlExec(page), g1.exec, 'de volta à Executiva, no escopo do acesso');
@@ -10622,7 +10610,7 @@ describe('Parte AJ — Executiva: tabela da categoria e escopo do nível acima',
     // outras abas, Resumo, Painel de Ritmo e o acesso guardado: no acesso (GC.G1)
     for(const ab of ['VOLUME', 'ICS_GC', 'NOVOS_NEG', 'INCENTIVO']) assert.deepEqual(await telaAba(page, ab), g1.abas[ab], `${ab}: no acesso`);
     await page.click('#btnResumo');
-    assert.equal(await page.innerHTML('#rsFolha'), g1.resumo, 'Resumo no acesso');
+    assert.equal(await rsHtml(page), g1.resumo, 'Resumo no acesso');
     await page.click('#rsVoltar');
     assert.equal(await page.evaluate(() => JSON.stringify(RT.escopoRitmo())), g1.ritmo, 'Painel de Ritmo no acesso');
     assert.equal(await page.evaluate(() => localStorage.getItem('drotas_sessao')), g1.sessao, 'acesso guardado igual');
@@ -10809,9 +10797,13 @@ const AG_CSS = (() => { const css = fs.readFileSync(path.join(FRONT, 'css', 'app
 const DIF_CSS = (() => { const css = fs.readFileSync(path.join(FRONT, 'css', 'app.css'), 'utf-8');
   const i = css.indexOf('/* ---------- Dif da meta do dia e selo META BATIDA! do medidor'), j = css.indexOf('/* fim da dif da meta do dia */');
   return i >= 0 && j > i ? css.slice(i, j) : ''; })();
+/* e para a assinatura dos rodapés com a logo do IM (22/12/2026): .credNome/.credIm e a troca das imagens pelo fundo */
+const CRED_CSS = (() => { const css = fs.readFileSync(path.join(FRONT, 'css', 'app.css'), 'utf-8');
+  const i = css.indexOf('/* assinatura dos rodapés'), j = css.indexOf('/* fim da assinatura dos rodapés */');
+  return i >= 0 && j > i ? css.slice(i, j) : ''; })();
 const CSS_PRE_PC = (() => {
   try { return execSync(`git show ${REF_PRE_PC}:frontend/css/app.css`, {cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore']}).toString() + '\n' + QUADRO_MED_CSS
-    + '\n' + PRIO_CSS + '\n' + MAPA_CSS + '\n' + AG_CSS + '\n' + DIF_CSS; }
+    + '\n' + PRIO_CSS + '\n' + MAPA_CSS + '\n' + AG_CSS + '\n' + DIF_CSS + '\n' + CRED_CSS; }
   catch(e){ return null; }
 })();
 // variáveis de :root e do escopo .wrap / .wrap .ind em cada faixa (antes -> 90% -> 85%)
@@ -11486,7 +11478,7 @@ describe('Parte AN — medidor com Real + Online e coluna "Real + Online" na gav
       assert.equal(await rt(novo.page), await rt(velho.page), `${quem}: Painel de Ritmo`);
       if(await novo.page.$('#btnResumo:not([hidden])')){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${quem}: Resumo`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${quem}: Resumo`);
       }
       assert.deepEqual([...novo.erros, ...velho.erros], []);
       await novo.ctx.close(); await velho.ctx.close();
@@ -11691,7 +11683,7 @@ describe('Parte AN — medidor com Real + Online e coluna "Real + Online" na gav
       assert.equal(await rt(novo.page), await rt(velho.page), `${quem}: Painel de Ritmo`);
       if(await novo.page.$('#btnResumo:not([hidden])')){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${quem}: Resumo`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${quem}: Resumo`);
       }
       assert.deepEqual([...novo.erros, ...velho.erros], []);
       await novo.ctx.close(); await velho.ctx.close();
@@ -12237,7 +12229,7 @@ describe('Parte AP — Back Office (Frente 1)', {skip: pular}, () => {
       assert.equal(await rt(novo.page), await rt(velho.page), `${quem}: Painel de Ritmo`);
       if(!(await novo.page.isHidden('#btnResumo'))){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${quem}: Resumo`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${quem}: Resumo`);
       }
       assert.deepEqual([...novo.erros, ...velho.erros], []);
       await novo.ctx.close(); await velho.ctx.close();
@@ -12689,7 +12681,7 @@ describe('Parte AQ — aba Executiva no escopo de uma rota (PN-60; tela da rota 
         vistos.push(`${onde} ${aba}`);
       }
       for(const {page} of [novo, velho]) await page.click('#btnResumo');
-      assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+      assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo`);
       for(const {page} of [novo, velho]) await page.click('#rsVoltar');
       assert.deepEqual([...novo.erros, ...velho.erros], [], onde);
       for(const {ctx} of [novo, velho]) await ctx.close();
@@ -13491,7 +13483,7 @@ describe('Parte AR — Caderno de Vendas no navegador', {skip: pular}, () => {
     assert.equal(await page.$('#boAbas'), null, 'a barra de abas saiu');
     const itens = () => page.$$eval('#bosMenu #boAba-tabela, #bosMenu #boAba-caderno', bs => bs.map(b => [b.id,
       b.textContent.trim(), b.getAttribute('aria-current')]));
-    assert.deepEqual(await itens(), [['boAba-caderno', 'Caderno de Vendas', null]]);
+    assert.deepEqual(await itens(), [['boAba-caderno', 'Caderno', null]]);
     assert.equal(await page.getAttribute('#cad', 'aria-labelledby'), 'boAba-caderno');
     const antes = await page.innerHTML('#boCorpo');
     const filtrosAntes = await page.evaluate(() => document.querySelector('#bo .boFiltros').outerHTML);
@@ -14165,7 +14157,7 @@ describe('Parte AR — Caderno de Vendas no navegador', {skip: pular}, () => {
       await page.waitForFunction(() => !document.getElementById('drw').classList.contains('on'));
       await page.click('#btnResumo');
     }
-    assert.equal(await n2.page.innerHTML('#rsFolha'), await v2.page.innerHTML('#rsFolha'), 'Resumo');
+    assert.equal(await rsHtml(n2.page), await rsHtml(v2.page), 'Resumo');
     for(const {page} of pgs2) await page.click('#rsVoltar');
     const pg = p => p.evaluate(() => RT.desenhaPagina(montaRitmo(P, RT.escopoRitmo()).paginas[0]));
     assert.equal(await pg(n2.page), await pg(v2.page), 'Painel de Ritmo');
@@ -15589,10 +15581,8 @@ describe('Parte AT — Back Office para staff', {skip: pular}, () => {
   };
   const vai = async (page, t) => { await page.click(`#bosMenu [data-tela="${t}"]`);
     await page.waitForFunction(t => BOS.estado().tela === t, t); };
-  // a seção "Fechamentos" (Etapa B, 08/12/2026; Parte BF) entra depois de Volume
-  // a seção "Matinais" (14/12/2026) entra no fim, no lugar de "Já existentes": Caderno, Painel de ritmo, Análise sem compra e Venda Zero
-  // 'Análises' = o Resumo de vendas (16/12/2026; Parte RV), logo antes das Matinais
-  const SECOES = ['Visão geral', 'Clientes', 'Volume', 'Fechamentos', 'Coberturas', 'Outros', 'Análises', 'Matinais'];
+  // o menu de 22/12/2026 (pedido do Fernandes): cinco seções, as Matinais logo depois do Resumo, e nenhum nome repetido
+  const SECOES = ['Geral', 'Matinais', 'Volume', 'Coberturas', 'Consultas'];
   const MATRIZ_GCS_AT = ['G1', 'G2', 'G3'];
 
   test('(1) a senha abre direto no Resumo; menu com as seções e as telas na ordem e os números da recontagem', async () => {
@@ -15601,19 +15591,30 @@ describe('Parte AT — Back Office para staff', {skip: pular}, () => {
       secs: [...document.querySelectorAll('#bosMenu .bosMSecT')].map(s => s.textContent),
       itens: [...document.querySelectorAll('#bosMenu .bosMIt')].map(b => [b.dataset.tela, (b.querySelector('.bosMItN') || {}).textContent || '']),
       on: document.querySelector('#bosMenu .bosMIt.on').dataset.tela, cur: document.querySelector('#bosMenu [aria-current="page"]').dataset.tela,
-      tit: document.getElementById('bosTit').textContent, marca: document.querySelector('.bosMarca').textContent,
+      tit: document.getElementById('bosTit').textContent, nomes: [...document.querySelectorAll('#bosMenu .bosMItT')].map(b => b.firstChild.textContent.trim()),
+      marca: [document.querySelector('.bosMarca').textContent, document.querySelector('.bosMarca img').getAttribute('src')],
+      credIm: document.querySelector('.bosMCred img').getAttribute('src'),
       rit: document.getElementById('bosMRit').textContent, cred: document.querySelector('.bosMCred').textContent,
       gc: BOS.estado().gc, topo: !!document.querySelector('.boTopo').offsetParent, faixa: !!document.getElementById('bosFaixa').offsetParent}));
     assert.deepEqual(m.secs, SECOES);
-    assert.deepEqual(m.itens.map(i => i[0]), ['resumo', 'base', 'tendencia', 'dim', 'evolucao', 'fechamentos', 'ics', 'nn', 'tab',
-      'estrutura', 'resvendas', 'caderno', 'ritmo', 'semcompra', 'vz']);
+    assert.deepEqual(m.itens.map(i => i[0]), ['resumo', 'resvendas', 'caderno', 'ritmo', 'semcompra', 'vz', 'tendencia', 'dim',
+      'evolucao', 'ics', 'nn', 'tab', 'base', 'estrutura', 'fechamentos']);
+    // nenhum nome repetido: nem entre os itens, nem entre um item e o título de uma seção
+    const nomes = [...m.secs, ...m.nomes];
+    assert.equal(new Set(nomes).size, nomes.length, `nomes repetidos no menu: ${nomes.join(' | ')}`);
     assert.deepEqual([m.on, m.cur, m.tit], ['resumo', 'resumo', 'Resumo da gerência']);
-    assert.equal(m.marca, 'Comercial Bandeirantes');
+    assert.deepEqual(m.marca, ['', 'assets/simbolo-fundo-escuro.png'], 'a logo do painel no lugar de "Comercial Bandeirantes"');
+    assert.equal(m.credIm, 'assets/im-fundo-escuro.png', 'a logo do IM ao lado do nome');
     assert.equal(m.cred, await page.evaluate(() => CONFIG.CREDITOS));
     assert.ok(m.topo === false && m.faixa === true, 'no Resumo: faixa de filtros, sem o cabeçalho da Tabela');
     const P = await payload(page);
     assert.match(m.rit, new RegExp(`Ritmo esperado ${P.PACE_ONTEM_PCT}%`));
-    assert.match(m.rit, new RegExp(`Dia útil ${P.DIA_HOJE} de ${P.TOTAL_DIAS_UTEIS}`));
+    // a data de hoje (dd/mm) recontada do payload: o 1º dia depois do DATA_ONTEM com o DIA_SEMANA dele
+    const sem = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+    const d = new Date(`${P.DATA_ONTEM}T12:00:00Z`);
+    do d.setUTCDate(d.getUTCDate() + 1); while(sem[d.getUTCDay()] !== P.DIA_SEMANA.toLowerCase());
+    const ddmm = `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    assert.match(m.rit, new RegExp(`Hoje ${ddmm} · dia útil ${P.DIA_HOJE} de ${P.TOTAL_DIAS_UTEIS}`));
     // números do menu = a recontagem do payload (os mesmos dos cartões do Resumo)
     const x = BOS_INV.esperado(P, {gc: m.gc}).cards, n = Object.fromEntries(m.itens);
     assert.equal(n.base, x.base.toLocaleString('pt-BR'));
@@ -16407,7 +16408,7 @@ describe('Parte AX — Mapa por unidade e Coberturas por unidade (Executiva)', {
         assert.equal(await gav(novo.page), await gav(velho.page), `${onde}: gaveta ${id}`);
       }
       for(const {page} of [novo, velho]) await page.click('#btnResumo');
-      assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+      assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo`);
       for(const {page} of [novo, velho]) await page.click('#rsVoltar');
       // a gaveta da categoria (o medidor de Refrigerantes) igual
       for(const {page} of [novo, velho]){ await vaiAba(page, 'EXEC'); }
@@ -16747,7 +16748,7 @@ describe('Parte AY — Agenda de hoje no desenho do Mapa (Executiva)', {skip: pu
       }
       if(await novo.page.isVisible('#btnResumo')){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo`);
       }
       assert.deepEqual([...novo.erros, ...velho.erros], [], onde);
       for(const {ctx} of [novo, velho]) await ctx.close();
@@ -16969,7 +16970,7 @@ describe('Parte AZ — medidor: Dif da meta do dia e selo META BATIDA!', {skip: 
       }
       if(await novo.page.isVisible('#btnResumo')){
         for(const {page} of [novo, velho]) await page.click('#btnResumo');
-        assert.equal(await novo.page.innerHTML('#rsFolha'), await velho.page.innerHTML('#rsFolha'), `${onde}: Resumo`);
+        assert.equal(await rsHtml(novo.page), await rsHtml(velho.page), `${onde}: Resumo`);
       }
       assert.deepEqual([...novo.erros, ...velho.erros], [], onde);
       for(const {ctx} of [novo, velho]) await ctx.close();
@@ -17086,7 +17087,9 @@ describe('Parte BA — Online de outro dia não entra nos números', {skip: pula
       assert.equal((await estadoOnl(d.page)).vale, true);
       const nd = await numeros(d.page), nm = await numeros(m.page);
       for(const k in nm) assert.equal(nd[k], nm[k], `${JSON.stringify(entrar)} ${k}`);
-      for(const id of ['sub', 'rodape']) assert.equal(await d.page.$eval('#' + id, e => e.innerHTML), await m.page.$eval('#' + id, e => e.innerHTML), id);
+      // a assinatura do rodapé ganhou a logo do IM (22/12/2026): compara-se o texto dela
+      const semLogo = e => { const c = e.cloneNode(true); c.querySelectorAll('.credNome').forEach(x => x.replaceWith(x.textContent)); return c.innerHTML; };
+      for(const id of ['sub', 'rodape']) assert.equal(await d.page.$eval('#' + id, semLogo), await m.page.$eval('#' + id, semLogo), id);
       assert.deepEqual([...d.erros, ...m.erros], []);
       await d.ctx.close(); await m.ctx.close();
     }
@@ -17249,12 +17252,13 @@ describe('Parte BF — Fechamentos dos 3 meses anteriores no Back Office', {skip
     }
   };
 
-  test('(1) menu: seção "Fechamentos" depois de Volume; abas M-1 · M-2 · M-3 pelo MES_LABEL; selo Prévia; cada célula = o arquivo em cada gerência', async () => {
+  test('(1) menu: Fechamentos na seção Consultas; abas M-1 · M-2 · M-3 pelo MES_LABEL; selo Prévia; cada célula = o arquivo em cada gerência', async () => {
     const {page, ctx, erros} = await abreBo('vol5');
     const F = lido('vol5'), P = await page.evaluate(() => P);
     const m = await page.evaluate(() => ({secs: [...document.querySelectorAll('#bosMenu .bosMSecT')].map(s => s.textContent),
-      it: (document.querySelector('#bosMenu [data-tela="fechamentos"]') || {}).id}));
-    assert.deepEqual(m.secs.slice(0, 4), ['Visão geral', 'Clientes', 'Volume', 'Fechamentos']);
+      it: (document.querySelector('#bosMenu [data-tela="fechamentos"]') || {}).id,
+      sec: document.querySelector('#bosMenu [data-tela="fechamentos"]').closest('.bosMSec').querySelector('.bosMSecT').textContent}));
+    assert.deepEqual([m.secs.at(-1), m.sec], ['Consultas', 'Consultas']);
     assert.equal(m.it, 'bosIt-fechamentos');
     await vaiFech(page);
     const ab = await page.evaluate(() => [...document.querySelectorAll('.fchAbas [role="tab"]')].map(b =>
@@ -19130,6 +19134,8 @@ describe('Parte DA — Diretoria: item "Análises" e a prioridade ESTRUTURA só 
     const caixas = page => page.evaluate(() => [...document.querySelectorAll('#exPrio .prCx')].map(c => ({id: c.dataset.prio,
       n: c.dataset.n, cat: c.dataset.cat, html: c.innerHTML.replace(/<span class="prN">\d+<\/span>/, '')})));
     const lado = page => page.evaluate(() => { const c = document.querySelector('.lado').cloneNode(true);
+      // 22/12/2026: só a logo do painel (sem o elmo nem "Comercial Bandeirantes") e a logo do IM ao lado da assinatura
+      c.querySelectorAll('.marca').forEach(x => { x.previousSibling.remove(); x.remove(); }); c.querySelector('#ladoMenu').innerHTML = ''; c.querySelector('#ladoCred').textContent = c.querySelector('#ladoCred').textContent;
       const a = c.querySelector('.tab[data-g="ANALISES"]'); if(a) a.remove();
       return c.innerHTML.replace(/\s*<!-- Análises[^>]*-->/, '').replace(/\n\s*\n/g, '\n'); });
     let n = 0, comEst = 0;
@@ -19411,6 +19417,8 @@ describe('Parte DB — aba "Análises" na Gerência e na Supervisão, com o esco
 
   test('(6) antes x depois (main 69c4e8a): Executiva, abas, painel lateral fora do item e o Back Office byte a byte', {skip: !FRONT_PRE_ANAGS && `sem o commit ${REF_PRE_ANAGS}`}, async () => {
     const lado = page => page.evaluate(() => { const c = document.querySelector('.lado').cloneNode(true);
+      // 22/12/2026: só a logo do painel (sem o elmo nem "Comercial Bandeirantes") e a logo do IM ao lado da assinatura
+      c.querySelectorAll('.marca').forEach(x => { x.previousSibling.remove(); x.remove(); }); c.querySelector('#ladoMenu').innerHTML = ''; c.querySelector('#ladoCred').textContent = c.querySelector('#ladoCred').textContent;
       const a = c.querySelector('.tab[data-g="ANALISES"]'); if(a) a.remove(); return c.innerHTML; });
     for(const [nome, entrar] of [['prio', 'dir'], ['prio', {perfil: 'gc', gc: 'G2'}], ['grupo', {perfil: 'gc', gc: 'IT+MO'}],
         ['prio', {perfil: 'sv', gc: 'G2', sv: '1'}], ['prio', {perfil: 'rota', gc: 'G2', rota: 'G211'}]]){
@@ -19427,7 +19435,8 @@ describe('Parte DB — aba "Análises" na Gerência e na Supervisão, com o esco
         }
         // a geometria do painel lateral só muda na tela baixa da Gerência e da Supervisão (o espaçamento das abas)
         if(entrar === 'dir' || entrar.perfil === 'rota' || altura > 820){
-          const geo = page => page.$$eval('.lado .tab:not([data-g="ANALISES"])', ts => ts.map(t => { const r = t.getBoundingClientRect(); return [r.top, r.height]; }));
+          const geo = page => page.$$eval('.lado .tab:not([data-g="ANALISES"])', ts => { const t0 = ts[0].getBoundingClientRect().top;
+            return ts.map(t => { const r = t.getBoundingClientRect(); return [+(r.top - t0).toFixed(2), r.height]; }); });   // desde a 1ª aba: a logo subiu para a linha do menu (22/12/2026)
           assert.deepEqual(await geo(novo.page), await geo(velho.page), `${onde} ${largura}x${altura}: geometria das abas`);
         }
         assert.deepEqual([...novo.erros, ...velho.erros], []);
@@ -19966,14 +19975,12 @@ describe('Parte RV — Resumo de vendas nas Análises e no Back Office', {skip: 
     assert.deepEqual(f.erros, []); await f.ctx.close();
   });
 
-  test('(7) Back Office: seção "Análises" com o Resumo de vendas, antes das Matinais; supervisão pela faixa; fora do Excel', async () => {
+  test('(7) Back Office: Resumo de vendas na seção Geral, depois do Início; supervisão pela faixa; fora do Excel', async () => {
     const {page, ctx, erros} = await abre('prio', {entrar: {perfil: 'bo', gc: 'G2', tela: null}, aba: null, largura: 1440, altura: 900, rsbox: 'config'});
     const secs = await page.$$eval('#bosMenu .bosMSec', ss => ss.map(s => [s.querySelector('.bosMSecT').textContent,
       [...s.querySelectorAll('[data-tela]')].map(b => b.dataset.tela)]));
-    const i = secs.findIndex(s => s[0] === 'Análises');
-    assert.ok(i >= 0, 'seção Análises');
-    assert.deepEqual(secs[i][1], ['resvendas']);
-    assert.equal(secs[i + 1][0], 'Matinais', 'logo antes das Matinais');
+    assert.equal(secs[0][0], 'Geral');
+    assert.deepEqual(secs[0][1].slice(0, 2), ['resumo', 'resvendas'], 'logo depois do Início');
     await page.click('#bosMenu [data-tela="resvendas"]');
     await page.waitForSelector('#bosCorpo #rvFolha');
     assert.equal(await page.$('#bosXlsx'), null, 'sem o Excel na faixa');
