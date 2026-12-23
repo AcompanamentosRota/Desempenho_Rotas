@@ -3089,8 +3089,8 @@ describe('Parte L — aba Todos a Bordo', {skip: pular}, () => {
     let {page, ctx, erros, fonte} = await abre('inc', {entrar: 'dir'});
     // desde a Etapa 5 a Executiva é a primeira aba da barra (Parte W); Todos a Bordo continua ao lado de Novos Negócios
     assert.deepEqual(await page.$$eval('.tab', ts => ts.map(t => [t.dataset.g, t.textContent])),
-                     [['EXEC', 'Diretoria'], ['VOLUME', 'Volume'], ['ICS_GC', 'ICS GC'], ['NOVOS_NEG', 'Novos Negócios'],
-                      ['INCENTIVO', 'Todos a Bordo'], ['PREMIA', 'Prêmia Band'], ['ANALISES', 'Análises']]);   // Análises: Diretoria, Gerência e Supervisão (Partes DA e DB)
+                     [['EXEC', 'Diretoria'], ['ANALISES', 'Análises'], ['VOLUME', 'Volume'], ['ICS_GC', 'ICS GC'], ['NOVOS_NEG', 'Novos Negócios'],
+                      ['INCENTIVO', 'Todos a Bordo'], ['PREMIA', 'Prêmia Band']]);   // Análises: 2º lugar desde 23/12/2026 (Partes DA e DB)
     assert.equal(await page.getAttribute('.tab[data-g="INCENTIVO"]', 'aria-label'), 'Todos a Bordo');
     const ics = await page.evaluate(() => { document.querySelector('.tab[data-g="ICS_GC"]').click();
       return [...document.querySelectorAll('#lista .ind .tit')].map(t => t.textContent); });
@@ -16046,6 +16046,52 @@ describe('Parte AT — Back Office para staff', {skip: pular}, () => {
     assert.deepEqual([...pn.erros, ...pv.erros], []);
     await pn.ctx.close(); await pv.ctx.close();
   });
+
+  // 23/12/2026: Exportar tudo, Atualizar, Entrada e a assinatura travados no fim do menu, como no painel lateral das outras telas
+  test('(12) rodapé do menu no fim da tela no PC, sem sobrepor os itens; em tela muito baixa continua à vista com o menu rolando; no celular, no fim da faixa', async () => {
+    const le = page => page.evaluate(() => { const m = document.querySelector('.bosMenu'), r = s => document.querySelector(s).getBoundingClientRect();
+      const its = [...document.querySelectorAll('.bosMIt')].map(x => x.getBoundingClientRect());
+      return {rola: m.scrollHeight > m.clientHeight, pb: parseFloat(getComputedStyle(m).paddingBottom), h: innerHeight, topo: r('.bosMRod').top,
+        base: r('.bosMRod').bottom, item: Math.max(...its.map(x => x.bottom)), cred: r('.bosMCred').bottom,
+        btns: ['#bosRecarga', '#bosCasa'].map(s => r(s)).every(b => b.top >= 0 && b.bottom <= innerHeight && b.height > 0)}; });
+    for(const [largura, altura] of [[1920, 1080], [1440, 900], [1366, 768], [1280, 720], [1366, 600], [1280, 400]]){
+      const {page, ctx, erros} = await abre('prio', {entrar: {perfil: 'bo', gc: 'G2', tela: null}, aba: null, largura, altura});
+      await page.evaluate(() => document.fonts.ready);
+      for(const tela of ['resumo', 'tabela', 'caderno']){
+        await page.evaluate(k => BOS.vai(k), tela);
+        const g = await le(page), onde = `${largura}x${altura} ${tela} ${JSON.stringify(g)}`;
+        assert.ok(g.btns, `${onde}: Atualizar e Entrada à vista`);
+        assert.equal(g.rola, altura < 600, `${onde}: rolagem`);
+        assert.ok(Math.abs(g.base - (g.h - g.pb)) <= 1, `${onde}: rodapé no fim da tela`);
+        assert.ok(g.cred <= g.h + 0.5, `${onde}: assinatura à vista`);
+        if(!g.rola) assert.ok(g.item <= g.topo + 0.5, `${onde}: item sob o rodapé`);
+      }
+      if(altura < 600){   // rolado até o fim, o último item aparece inteiro acima do rodapé
+        await page.evaluate(() => { const m = document.querySelector('.bosMenu'); m.scrollTop = m.scrollHeight; });
+        const g = await le(page); assert.ok(g.item <= g.topo + 0.5 && g.btns, JSON.stringify(g));
+      }
+      await page.click('#bosRecolhe');
+      // recolhido: só a setinha e a casinha, no fim da tela
+      const rec = await page.evaluate(() => { const v = s => { const b = document.querySelector(s).getBoundingClientRect(); return b.width > 0 && b.height > 0; };
+        const m = document.querySelector('.bosMenu'), c = document.querySelector('#bosCasa').getBoundingClientRect();
+        return {ico: v('#bosRecarga svg') && v('#bosCasa svg'), txt: v('#bosRecarga span') || v('#bosCasa span') || v('#bosTudo') || v('.bosMCred') || v('.bosMIt'),
+          fim: innerHeight - parseFloat(getComputedStyle(m).paddingBottom) - c.bottom, rola: m.scrollHeight > m.clientHeight || m.scrollWidth > m.clientWidth}; });
+      assert.ok(rec.ico && !rec.txt && !rec.rola && Math.abs(rec.fim) <= 1, `${largura}x${altura} recolhido ${JSON.stringify(rec)}`);
+      assert.deepEqual(erros, []); await ctx.close();
+    }
+    const {page, ctx, erros} = await abre('prio', {entrar: {perfil: 'bo', gc: 'G2', tela: null}, aba: null, largura: 390, altura: 844});
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.bosMRod')).position), 'static');
+    // os ícones são os do painel lateral (o mesmo desenho) e os botões continuam fazendo o mesmo; a setinha gira ao atualizar
+    assert.deepEqual(await page.evaluate(() => [['#bosRecarga', '#btnRecarga'], ['#bosCasa', '#btnCasa']].map(([a, b]) =>
+      document.querySelector(a + ' svg').outerHTML === document.querySelector(b + ' svg').outerHTML)), [true, true]);
+    const gira = () => page.evaluate(() => getComputedStyle(document.querySelector('#bosRecarga svg')).animationName);
+    assert.equal(await gira(), 'none');
+    await page.evaluate(() => { document.getElementById('btnRecarga').disabled = true; });
+    assert.equal(await gira(), 'gira');
+    await page.evaluate(() => { document.getElementById('btnRecarga').disabled = false; });
+    await page.click('#bosCasa'); assert.ok(await page.isVisible('#entrada'));
+    assert.deepEqual(erros, []); await ctx.close();
+  });
 });
 
 /* ---------- Parte AU — a caixa Online dos cards no fechamento do mês (relato da Karen, 02/12/2026) ----------
@@ -17706,7 +17752,7 @@ describe('Parte PB — aba Prêmia Band e o selo BATEU! (KO, 09/12/2026)', {skip
     assert.deepEqual(PB_INV.cargosPb(PL), ['SUPERVISOR']);
     const P = P_('pb');
     const {page, ctx, erros} = await abre('pb', {entrar: 'dir'});
-    assert.deepEqual(await page.$$eval('.tab', ts => ts.map(t => t.dataset.g).filter(g => g !== 'ANALISES').slice(-2)), ['INCENTIVO', 'PREMIA']);   // Análises (só Diretoria) vem depois
+    assert.deepEqual(await page.$$eval('.tab', ts => ts.map(t => t.dataset.g).slice(-2)), ['INCENTIVO', 'PREMIA']);
     assert.equal(await page.getAttribute('.tab[data-g="PREMIA"]', 'aria-label'), 'Prêmia Band');
     for(const [entrar, esc] of ESCOPOS){
       if(entrar !== 'dir') await vaiPara(page, entrar);
@@ -19072,7 +19118,7 @@ const celulasXlsx = async page => {
 describe('Parte DA — Diretoria: item "Análises" e a prioridade ESTRUTURA só no Back Office', {skip: pular}, () => {
   const abreBoDa = (gc, op = {}) => abre('prio', {entrar: {perfil: 'bo', gc, tela: null}, aba: null, largura: 1440, altura: 900, ...op});
 
-  test('(1) o item "Análises" na Diretoria, na Gerência e na Supervisão (5 perfis), depois das abas de sempre, com ícone; no celular, na barra que rola', async () => {
+  test('(1) o item "Análises" na Diretoria, na Gerência e na Supervisão (5 perfis), logo abaixo da aba executiva, com ícone; no celular, na barra que rola', async () => {
     const vis = page => page.evaluate(() => { const t = document.querySelector('.tab[data-g="ANALISES"]');
       return !!t && !t.hidden && !!t.offsetParent; });
     // desde 11/12/2026 (Parte DB) também na Gerência e na Supervisão; a Rota e o Back Office continuam sem ele
@@ -19083,9 +19129,9 @@ describe('Parte DA — Diretoria: item "Análises" e a prioridade ESTRUTURA só 
       if(esperado){
         const t = await page.evaluate(() => { const ts = [...document.querySelectorAll('.tab')].filter(t => !t.hidden);
           const a = document.querySelector('.tab[data-g="ANALISES"]');
-          return {ultima: ts[ts.length - 1] === a, txt: a.textContent, ico: !!a.querySelector('svg.ico'), title: a.title,
+          return {segunda: ts[0].dataset.g === 'EXEC' && ts[1] === a, txt: a.textContent, ico: !!a.querySelector('svg.ico'), title: a.title,
             role: a.getAttribute('role')}; });
-        assert.deepEqual(t, {ultima: true, txt: 'Análises', ico: true, title: 'Análises', role: 'tab'});
+        assert.deepEqual(t, {segunda: true, txt: 'Análises', ico: true, title: 'Análises', role: 'tab'});
       }
       assert.deepEqual(erros, [], JSON.stringify(entrar));
       await ctx.close();
@@ -19495,7 +19541,8 @@ describe('Parte DB — aba "Análises" na Gerência e na Supervisão, com o esco
     const lado = page => page.evaluate(() => { const c = document.querySelector('.lado').cloneNode(true);
       // 22/12/2026: só a logo do painel (sem o elmo nem "Comercial Bandeirantes") e a logo do IM ao lado da assinatura
       c.querySelectorAll('.marca').forEach(x => { x.previousSibling.remove(); x.remove(); }); c.querySelector('#ladoMenu').innerHTML = ''; c.querySelector('#ladoCred').textContent = c.querySelector('#ladoCred').textContent;
-      const a = c.querySelector('.tab[data-g="ANALISES"]'); if(a) a.remove(); return c.innerHTML; });
+      const a = c.querySelector('.tab[data-g="ANALISES"]'); if(a) a.remove();
+      return c.innerHTML.replace(/\s*<!-- Análises[^>]*-->/, '').replace(/\n\s*\n/g, '\n'); });   // o item mudou de lugar (23/12/2026)
     for(const [nome, entrar] of [['prio', 'dir'], ['prio', {perfil: 'gc', gc: 'G2'}], ['grupo', {perfil: 'gc', gc: 'IT+MO'}],
         ['prio', {perfil: 'sv', gc: 'G2', sv: '1'}], ['prio', {perfil: 'rota', gc: 'G2', rota: 'G211'}]]){
       const onde = `${nome} ${JSON.stringify(entrar)}`;
@@ -19511,6 +19558,8 @@ describe('Parte DB — aba "Análises" na Gerência e na Supervisão, com o esco
         }
         // a geometria do painel lateral só muda na tela baixa da Gerência e da Supervisão (o espaçamento das abas)
         if(entrar === 'dir' || entrar.perfil === 'rota' || altura > 820){
+          // sem o item nos dois lados: em 23/12/2026 ele foi para o 2º lugar e empurra as abas de baixo
+          for(const {page} of [novo, velho]) await page.addStyleTag({content: '.lado .tab[data-g="ANALISES"]{display:none!important}'});
           const geo = page => page.$$eval('.lado .tab:not([data-g="ANALISES"])', ts => { const t0 = ts[0].getBoundingClientRect().top;
             return ts.map(t => { const r = t.getBoundingClientRect(); return [+(r.top - t0).toFixed(2), r.height]; }); });   // desde a 1ª aba: a logo subiu para a linha do menu (22/12/2026)
           assert.deepEqual(await geo(novo.page), await geo(velho.page), `${onde} ${largura}x${altura}: geometria das abas`);

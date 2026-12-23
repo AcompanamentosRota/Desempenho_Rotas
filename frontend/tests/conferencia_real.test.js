@@ -5039,7 +5039,8 @@ describe('Análises na Gerência e na Supervisão, com dado real (KO, 11/12/2026
 
   test('(c) antes x depois contra a main; painel lateral sem rolagem (G2, IT+MO, SV.G2.1); as três telas em 360/390/1000/1440 px', async (t) => {
     const lado = page => page.evaluate(() => { const c = document.querySelector('.lado').cloneNode(true);
-      const a = c.querySelector('.tab[data-g="ANALISES"]'); if(a) a.remove(); return c.innerHTML; });
+      const a = c.querySelector('.tab[data-g="ANALISES"]'); if(a) a.remove();
+      return c.innerHTML.replace(/\s*<!-- Análises[^>]*-->/, '').replace(/\n\s*\n/g, '\n'); });
     if(FRONT_PRE){
       for(const [nome, acesso] of CASOS){
         const novo = await abre(1440), velho = await abre(1440, undefined, FRONT_PRE);
