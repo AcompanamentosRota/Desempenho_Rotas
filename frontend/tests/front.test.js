@@ -2559,6 +2559,21 @@ const leLogos = page => page.evaluate(() => {
   };
 });
 
+/* Ícones da aba do navegador e da tela inicial: o navegador e o celular guardam o ícone pelo endereço, então cada um leva
+   ?v= com os 8 primeiros caracteres do sha256 do arquivo. Trocou o PNG, troque o ?v= no index.html e no manifest. */
+test('ícones do navegador e da tela inicial: arquivo existe e o ?v= é o do conteúdo (index.html e manifest)', () => {
+  const html = fs.readFileSync(path.join(FRONT, 'index.html'), 'utf8');
+  const manifest = JSON.parse(fs.readFileSync(path.join(FRONT, 'manifest.webmanifest'), 'utf8'));
+  const links = [...html.matchAll(/<link rel="(?:icon|apple-touch-icon)"[^>]* href="([^"]+)"/g)].map(m => m[1]);
+  assert.equal(links.length, 4, 'ícones no index.html');
+  assert.equal(manifest.icons.length, 3, 'ícones no manifest');
+  for(const url of [...links, ...manifest.icons.map(i => i.src)]){
+    const [arq, v] = url.split('?v=');
+    const hash = require('node:crypto').createHash('sha256').update(fs.readFileSync(path.join(FRONT, arq))).digest('hex').slice(0, 8);
+    assert.equal(v, hash, `${arq}: ?v= desatualizado`);
+  }
+});
+
 describe('Parte Y — entrada com logos (Etapa 7)', {skip: pular}, () => {
   test('imagens certas em cada fundo (arquivo, carregada), alt e aria; o sol/lua troca as duas', async () => {
     const pedidos = [];
